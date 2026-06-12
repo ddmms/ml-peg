@@ -8,6 +8,7 @@ and Technology 7.3 (2026): 035033 (https://doi.org/10.1088/2632-2153/ae6be5).
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 from ase.io import read
@@ -92,25 +93,34 @@ def slab_element(structs: list) -> str:
     return structs[0].get_chemical_symbols()[0]
 
 
-# Extract system metadata from mock calculation (filenames)
-SYSTEM_INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    index="1",
-    include_filenames=True,
-    out_path=OUT_PATH,
-    write_structs=True,
-    per_file_info={
-        "ref_adsorption_energy": ref_adsorption_energy,
-        "slab_element": slab_element,
-    },
-)
+@cache
+def get_info() -> dict[str, list]:
+    """
+    Get and write out metadata for each system, from the mock calculation.
 
-# Frame 1 (slab+oxygen) is read for filtering, so take the slab element from frame 0
-ELEMENTS = SYSTEM_INFO["slab_element"]
+    Reading the mock outputs is deferred rather than run at import, so that the app
+    can import the metric functions below without the calculation having been run.
 
-# Reference values are taken from the mock calculation, which is always complete
-REF_ENERGIES = SYSTEM_INFO["ref_adsorption_energy"]
+    Returns
+    -------
+    dict[str, list]
+        Metadata for each system. "slab_element" is taken from frame 0, as frame 1
+        (slab+oxygen) is read for filtering. "ref_adsorption_energy" comes from the
+        mock calculation, which is always complete.
+    """
+    return get_struct_info(
+        calc_path=CALC_PATH,
+        glob_pattern="*.xyz",
+        index="1",
+        include_filenames=True,
+        out_path=OUT_PATH,
+        write_structs=True,
+        per_file_info={
+            "ref_adsorption_energy": ref_adsorption_energy,
+            "slab_element": slab_element,
+        },
+    )
+
 
 # Transition metals commonly given a Hubbard U correction in GGA+U training data,
 # as analysed in Warford et al. (https://doi.org/10.1088/2632-2153/ae6be5)
@@ -127,10 +137,13 @@ def adsorption_energies() -> dict[str, list]:
     dict[str, list]
         Dictionary of all reference and predicted adsorption energies.
     """
-    results = {"ref": list(REF_ENERGIES)} | {mlip: [] for mlip in MODELS}
+    info = get_info()
+    results = {"ref": list(info["ref_adsorption_energy"])} | {
+        mlip: [] for mlip in MODELS
+    }
 
     for model_name in MODELS:
-        for label in SYSTEM_INFO["filenames"]:
+        for label in info["filenames"]:
             system_path = CALC_PATH / model_name / f"{label}.xyz"
             if not system_path.exists():
                 results[model_name].append(float("nan"))
@@ -160,12 +173,13 @@ def periodic_tables(adsorption_energies: dict[str, list]) -> None:
         Dictionary of reference and predicted adsorption energies.
     """
     ref_energies = adsorption_energies["ref"]
+    elements = get_info()["slab_element"]
 
     model_errors = {
         model_name: {
             element: pred - ref
             for element, pred, ref in zip(
-                ELEMENTS, adsorption_energies[model_name], ref_energies, strict=True
+                elements, adsorption_energies[model_name], ref_energies, strict=True
             )
         }
         for model_name in MODELS
@@ -186,7 +200,7 @@ def periodic_tables(adsorption_energies: dict[str, list]) -> None:
 
     ref_hover = {
         element: f"{energy:.3f}"
-        for element, energy in zip(ELEMENTS, ref_energies, strict=True)
+        for element, energy in zip(elements, ref_energies, strict=True)
     }
 
     scale_note = (
@@ -203,7 +217,7 @@ def periodic_tables(adsorption_energies: dict[str, list]) -> None:
                 "Predicted / eV": {
                     element: f"{energy:.3f}"
                     for element, energy in zip(
-                        ELEMENTS, adsorption_energies[model_name], strict=True
+                        elements, adsorption_energies[model_name], strict=True
                     )
                 },
             },
@@ -237,7 +251,10 @@ def _subset_mae(
     dict[str, float]
         Dictionary of predicted adsorption energy errors for all models.
     """
-    mask = [elements is None or element in elements for element in ELEMENTS]
+    mask = [
+        elements is None or element in elements
+        for element in get_info()["slab_element"]
+    ]
     refs = [
         energy
         for energy, keep in zip(adsorption_energies["ref"], mask, strict=True)
@@ -306,7 +323,9 @@ def adsorption_mae_non_u(adsorption_energies: dict[str, list]) -> dict[str, floa
     dict[str, float]
         Dictionary of predicted adsorption energy errors for all models.
     """
-    return _subset_mae(adsorption_energies, set(ELEMENTS) - U_ELEMENTS)
+    return _subset_mae(
+        adsorption_energies, set(get_info()["slab_element"]) - U_ELEMENTS
+    )
 
 
 @pytest.fixture
