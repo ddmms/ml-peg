@@ -231,6 +231,10 @@ def plot_parity(
                             "x": 0,
                         }
                     )
+            if use_plotly_autorange:
+                full_fig = fig.full_figure_for_development()
+                x_range = full_fig.layout.xaxis.range
+                y_range = full_fig.layout.yaxis.range
 
                 fig.update_traces()
 
