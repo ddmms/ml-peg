@@ -48,8 +48,13 @@ def pytest_addoption(parser: Parser) -> None:
         default=None,
         help=(
             "Run only tests belonging to these MLIP test suite(s), as a "
-            "comma-separated list of test suite ids. Default is all tests."
+            "comma-separated list of test suite ids. Default is all tests.",
         ),
+    parser.addoption(
+        "--precomputed",
+        action="store_true",
+        default=False,
+        help="Use precomputed data where available.",
     )
 
 
