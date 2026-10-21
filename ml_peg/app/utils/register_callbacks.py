@@ -40,6 +40,7 @@ from ml_peg.app.utils.utils import (
     SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     Thresholds,
+    add_uncertainty_tooltips,
     apply_column_decimals,
     build_level_of_theory_warnings,
     build_threshold_input_style,
@@ -443,6 +444,7 @@ def register_category_table_callbacks(
     model_levels: dict[str, str | None] | None = None,
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
+    uncertainties: dict[str, Any] | None = None,
     scores_store_id: str = "summary-table-scores-store",
     summary_suffix: str = "-summary-table",
 ) -> None:
@@ -463,6 +465,8 @@ def register_category_table_callbacks(
         Mapping of metric name -> level of theory metadata.
     model_configs
         Optional configuration metadata for each model.
+    uncertainties
+        Optional metric uncertainties, keyed by model name then metric name.
     scores_store_id
         ID of the global scores store this summary table writes into. Default is
         "summary-table-scores-store" (the overall summary's inputs).
@@ -564,6 +568,13 @@ def register_category_table_callbacks(
             metric_levels=metric_levels,
             model_configs=model_configs,
             selected_models=selected_models,
+        )
+        tooltip_data = add_uncertainty_tooltips(
+            filtered_rows,
+            tooltip_data,
+            uncertainties,
+            thresholds,
+            show_normalized=bool(toggle_value) and toggle_value[0] == "norm",
         )
         return filtered_rows, style, tooltip_data
 
@@ -687,6 +698,13 @@ def register_category_table_callbacks(
                     model_configs=model_configs,
                     selected_models=selected_models,
                 )
+                tooltip_data = add_uncertainty_tooltips(
+                    filtered_rows,
+                    tooltip_data,
+                    uncertainties,
+                    thresholds,
+                    show_normalized=show_normalized,
+                )
                 columns = apply_column_decimals(
                     format_metric_columns(current_columns, thresholds, show_normalized),
                     filtered_rows,
@@ -739,6 +757,13 @@ def register_category_table_callbacks(
                 metric_levels=metric_levels,
                 model_configs=model_configs,
                 selected_models=selected_models,
+            )
+            tooltip_data = add_uncertainty_tooltips(
+                filtered_rows,
+                tooltip_data,
+                uncertainties,
+                thresholds,
+                show_normalized=show_normalized,
             )
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
