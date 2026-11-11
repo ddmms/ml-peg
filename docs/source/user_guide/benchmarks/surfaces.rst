@@ -523,7 +523,7 @@ Metrics
 Benchmark speed
 ------------------
 
-Fast: tests are likely to take less than a minute. A test of mace-mh-1-omat model on a NVIDIA GeForce RTX 5080 GPU. 
+Fast: tests are likely to take less than a minute (about 20 seconds on a NVIDIA GeForce RTX 5080 for mace-mh-1-omat).
 
 Data availability
 -----------------
