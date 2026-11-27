@@ -171,6 +171,7 @@ def plot_shielding_fit(
     x_label: str,
     hoverdata: dict[str, list],
     slope: float | None = None,
+    order: list[str] | None = None,
 ) -> go.Figure:
     """
     Plot predicted shieldings against experimental shifts with each fitted line.
@@ -199,6 +200,12 @@ def plot_shielding_fit(
     slope
         Fixed slope, with only the intercept fitted. Default is None, which fits
         both.
+    order
+        Every method that can appear, in plotting order (all models in the models
+        file, then DFT). Each method's colour and text line follow its place here,
+        so they do not change when a run analyses only some models and the other
+        models' traces are kept from the saved figure (``merge_saved_traces``).
+        Default is None, which uses the order of ``sigma``.
 
     Returns
     -------
@@ -212,16 +219,21 @@ def plot_shielding_fit(
     )
     fig = go.Figure()
     # Colours by position among the methods plotted, as in the parity plots.
-    plotted = {name: s for name, s in sigma.items() if not np.isnan(s).any()}
-    shown = {name: (trace_colour(i), s) for i, (name, s) in enumerate(plotted.items())}
+    order = list(sigma) if order is None else list(order)
+    shown = {
+        name: (order.index(name), s)
+        for name, s in sigma.items()
+        if not np.isnan(s).any()
+    }
     # Slope/intercept text sits in the empty lower-left corner (the slope is
     # negative), one line per method, as text traces in the method's legend
     # group so that hiding a method from the legend hides its text too.
     x_all = np.concatenate([s for _, s in shown.values()])
     x_text = x_all.min()
     y_step = 0.065 * (delta.max() - delta.min())
-    y_text = delta.min() + y_step * np.arange(len(shown), 0, -1)
-    for (name, (colour, s)), y in zip(shown.items(), y_text, strict=True):
+    for name, (position, s) in shown.items():
+        colour = trace_colour(position)
+        y = delta.min() + y_step * (len(order) - position)
         if slope is None:
             a, b, _ = weighted_fit(s, delta, weights)
         else:
@@ -251,7 +263,10 @@ def plot_shielding_fit(
                 textfont={"color": colour},
             ),
         ):
-            trace.update(legendgroup=name, showlegend=False, hoverinfo="skip")
+            # Named after the method, so that it is kept with the method's points.
+            trace.update(
+                name=name, legendgroup=name, showlegend=False, hoverinfo="skip"
+            )
             fig.add_trace(trace)
     fig.add_annotation(
         text=(
@@ -260,7 +275,7 @@ def plot_shielding_fit(
             else f"δ = slope × σ + intercept, slope fixed at {slope:g}"
         ),
         x=x_text,
-        y=delta.min() + y_step * (len(shown) + 1),
+        y=delta.min() + y_step * (len(order) + 1),
         xanchor="left",
         showarrow=False,
     )

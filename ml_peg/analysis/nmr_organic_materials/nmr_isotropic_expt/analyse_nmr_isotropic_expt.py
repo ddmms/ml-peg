@@ -10,7 +10,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import (
+    build_table,
+    merge_saved_traces,
+    plot_parity,
+)
 from ml_peg.analysis.utils.nmr import (
     label_model_column,
     load_inputs_or_skip,
@@ -27,6 +31,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
+# Every method that can appear in the figures, in plotting order: all models in the
+# models file (not only those analysed in this run), then DFT.
+ORDER = [*get_model_names(), "DFT"]
 BENCHMARK = Path("nmr_organic_materials") / "nmr_isotropic_expt"
 CALC_PATH = CALCS_ROOT / BENCHMARK / "outputs"
 # Skip, rather than write a table of empty rows, when no selected model has outputs:
@@ -341,14 +348,18 @@ def test_nmr_isotropic_expt(
     for nucleus in NUCLEI:
         mask = (SITES.nucleus == nucleus).values
         d = SITES[mask]
-        plot_shielding_fit(
+        fig = plot_shielding_fit(
             {name: df.pred.values[mask] for name, df in predictions.items()},
             d.expt_shift_ppm.values,
             d.weight.values,
             title=f"{PRETTY[nucleus]} predicted isotropic shielding vs experiment",
             x_label="Predicted isotropic shielding / ppm",
             hoverdata=hover(nucleus),
-        ).write_json(OUT_PATH / f"figure_shielding_{nucleus}.json")
+            order=ORDER,
+        )
+        # Keeps other models' saved traces in a partial --update run.
+        shielding = OUT_PATH / f"figure_shielding_{nucleus}.json"
+        merge_saved_traces(fig, shielding).write_json(shielding)
         links[nucleus] = {
             "structs": [urls[f"{r.set}__{r.structure}"] for r in d.itertuples()],
             "highlights": [

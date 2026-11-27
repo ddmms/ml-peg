@@ -11,7 +11,11 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import (
+    build_table,
+    merge_saved_traces,
+    plot_parity,
+)
 from ml_peg.analysis.utils.nmr import (
     identification,
     label_model_column,
@@ -56,6 +60,9 @@ MARGIN = "Identification margin"
 RANK = "Rank of correct structure"
 RMSE_EXPT = "¹H RMSE (correct structure)"
 DFT = "GIPAW-PBE"
+# Every method that can appear in the figures, in plotting order: all models in the
+# models file (not only those analysed in this run), then DFT.
+ORDER = [*get_model_names(), DFT]
 H_PER_MOLECULE = 21
 CORRECT_CANDIDATE = 0
 NOISE_FLOOR = (0.33, 0.16)  # GIPAW-vs-experiment spread, Salager et al. 2010
@@ -290,19 +297,22 @@ def lollipop_figure(results: dict) -> go.Figure:
     go.Figure
         Lollipop figure.
     """
-    # Models first, then DFT, with colours as in the parity plots; methods with
-    # no results (a failed model) are left out, as there.
+    # Models first, then DFT. Methods with no results (a failed model) are left
+    # out. Each method's colour and offset follow its place among all methods
+    # (ORDER), so they do not change when a run analyses only some models and the
+    # other models' traces are kept from the saved figure (merge_saved_traces).
     methods = [
         m
         for m in (*MODELS, DFT)
         if not np.isnan(results["methods"][m]["rmse_vs_expt"]).all()
     ]
-    colours = {m: trace_colour(i) for i, m in enumerate(methods)}
+    colours = {m: trace_colour(ORDER.index(m)) for m in methods}
     n = len(results["names"])
     idx = np.arange(n)
     # Keep one candidate's lollipops within 40% of its row, so the gap to the next
     # candidate is clearly wider than the spacing inside a group.
-    offsets = np.linspace(-0.2, 0.2, len(methods)) if len(methods) > 1 else [0.0]
+    slots = np.linspace(-0.2, 0.2, len(ORDER)) if len(ORDER) > 1 else [0.0]
+    offsets = [slots[ORDER.index(m)] for m in methods]
     row_px = 60
     fig = go.Figure()
     lo, hi = NOISE_FLOOR[0] - NOISE_FLOOR[1], NOISE_FLOOR[0] + NOISE_FLOOR[1]
@@ -319,7 +329,7 @@ def lollipop_figure(results: dict) -> go.Figure:
         )
     )
 
-    def stems(y, x, colour, name):
+    def stems(y, x, colour, name, label):
         """
         Add one series of horizontal lollipops (stems from zero plus markers).
 
@@ -332,7 +342,10 @@ def lollipop_figure(results: dict) -> go.Figure:
         colour
             Series colour.
         name
-            Legend and hover label.
+            Method name, which names the traces (so ``merge_saved_traces`` can
+            match them to the model).
+        label
+            Hover label.
         """
         xs, ys = [], []
         for yi, xi in zip(y, x, strict=True):
@@ -346,6 +359,7 @@ def lollipop_figure(results: dict) -> go.Figure:
                 line={"color": colour, "width": 2},
                 hoverinfo="skip",
                 showlegend=False,
+                name=name,
                 legendgroup=name,
             )
         )
@@ -363,7 +377,7 @@ def lollipop_figure(results: dict) -> go.Figure:
                 legendgroup=name,
                 customdata=np.column_stack([idx, results["names"]]),
                 hovertemplate=(
-                    f"<b>{name}</b><br>candidate %{{customdata[0]}} "
+                    f"<b>{label}</b><br>candidate %{{customdata[0]}} "
                     "(%{customdata[1]})<br>%{x:.3f} ppm<extra></extra>"
                 ),
             )
@@ -374,6 +388,7 @@ def lollipop_figure(results: dict) -> go.Figure:
             idx + offset,
             results["methods"][method]["rmse_vs_expt"],
             colours[method],
+            method,
             f"{method} vs experiment",
         )
     # Shade alternate rows so each candidate's lollipops read as one group.
@@ -450,9 +465,12 @@ def test_structure_id_cocaine(
         Site shieldings per candidate.
     """
     label_model_column(OUT_PATH / "structure_id_cocaine_metrics_table.json")
-    lollipop_figure(results).write_json(OUT_PATH / "figure_lollipop.json")
+    # merge_saved_traces keeps other models' saved traces in a partial --update run.
+    lollipop = OUT_PATH / "figure_lollipop.json"
+    merge_saved_traces(lollipop_figure(results), lollipop).write_json(lollipop)
     sigma = candidates["sigma"]
-    plot_shielding_fit(
+    shielding = OUT_PATH / "figure_shielding_expt_structure.json"
+    fig = plot_shielding_fit(
         {m: sigma[m][CORRECT_CANDIDATE] for m in (*MODELS, DFT)},
         Y,
         np.ones_like(Y),
@@ -460,6 +478,8 @@ def test_structure_id_cocaine(
         x_label="Predicted isotropic shielding / ppm",
         hoverdata=SITE_HOVER,
         slope=-1.0,
-    ).write_json(OUT_PATH / "figure_shielding_expt_structure.json")
+        order=ORDER,
+    )
+    merge_saved_traces(fig, shielding).write_json(shielding)
     write_struct_info(CANDIDATES_PATH, OUT_PATH)
     (OUT_PATH / "structure_links.json").write_text(json.dumps(structure_links()))

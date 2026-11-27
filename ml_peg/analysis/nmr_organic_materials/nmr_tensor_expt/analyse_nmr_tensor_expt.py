@@ -9,7 +9,11 @@ from ase.io import read
 import numpy as np
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import (
+    build_table,
+    merge_saved_traces,
+    plot_parity,
+)
 from ml_peg.analysis.utils.nmr import (
     csa_params,
     label_model_column,
@@ -27,6 +31,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
+# Every method that can appear in the figures, in plotting order: all models in the
+# models file (not only those analysed in this run), then DFT.
+ORDER = [*get_model_names(), "DFT"]
 BENCHMARK = Path("nmr_organic_materials") / "nmr_tensor_expt"
 CALC_PATH = CALCS_ROOT / BENCHMARK / "outputs"
 # Skip, rather than write a table of empty rows, when no selected model has outputs:
@@ -379,14 +386,18 @@ def test_nmr_tensor_expt(
             hoverdata=SITE_HOVER,
         )(csa_parity)()
 
-    plot_shielding_fit(
+    fig = plot_shielding_fit(
         {m: s.ravel() for m, s in predictions.items()},
         EXPT.ravel(),
         np.ones(EXPT.size),
         title="¹³C predicted principal shieldings vs experiment",
         x_label="Predicted principal shielding σ11, σ22, σ33 / ppm",
         hoverdata=COMPONENT_HOVER,
-    ).write_json(OUT_PATH / "figure_shielding_13C_tensor.json")
+        order=ORDER,
+    )
+    # Keeps other models' saved traces in a partial --update run.
+    shielding = OUT_PATH / "figure_shielding_13C_tensor.json"
+    merge_saved_traces(fig, shielding).write_json(shielding)
 
     urls = write_structures(
         {s: INPUTS[s] for s in SITES.structure.unique()},
