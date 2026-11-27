@@ -15,6 +15,7 @@ from ml_peg.analysis.utils.nmr import (
     label_model_column,
     load_inputs_or_skip,
     plot_shielding_fit,
+    read_prediction,
     weighted_fit,
     weighted_mae,
     write_structures,
@@ -114,7 +115,7 @@ def site_means(model_name: str) -> pd.DataFrame:
         key = (row.set, row.structure)
         if key not in cache:
             path = CALC_PATH / model_name / f"{row.set}__{row.structure}.extxyz"
-            cache[key] = read(path).arrays["sigma_iso_pred"] if path.exists() else None
+            cache[key] = read_prediction(path, "sigma_iso_pred")
         values = cache[key]
         idx = [int(i) for i in row.atom_indices.split(";")]
         pred.append(np.nan if values is None else float(np.mean(values[idx])))

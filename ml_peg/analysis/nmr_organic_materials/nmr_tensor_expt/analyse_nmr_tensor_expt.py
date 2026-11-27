@@ -16,6 +16,7 @@ from ml_peg.analysis.utils.nmr import (
     load_inputs_or_skip,
     plot_shielding_fit,
     principal,
+    read_prediction,
     weighted_fit,
     write_structures,
 )
@@ -137,11 +138,8 @@ def site_components(model_name: str) -> np.ndarray:
     for row in SITES.itertuples():
         if row.structure not in cache:
             path = CALC_PATH / model_name / f"C__{row.structure}.extxyz"
-            cache[row.structure] = (
-                principal(read(path).arrays["sigma_tensor_pred"])
-                if path.exists()
-                else None
-            )
+            tensors = read_prediction(path, "sigma_tensor_pred")
+            cache[row.structure] = None if tensors is None else principal(tensors)
         values = cache[row.structure]
         idx = [int(i) for i in row.atom_indices.split(";")]
         out.append(np.full(3, np.nan) if values is None else values[idx].mean(0))

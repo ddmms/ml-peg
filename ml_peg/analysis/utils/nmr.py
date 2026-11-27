@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from warnings import warn
 
 from ase import Atoms
 from ase.io import read, write
@@ -72,6 +73,34 @@ def load_inputs_or_skip(
             f"Cannot read input {key} ({folder}/{csv_name}): {exc}",
             allow_module_level=True,
         )
+
+
+def read_prediction(path: Path, array: str) -> np.ndarray | None:
+    """
+    Read one predicted per-atom array from a calculation output file.
+
+    A missing, unreadable (e.g. truncated) or incomplete file gives None, which
+    the analyses score as NaN, so one bad file cannot stop the analysis.
+
+    Parameters
+    ----------
+    path
+        Calculation output (extxyz).
+    array
+        Name of the per-atom array to read.
+
+    Returns
+    -------
+    np.ndarray | None
+        The array, or None if the file is missing or cannot be read.
+    """
+    if not path.exists():
+        return None
+    try:
+        return np.asarray(read(path).arrays[array], dtype=float)
+    except Exception as exc:
+        warn(f"Cannot read {array} from {path}: {exc}", stacklevel=2)
+        return None
 
 
 def weighted_fit(

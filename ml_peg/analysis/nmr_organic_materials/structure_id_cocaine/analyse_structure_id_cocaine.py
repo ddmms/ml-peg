@@ -17,6 +17,7 @@ from ml_peg.analysis.utils.nmr import (
     label_model_column,
     load_inputs_or_skip,
     plot_shielding_fit,
+    read_prediction,
     trace_colour,
 )
 from ml_peg.analysis.utils.utils import load_metrics_config, write_struct_info
@@ -146,10 +147,13 @@ def candidates() -> dict:
     for model in MODELS:
         sigma[model] = nan.copy()
         for path in sorted((CALC_PATH / model).glob("candidate_*.extxyz")):
-            atoms = read(path)
-            i = int(atoms.info["candidate"])
-            is_h = atoms.numbers == 1
-            sigma[model][i] = site_shieldings(atoms.arrays["sigma_iso_pred"][is_h])
+            # Candidate index from the file name, so an unreadable file keeps its
+            # NaN row (which leaves this model's identification unscored).
+            i = int(path.stem.removeprefix("candidate_"))
+            pred = read_prediction(path, "sigma_iso_pred")
+            if pred is None:
+                continue
+            sigma[model][i] = site_shieldings(pred[inputs[i].numbers == 1])
     return {"sigma": sigma, "names": names}
 
 
