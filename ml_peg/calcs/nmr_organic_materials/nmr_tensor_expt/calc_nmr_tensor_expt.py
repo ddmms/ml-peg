@@ -64,7 +64,12 @@ def test_nmr_tensor_expt(mlip: tuple[str, dict[str, Any]]) -> None:
     )
     for set_name, struct_dir in progress:
         progress.set_postfix_str(f"{set_name}/{struct_dir.name}")
-        _, atoms = read_structure(struct_dir)
+        try:
+            _, atoms = read_structure(struct_dir)
+        except Exception as exc:
+            # No output file: the analysis scores this structure's sites as NaN.
+            warn(f"Cannot read {struct_dir}: {exc}", stacklevel=2)
+            continue
         try:
             # (atoms, 3, 3, members)
             members = np.asarray(
