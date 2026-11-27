@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import quote
 
 from dash import ALL, Input, Output, callback, clientside_callback, ctx, no_update
@@ -9,9 +10,37 @@ from dash.dcc import Input as SearchInput
 from dash.dcc import Link, Store
 from dash.html import Div, Label, Span
 
+from ml_peg.app.utils.speed import SPEED_LEVELS
 from ml_peg.app.utils.theory import summarise_theory
 
 MAX_RESULTS = 8
+
+#: Every searchable field, and the extra names a query may call it by. A term
+#: written ``<field>:<value>``, or ``<alias>:<value>``, matches only that field;
+#: a bare term matches any of them.
+SEARCH_FIELDS: dict[str, tuple[str, ...]] = {
+    "name": ("benchmark",),
+    "kind": (),
+    "category": ("cat",),
+    "description": ("desc",),
+    "metric": (),
+    "theory": ("level",),
+    "speed": ("cost",),
+}
+
+#: Every name a query can restrict a term with, mapped to its field.
+_FIELD_BY_ALIAS: dict[str, str] = {
+    alias: field
+    for field, aliases in SEARCH_FIELDS.items()
+    for alias in (field, *aliases)
+}
+
+# Fields an unrestricted term searches. `kind` is excluded: it holds the words
+# "benchmark", "category" and "test suite", so a bare "cat" typed on the way to
+# "catalysis" would match every category page.
+_BARE_FIELDS: tuple[str, ...] = tuple(
+    field for field in SEARCH_FIELDS if field != "kind"
+)
 
 # Start of the line `load_metrics_config` appends to each metric's tooltip.
 _THEORY_LINE_PREFIX = "level of theory:"
@@ -21,6 +50,10 @@ _THEORY_LINE_PREFIX = "level of theory:"
 # match every benchmark, so they are not treated as metrics. "Model" is the
 # name one older table gives its model column.
 _RESERVED_COLUMNS = frozenset({"MLIP", "Model", "Score", "id", "link"})
+
+# A term is an optional `field:` prefix followed by either a quoted phrase or a
+# run of non-space characters, so `theory:"CCSD(T)/CBS"` stays one term.
+_TERM_PATTERN = re.compile(r'(?:([A-Za-z]+):)?(?:"([^"]*)"|(\S+))')
 
 
 def build_search_box() -> Div:
@@ -42,6 +75,16 @@ def build_search_box() -> Div:
                 debounce=False,
                 autoComplete="off",
                 className="mlpeg-search-input",
+            ),
+            Div(
+                "Filter with theory: metric: speed: category:",
+                className="mlpeg-search-hint",
+                title=(
+                    "Searching matches names, descriptions, metrics and levels "
+                    "of theory. Restrict a term to one field by prefixing it "
+                    "with the field name, quoting values that contain spaces: "
+                    'theory:"coupled cluster" metric:MAE speed:fast'
+                ),
             ),
             Div(id="sidebar-search-results", className="mlpeg-search-results"),
             Store(id="sidebar-search-jump", storage_type="memory"),
@@ -123,12 +166,81 @@ def metric_metadata(table: object) -> dict[str, list[str]]:
     }
 
 
+def _speed_terms(speed: str | None) -> list[str]:
+    """
+    Describe a speed level in the words a search for it might use.
+
+    The level's runtime ("Under 10 min") is left out: it is UI copy rather than
+    a term anyone searches for, and indexing it makes a bare "min" match every
+    fast benchmark.
+
+    Parameters
+    ----------
+    speed
+        Speed level name, or None when the benchmark carries no speed marker.
+
+    Returns
+    -------
+    list[str]
+        Searchable speed terms, empty when the benchmark has no speed level.
+    """
+    level = SPEED_LEVELS.get(speed) if speed else None
+    if level is None:
+        return []
+
+    return [speed, level["label"]]
+
+
+def _entry(
+    label: str,
+    kind: str,
+    href: str,
+    *,
+    fields: dict[str, list[str]] | None = None,
+) -> dict[str, object]:
+    """
+    Build one searchable entry.
+
+    Parameters
+    ----------
+    label
+        Text shown as the result's title.
+    kind
+        Text shown beside the label: the category of a benchmark, or
+        "Category"/"Test suite" for a page.
+    href
+        Target of the result.
+    fields
+        Searchable text of each field, as a list of fragments. Anything given
+        for ``name`` is searchable alongside the label rather than instead of
+        it, and ``kind`` defaults to the argument above. Default is None.
+
+    Returns
+    -------
+    dict[str, object]
+        Entry with its per-field search text folded to lowercase.
+    """
+    fragments = dict(fields or {})
+    fragments["name"] = [label, *fragments.get("name", ())]
+    fragments.setdefault("kind", [kind])
+
+    return {
+        "label": label,
+        "kind": kind,
+        "href": href,
+        "fields": {
+            field: " ".join(fragments.get(field, [])).casefold()
+            for field in SEARCH_FIELDS
+        },
+    }
+
+
 def build_search_entries(
     category_paths: dict[str, str],
     test_suite_paths: dict[str, str],
     test_suite_labels: dict[str, str],
     category_views: dict[str, dict[str, object]],
-) -> list[dict[str, str]]:
+) -> list[dict[str, object]]:
     """
     Build the list of searchable pages and benchmarks.
 
@@ -145,42 +257,164 @@ def build_search_entries(
 
     Returns
     -------
-    list[dict[str, str]]
-        Entries with a display label, a kind shown next to it, and a target href.
+    list[dict[str, object]]
+        Entries with a display label, a kind shown next to it, a target href,
+        and the text of each searchable field.
     """
     entries = [
-        {"label": category_title, "kind": "Category", "href": category_path}
+        _entry(
+            category_title,
+            "Category",
+            category_path,
+            fields={"kind": ["category"], "category": [category_title]},
+        )
         for category_title, category_path in category_paths.items()
     ]
 
     entries.extend(
-        {
-            "label": test_suite_labels[test_suite_id],
-            "kind": "Test suite",
-            "href": test_suite_path,
-        }
+        _entry(
+            test_suite_labels[test_suite_id],
+            "Test suite",
+            test_suite_path,
+            # The id names the page in its URL, and differs from the label
+            # ("mlip_arena" against "MLIP Arena"), so it is a name to search by
+            fields={"kind": ["test suite"], "name": [test_suite_id]},
+        )
         for test_suite_id, test_suite_path in test_suite_paths.items()
     )
 
     # benchmarks link to their category page with the card name in the hash
     for category_title, category_view in category_views.items():
         category_path = category_paths[category_title]
-        entries.extend(
-            {
-                "label": test["name"],
-                "kind": category_title,
-                "href": f"{category_path}#{quote(test['name'])}",
-                "search_text": (
-                    f"{test['name']} {test.get('description', '')} {category_title}"
-                ),
-            }
-            for test in category_view["tests"]
-        )
+        for test in category_view["tests"]:
+            metadata = test.get("metric_metadata") or {}
+            speed = test.get("speed")
+            entries.append(
+                _entry(
+                    test["name"],
+                    category_title,
+                    f"{category_path}#{quote(test['name'])}",
+                    fields={
+                        "kind": ["benchmark"],
+                        "category": [category_title],
+                        "description": [test.get("description", "")],
+                        "metric": (
+                            metadata.get("metrics", [])
+                            + metadata.get("metric_docs", [])
+                        ),
+                        "theory": (
+                            metadata.get("theory_labels", [])
+                            + metadata.get("theory_families", [])
+                        ),
+                        "speed": _speed_terms(speed),
+                    },
+                )
+            )
 
     return entries
 
 
-def register_search_callbacks(entries: list[dict[str, str]]) -> None:
+def parse_query(query: str) -> list[tuple[str | None, str]]:
+    """
+    Split a query into its terms, resolving any ``field:`` prefixes.
+
+    An unrecognised prefix is not treated as a field, so a term such as
+    ``http://example.com`` is still searched for literally. A field with
+    nothing after it yet, as while ``theory:PBE`` is being typed, is dropped
+    rather than searched for, so the results do not blink away mid-word.
+
+    Parameters
+    ----------
+    query
+        Raw text typed into the search box.
+
+    Returns
+    -------
+    list[tuple[str | None, str]]
+        One ``(field, value)`` pair per term, with None for an unrestricted
+        term. Values are folded to lowercase.
+    """
+    terms: list[tuple[str | None, str]] = []
+
+    for prefix, quoted, bare in _TERM_PATTERN.findall(query):
+        field = _FIELD_BY_ALIAS.get(prefix.casefold()) if prefix else None
+        value = quoted if bare == "" else bare
+        if field is None and prefix:
+            # Not a field after all: search for the term as it was written.
+            value = f"{prefix}:{value}"
+        value = value.strip().casefold()
+        if not value:
+            continue
+
+        # A field still being typed arrives as one bare term, `theory:`, since
+        # the pattern needs a value to read the prefix as one.
+        if value.endswith(":") and value[:-1] in _FIELD_BY_ALIAS:
+            continue
+
+        terms.append((field, value))
+
+    return terms
+
+
+def match_entries(
+    entries: list[dict[str, object]], query: str
+) -> list[dict[str, object]]:
+    """
+    Find the entries matching every term of a query.
+
+    Parameters
+    ----------
+    entries
+        Searchable entries, as built by ``build_search_entries``.
+    query
+        Raw text typed into the search box.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        Matching entries, with those whose label starts with the query first
+        and alphabetical within each group.
+    """
+    terms = parse_query(query)
+    if not terms:
+        return []
+
+    def matches(entry: dict[str, object]) -> bool:
+        """
+        Check an entry against every term of the query.
+
+        Parameters
+        ----------
+        entry
+            Entry to test.
+
+        Returns
+        -------
+        bool
+            Whether the entry matches all terms.
+        """
+        fields = entry["fields"]
+        return all(
+            value in fields.get(field, "")
+            if field
+            else any(value in fields[bare] for bare in _BARE_FIELDS)
+            for field, value in terms
+        )
+
+    # Only unrestricted terms are typed to reach a known name, so the
+    # starts-with boost ignores field-restricted ones.
+    leading = next((value for field, value in terms if field is None), "")
+
+    return sorted(
+        filter(matches, entries),
+        key=lambda entry: (
+            not entry["label"].casefold().startswith(leading),
+            entry["label"].casefold(),
+        ),
+    )
+
+
+def register_search_callbacks(entries: list[dict[str, object]]) -> None:
     """
     Register the search callbacks.
 
@@ -221,26 +455,15 @@ def register_search_callbacks(entries: list[dict[str, str]]) -> None:
         if ctx.triggered_id in ("app-location", "sidebar-search-jump"):
             return "", []
 
-        query = (query or "").strip().lower()
-        if not query:
+        if not (query or "").strip():
             return no_update, []
 
-        matches = [
-            entry
-            for entry in entries
-            if query in entry.get("search_text", entry["label"]).lower()
-        ]
-        matches.sort(
-            key=lambda entry: (
-                not entry["label"].lower().startswith(query),
-                entry["label"].lower(),
-            )
-        )
+        matches = match_entries(entries, query)
 
         if not matches:
             return no_update, Div("No matches", className="mlpeg-search-empty")
 
-        return no_update, [
+        results = [
             Div(
                 Link(
                     [
@@ -255,6 +478,16 @@ def register_search_callbacks(entries: list[dict[str, str]]) -> None:
             )
             for entry in matches[:MAX_RESULTS]
         ]
+
+        if len(matches) > MAX_RESULTS:
+            results.append(
+                Div(
+                    f"+{len(matches) - MAX_RESULTS} more",
+                    className="mlpeg-search-more",
+                )
+            )
+
+        return no_update, results
 
     # the card named in the URL hash is mounted by the page callback a moment
     # after navigation, so poll for its toggle, expand it and scroll to it

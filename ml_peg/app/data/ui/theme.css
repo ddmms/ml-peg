@@ -1621,6 +1621,17 @@ input[type="number"] {
   border-color: var(--mlpeg-accent);
   box-shadow: 0 0 0 3px var(--mlpeg-accent-soft);
 }
+/* Syntax help for a power feature: shown once the box has focus, so it costs
+   no sidebar height the rest of the time. */
+.mlpeg-search-hint {
+  display: none;
+  margin-top: 4px;
+  color: var(--mlpeg-muted);
+  font-size: 11px;
+}
+.mlpeg-search:focus-within .mlpeg-search-hint {
+  display: block;
+}
 .mlpeg-search-results {
   display: flex;
   flex-direction: column;
@@ -1655,7 +1666,8 @@ input[type="number"] {
   color: var(--mlpeg-muted);
   font-size: 11px;
 }
-.mlpeg-search-empty {
+.mlpeg-search-empty,
+.mlpeg-search-more {
   padding: 6px 8px;
   color: var(--mlpeg-muted);
   font-size: var(--fs-sm);
