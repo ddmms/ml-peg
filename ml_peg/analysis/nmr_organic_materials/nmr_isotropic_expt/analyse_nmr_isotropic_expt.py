@@ -13,6 +13,7 @@ import pytest
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.nmr import (
     label_model_column,
+    load_inputs_or_skip,
     plot_shielding_fit,
     weighted_fit,
     weighted_mae,
@@ -21,7 +22,6 @@ from ml_peg.analysis.utils.nmr import (
 from ml_peg.analysis.utils.utils import load_metrics_config, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
-from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -36,15 +36,13 @@ if not any((CALC_PATH / model).exists() for model in MODELS):
         "calculation, and analyse with --models-file ml_peg/models/nmr_models.yml.",
         allow_module_level=True,
     )
-# Experimental reference data, from the benchmark's input zip.
-DATA_PATH = (
-    download_s3_data(
-        filename="nmr_isotropic_expt.zip",
-        key="inputs/nmr_organic_materials/nmr_isotropic_expt/nmr_isotropic_expt.zip",
-    )
-    / "nmr_isotropic_expt"
+# Input structures and experimental reference data, from the benchmark's input zip.
+DATA_PATH, SITES = load_inputs_or_skip(
+    filename="nmr_isotropic_expt.zip",
+    key="inputs/nmr_organic_materials/nmr_isotropic_expt/nmr_isotropic_expt.zip",
+    folder="nmr_isotropic_expt",
+    csv_name="experimental_shifts.csv",
 )
-SITES_PATH = DATA_PATH / "experimental_shifts.csv"
 OUT_PATH = APP_ROOT / "data" / BENCHMARK
 # Structures for the app's viewer, served by the app from its data folder.
 STRUCT_URL = f"/assets/{BENCHMARK.as_posix()}/structures"
@@ -59,7 +57,6 @@ PRETTY = {"1H": "¹H", "13C": "¹³C", "15N": "¹⁵N"}
 # Metric (table column) names; non-ASCII names are established in ml-peg (e.g. R²).
 METRIC = {nucleus: f"{PRETTY[nucleus]} RMSE" for nucleus in PRETTY}
 MAE_METRIC = {nucleus: f"{PRETTY[nucleus]} MAE" for nucleus in PRETTY}
-SITES = pd.read_csv(SITES_PATH)
 # Input structure (with its GIPAW-PBE tensors) per (set, structure folder).
 INPUTS = {
     (path.parent.parent.name, path.parent.name): path

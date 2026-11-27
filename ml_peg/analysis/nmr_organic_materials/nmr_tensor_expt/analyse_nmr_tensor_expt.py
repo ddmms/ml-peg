@@ -7,13 +7,13 @@ from pathlib import Path
 
 from ase.io import read
 import numpy as np
-import pandas as pd
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.nmr import (
     csa_params,
     label_model_column,
+    load_inputs_or_skip,
     plot_shielding_fit,
     principal,
     weighted_fit,
@@ -22,7 +22,6 @@ from ml_peg.analysis.utils.nmr import (
 from ml_peg.analysis.utils.utils import load_metrics_config, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
-from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -37,15 +36,13 @@ if not any((CALC_PATH / model).exists() for model in MODELS):
         "calculation, and analyse with --models-file ml_peg/models/nmr_models.yml.",
         allow_module_level=True,
     )
-# Experimental reference data, from the benchmark's input zip.
-DATA_PATH = (
-    download_s3_data(
-        filename="nmr_tensor_expt.zip",
-        key="inputs/nmr_organic_materials/nmr_tensor_expt/nmr_tensor_expt.zip",
-    )
-    / "nmr_tensor_expt"
+# Input structures and experimental reference data, from the benchmark's input zip.
+DATA_PATH, SITES = load_inputs_or_skip(
+    filename="nmr_tensor_expt.zip",
+    key="inputs/nmr_organic_materials/nmr_tensor_expt/nmr_tensor_expt.zip",
+    folder="nmr_tensor_expt",
+    csv_name="experimental_tensors.csv",
 )
-SITES_PATH = DATA_PATH / "experimental_tensors.csv"
 OUT_PATH = APP_ROOT / "data" / BENCHMARK
 # Structures for the app's viewer, served by the app from its data folder.
 STRUCT_URL = f"/assets/{BENCHMARK.as_posix()}/structures"
@@ -78,7 +75,6 @@ EXCLUDED = {
         "structures (Kellner et al. 2025, SI Section S7)"
     ),
 }
-SITES = pd.read_csv(SITES_PATH)
 SITES = SITES[~SITES.structure.isin(EXCLUDED)].reset_index(drop=True)
 # Input structure (with its GIPAW-PBE tensors) per structure folder.
 INPUTS = {

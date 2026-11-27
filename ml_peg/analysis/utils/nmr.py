@@ -8,8 +8,12 @@ from pathlib import Path
 from ase import Atoms
 from ase.io import read, write
 import numpy as np
+import pandas as pd
 import plotly.colors as pc
 import plotly.graph_objects as go
+import pytest
+
+from ml_peg.calcs.utils.utils import download_s3_data
 
 # Plotly's default trace colours. ml-peg's parity plots leave trace colours unset,
 # so Plotly takes them from this list in plotting order (the models, then DFT),
@@ -33,6 +37,41 @@ def trace_colour(position: int) -> str:
         Colour, from ``TRACE_COLOURS``, repeating after the last one.
     """
     return TRACE_COLOURS[position % len(TRACE_COLOURS)]
+
+
+def load_inputs_or_skip(
+    filename: str, key: str, folder: str, csv_name: str
+) -> tuple[Path, pd.DataFrame]:
+    """
+    Get a benchmark's input data and experimental table, or skip the module.
+
+    Called at module level, so a download or read failure must skip the analysis
+    rather than raise during pytest collection.
+
+    Parameters
+    ----------
+    filename
+        Name of the input zip in the local cache.
+    key
+        Key of the input zip in the S3 bucket.
+    folder
+        Folder inside the zip that holds the data.
+    csv_name
+        Experimental table in that folder.
+
+    Returns
+    -------
+    tuple[Path, pd.DataFrame]
+        Data folder and the experimental table.
+    """
+    try:
+        data_path = download_s3_data(filename=filename, key=key) / folder
+        return data_path, pd.read_csv(data_path / csv_name)
+    except Exception as exc:
+        pytest.skip(
+            f"Cannot read input {key} ({folder}/{csv_name}): {exc}",
+            allow_module_level=True,
+        )
 
 
 def weighted_fit(

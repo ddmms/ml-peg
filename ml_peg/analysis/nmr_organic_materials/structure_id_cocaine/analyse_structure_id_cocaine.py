@@ -8,7 +8,6 @@ from pathlib import Path
 from ase import Atoms
 from ase.io import read, write
 import numpy as np
-import pandas as pd
 import plotly.graph_objects as go
 import pytest
 
@@ -16,13 +15,13 @@ from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.nmr import (
     identification,
     label_model_column,
+    load_inputs_or_skip,
     plot_shielding_fit,
     trace_colour,
 )
 from ml_peg.analysis.utils.utils import load_metrics_config, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
-from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -37,15 +36,13 @@ if not any((CALC_PATH / model).exists() for model in MODELS):
         "calculation, and analyse with --models-file ml_peg/models/nmr_models.yml.",
         allow_module_level=True,
     )
-# Experimental reference data, from the benchmark's input zip.
-DATA_PATH = (
-    download_s3_data(
-        filename="structure_id_cocaine.zip",
-        key="inputs/nmr_organic_materials/structure_id_cocaine/structure_id_cocaine.zip",
-    )
-    / "structure_id_cocaine"
+# Input structures and experimental reference data, from the benchmark's input zip.
+DATA_PATH, SITES = load_inputs_or_skip(
+    filename="structure_id_cocaine.zip",
+    key="inputs/nmr_organic_materials/structure_id_cocaine/structure_id_cocaine.zip",
+    folder="structure_id_cocaine",
+    csv_name="cocaine_experimental_shifts.csv",
 )
-SITES_PATH = DATA_PATH / "cocaine_experimental_shifts.csv"
 CANDIDATES_PATH = DATA_PATH / "cocaine_QuantumEspresso.xyz"
 OUT_PATH = APP_ROOT / "data" / BENCHMARK
 STRUCT_URL = f"/assets/{BENCHMARK.as_posix()}/structures"
@@ -61,7 +58,6 @@ DFT = "GIPAW-PBE"
 H_PER_MOLECULE = 21
 CORRECT_CANDIDATE = 0
 NOISE_FLOOR = (0.33, 0.16)  # GIPAW-vs-experiment spread, Salager et al. 2010
-SITES = pd.read_csv(SITES_PATH)
 GROUPS = [[int(i) - 1 for i in p.split(";")] for p in SITES.protons.astype(str)]
 Y = SITES.expt_shift_ppm.to_numpy()
 SITE_HOVER = {"Site": SITES.site.astype(str).tolist()}
