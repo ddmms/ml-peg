@@ -880,7 +880,7 @@ def test_copper_water_interface(
     """
     # Save elemental info for element filtering (see developer guide: filter).
     write_struct_info(
-        data_path=CALC_PATH / "mock" / "md-final.extxyz",
+        data_path=DATA_PATH / "init.xyz",
         out_path=OUT_PATH,
         index=0,
     )

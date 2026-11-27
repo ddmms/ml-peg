@@ -82,6 +82,7 @@ def test_bulk_water(mlip: tuple[str, Any]) -> None:
         timestep=TIMESTEP,
         friction=FRICTION,
         stats_every=100,
+        rotate_restart=True,
         traj_every=TRAJ_EVERY,
         file_prefix=write_dir / "md",
         write_kwargs={"columns": ["symbols", "positions", "momenta", "masses"]},

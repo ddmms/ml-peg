@@ -170,4 +170,10 @@ def water_md_restart(
             "traj_start": max(0, equil_steps - step),
         }
 
+    # Restart rotation keeps only a few checkpoints, so exhausting them is possible.
+    if checkpoints:
+        warn(
+            f"No usable checkpoint in {directory}; restarting from the beginning.",
+            stacklevel=2,
+        )
     return {"struct": initial, "traj_start": equil_steps}
