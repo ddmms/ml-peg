@@ -22,6 +22,7 @@ from warnings import warn
 from ase.io import write
 import numpy as np
 import pytest
+from tqdm import tqdm
 
 from ml_peg.calcs.utils.nmr import read_structure, structure_dirs
 from ml_peg.calcs.utils.utils import download_s3_data
@@ -57,7 +58,12 @@ def test_nmr_tensor_expt(mlip: tuple[str, dict[str, Any]]) -> None:
         )
         / "nmr_tensor_expt"
     )
-    for set_name, struct_dir in structure_dirs(data_path / "structures", SETS):
+    progress = tqdm(
+        structure_dirs(data_path / "structures", SETS),
+        desc=f"{model_name} shielding tensors",
+    )
+    for set_name, struct_dir in progress:
+        progress.set_postfix_str(f"{set_name}/{struct_dir.name}")
         _, atoms = read_structure(struct_dir)
         try:
             # (atoms, 3, 3, members)

@@ -21,6 +21,7 @@ from ase import Atoms
 from ase.io import read, write
 import numpy as np
 import pytest
+from tqdm import tqdm
 
 from ml_peg.calcs.utils.nmr import bare_copy
 from ml_peg.calcs.utils.utils import download_s3_data
@@ -66,7 +67,9 @@ def test_structure_id_cocaine(mlip: tuple[str, dict[str, Any]]) -> None:
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
 
-    for i, reference in enumerate(cocaine_candidates()):
+    for i, reference in enumerate(
+        tqdm(cocaine_candidates(), desc=f"{model_name} cocaine candidates")
+    ):
         atoms = bare_copy(reference)
         try:
             members = np.asarray(predictor.get_cs_iso_ensemble(atoms), dtype=float)
