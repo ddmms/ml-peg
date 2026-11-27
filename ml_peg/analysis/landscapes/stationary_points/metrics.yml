@@ -102,37 +102,39 @@ metrics:
     tooltip: "Fraction of all 67 reference transition states whose steepest-descent paths reach the same two minima as DFT, both relaxing into true minima. A saddle can sit in the right place and still rewire the network."
     level_of_theory: ωB97X/6-31G(d)
   # Both overlaps are cosines between matched modes. good: 0.99, an 8° misalignment,
-  # the same mode for any practical purpose. bad: 0.8, a 37° misalignment, where a
-  # mode is mixing with its neighbours. Both are judgement calls, well above the
-  # 0.32 that modes pointing in random directions score after the same matching.
+  # the same mode for any practical purpose. bad: 0.33, what a model that knows
+  # nothing scores: the reference eigenvalues on modes pointing in random
+  # directions, through the same projection and matching, give 0.33 on both (71°).
   Normal mode overlap:
     good: 0.99
-    bad: 0.8
+    bad: 0.33
     unit: cosine
-    tooltip: "Agreement with the DFT normal modes at the reference geometries, matched one to one after projecting out translation and rotation."
+    tooltip: "Agreement with the DFT normal modes at the reference geometries, matched one to one after projecting out translation and rotation. Modes in random directions score 0.33."
     level_of_theory: ωB97X/6-31G(d)
   Reaction mode overlap:
     good: 0.99
-    bad: 0.8
+    bad: 0.33
     unit: cosine
-    tooltip: "Agreement with the DFT imaginary mode, over the saddles where the model has one at all. Read with Reaction modes present."
+    tooltip: "Agreement with the DFT reaction mode, over the saddles counted by Reaction modes present. Modes in random directions score 0.33."
     level_of_theory: ωB97X/6-31G(d)
   # How many saddles the two reaction mode metrics are taken over. Not scored, so
-  # good and bad only colour the column: Saddles converged is the scored coverage,
-  # and the two count the same saddles on most models. They are the thresholds of
-  # Saddles converged, for the same reason: DFT has a reaction mode at all 67, so
-  # a perfect model scores 1, and one with none scores 0.
+  # good and bad only colour the column: Saddles converged is the scored coverage.
+  # They are the thresholds of Saddles converged, for the same reason: DFT has a
+  # reaction mode at all 67, so a perfect model scores 1, and one with none scores 0.
   Reaction modes present:
     good: 0.95
     bad: 0.0
     unit: fraction
     weight: 0
-    tooltip: "Fraction of the 67 reference transition states where the model, at the DFT geometry, curves downhill along the mode matched to DFT's reaction mode. Reaction mode overlap and Reaction mode curvature are taken over these saddles only. A snapshot, unlike Saddles converged, which counts searches walking to the model's own saddle. Not scored."
+    tooltip: "Fraction of the 67 reference transition states where the model, at the DFT geometry, curves like a first-order saddle along DFT's reaction: downhill along the mode matched to DFT's reaction mode, and along no other direction more than a hundredth as steep. Reaction mode overlap and Reaction mode curvature are taken over these saddles only. A snapshot, unlike Saddles converged, which counts searches walking to the model's own saddle. Not scored."
     level_of_theory: ωB97X/6-31G(d)
   # An error that scales the whole Hessian scales every frequency by its square
   # root, so 2% and 20% in stiffness are about 1% and 10% in frequency. 10% is
   # how far uncorrected Hartree-Fock frequencies are off, which is why they are
-  # only used scaled.
+  # only used scaled. A know-nothing score cannot serve here, as this measures
+  # overall scale only: modes in random directions, or the reference's mean
+  # curvature on every mode, score 58%, but one well-chosen curvature on every
+  # mode (94 eV/Å²) scores 1.5%. The other Hessian metrics catch such a model.
   Stiffness error:
     good: 2.0
     bad: 20.0
@@ -157,5 +159,5 @@ metrics:
     good: 1.0
     bad: 0.44
     unit: ratio
-    tooltip: "The model's imaginary eigenvalue over DFT's, folded as min(r, 1/r) at each transition state where the model has one (see Reaction modes present), so a barrier top twice too sharp or twice too flat both read 0.5. Click for the unfolded ratios: above 1 is too sharp, below 1 too flat. The curvature along the reaction coordinate, a proxy for the imaginary frequency that enters the tunnelling correction and the TST prefactor (these Hessians are Cartesian, not mass-weighted). A single constant predicted for every saddle scores 0.44, so a model at or below that shows no skill here."
+    tooltip: "The model's imaginary eigenvalue over DFT's, folded as min(r, 1/r) at each transition state where the model has the reaction mode (see Reaction modes present), so a barrier top twice too sharp or twice too flat both read 0.5. Click for the unfolded ratios: above 1 is too sharp, below 1 too flat. The curvature along the reaction coordinate, a proxy for the imaginary frequency that enters the tunnelling correction and the TST prefactor (these Hessians are Cartesian, not mass-weighted). A single constant predicted for every saddle scores 0.44, so a model at or below that shows no skill here."
     level_of_theory: ωB97X/6-31G(d)

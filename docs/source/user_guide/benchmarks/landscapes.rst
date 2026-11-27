@@ -84,9 +84,14 @@ Metrics
    correction and the transition state theory prefactor. That ratio is scored as
    ``min(r, 1/r)``, so a barrier top too sharp counts against a model as much
    as one too flat by the same factor. Reaction modes present is the fraction of
-   the 67 saddles where the model, at the DFT geometry, has negative curvature
-   along the mode matched to DFT's reaction mode; the reaction mode overlap and
-   curvature are taken over those saddles alone. It is a snapshot at the DFT
+   the 67 saddles where the model, at the DFT geometry, curves like a
+   first-order saddle along DFT's reaction: downhill along the mode matched to
+   DFT's reaction mode, and along no other direction more than a hundredth as
+   steep. DFT's own second downhill directions are at least 393 times flatter
+   than its reaction modes, so it passes at all 67. A surface that curves
+   downhill in several directions is downhill along the matched mode too, so
+   that alone is not enough. The reaction mode overlap and curvature are taken
+   over those saddles alone. It is a snapshot at the DFT
    geometry, unlike Saddles converged, which counts searches that walk to a
    saddle of the model's own, and the two can differ widely.
 
@@ -136,11 +141,17 @@ The thresholds come from the reference wherever it supplies one:
 * **Reaction modes present** (unscored). The thresholds of Saddles converged:
   DFT has a reaction mode at all 67 saddles, so a perfect model scores 1, and
   one with none scores 0.
-* **Mode overlaps.** 0.99 and 0.8, an 8° and a 37° misalignment, well above the
-  0.32 that randomly oriented modes score.
+* **Mode overlaps.** *Good* is 0.99, an 8° misalignment. *Bad* is 0.33, what a
+  model that knows nothing scores: the reference eigenvalues on modes pointing
+  in random directions, through the same projection and matching, give 0.33 on
+  both overlaps, a 71° misalignment.
 * **Stiffness.** 2% and 20%. An error that scales the whole Hessian scales every
   frequency by its square root, so these are about 1% and 10% in frequency;
-  10% is the error of uncorrected Hartree-Fock frequencies.
+  10% is the error of uncorrected Hartree-Fock frequencies. A know-nothing
+  score cannot serve here, as the metric measures overall scale only: modes in
+  random directions, or the reference's mean curvature on every mode, score
+  58%, but one well-chosen curvature on every mode (94 eV/Å²) scores 1.5%. The
+  other Hessian metrics catch such a model.
 * **Soft mode curvature.** 0.02 and 0.2 eV/Å², about 1% and 7% of the median
   curvature of the softest third of the reference modes, 2.7 eV/Å².
 * **Reaction mode curvature.** *Good* is 1. *Bad* is 0.44, what a single
