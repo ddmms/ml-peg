@@ -11,7 +11,7 @@ from dash.dcc import Link, Store
 from dash.html import Div, Label, Span
 
 from ml_peg.app.utils.speed import SPEED_LEVELS
-from ml_peg.app.utils.theory import summarise_theory
+from ml_peg.app.utils.theory import summarise_theory, theory_families
 
 MAX_RESULTS = 8
 
@@ -191,13 +191,56 @@ def _speed_terms(speed: str | None) -> list[str]:
     return [speed, level["label"]]
 
 
+#: Levels of theory shown as badges on one result, before the speed badge.
+MAX_THEORY_BADGES = 2
+
+
+def _badges(metadata: dict[str, list[str]], speed: str | None) -> list[dict[str, str]]:
+    """
+    Build the badges summarising a benchmark under its search result.
+
+    Theory badges name the family rather than the raw level: a benchmark can
+    measure against several, and "DFT" fits the sidebar where
+    "wB97X-D3/def2-TZVP" does not. The levels behind each family are kept as
+    hover text, so summarising them loses nothing.
+
+    Parameters
+    ----------
+    metadata
+        Metric metadata of the benchmark, as collected by ``metric_metadata``.
+    speed
+        Speed level name, or None when the benchmark carries no speed marker.
+
+    Returns
+    -------
+    list[dict[str, str]]
+        Badges, each with the text shown and the hover text explaining it.
+    """
+    levels = metadata.get("theory_labels", [])
+    badges = [
+        {
+            "text": family,
+            "title": ", ".join(
+                level for level in levels if family in theory_families(level)
+            ),
+        }
+        for family in metadata.get("theory_families", [])[:MAX_THEORY_BADGES]
+    ]
+
+    level = SPEED_LEVELS.get(speed) if speed else None
+    if level is not None:
+        badges.append({"text": level["label"], "title": level["tooltip"]})
+
+    return badges
+
+
 def _entry(
     label: str,
     kind: str,
     href: str,
     *,
     fields: dict[str, list[str]] | None = None,
-    badges: list[str] | None = None,
+    badges: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
     """
     Build one searchable entry.
@@ -216,7 +259,8 @@ def _entry(
         for ``name`` is searchable alongside the label rather than instead of
         it, and ``kind`` defaults to the argument above. Default is None.
     badges
-        Short metadata labels shown under the result. Default is None.
+        Short metadata labels shown under the result, as built by ``_badges``.
+        Default is None.
 
     Returns
     -------
@@ -294,7 +338,6 @@ def build_search_entries(
         for test in category_view["tests"]:
             metadata = test.get("metric_metadata") or {}
             speed = test.get("speed")
-            speed_label = SPEED_LEVELS[speed]["label"] if speed in SPEED_LEVELS else ""
             entries.append(
                 _entry(
                     test["name"],
@@ -314,11 +357,7 @@ def build_search_entries(
                         ),
                         "speed": _speed_terms(speed),
                     },
-                    # Families rather than raw labels: a benchmark can mix
-                    # several levels, and "DFT" fits the sidebar where
-                    # "wB97X-D3/def2-TZVP" does not.
-                    badges=metadata.get("theory_families", [])[:2]
-                    + ([speed_label] if speed_label else []),
+                    badges=_badges(metadata, speed),
                 )
             )
 
@@ -487,7 +526,14 @@ def register_search_callbacks(entries: list[dict[str, object]]) -> None:
                         ),
                         Div(
                             [
-                                Span(badge, className="mlpeg-search-badge")
+                                Span(
+                                    badge["text"],
+                                    className="mlpeg-search-badge",
+                                    # Native tooltip rather than the CSS one
+                                    # the card badges draw: it needs no room
+                                    # made for it in a crowded sidebar.
+                                    title=badge["title"] or None,
+                                )
                                 for badge in entry["badges"]
                             ],
                             className="mlpeg-search-badges",
@@ -566,8 +612,32 @@ def register_search_callbacks(entries: list[dict[str, object]]) -> None:
                 }
                 var card = toggle.closest(".mlpeg-bench-card") || toggle;
                 card.scrollIntoView({behavior: "smooth", block: "start"});
+                // The card grows as it expands and its plots mount, so where
+                // it sits moves under the first scroll; a second one lands it
+                // properly. But by then the reader may have scrolled on
+                // themselves, and yanking the page back reads as the app
+                // jumping on its own, so their own scrolling cancels it.
+                var moved = false;
+                var scrollKeys = [
+                    "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End",
+                    " "
+                ];
+                var events = ["wheel", "touchmove", "keydown"];
+                function markMoved(event) {
+                    // Typing a new query is not scrolling, so only the keys
+                    // that move the page count.
+                    if (event.type === "keydown"
+                        && scrollKeys.indexOf(event.key) === -1) return;
+                    moved = true;
+                }
+                events.forEach(function(name) {
+                    window.addEventListener(name, markMoved, {passive: true});
+                });
                 setTimeout(function() {
-                    if (current() && card.isConnected) {
+                    events.forEach(function(name) {
+                        window.removeEventListener(name, markMoved);
+                    });
+                    if (!moved && current() && card.isConnected) {
                         card.scrollIntoView({behavior: "smooth", block: "start"});
                     }
                 }, 800);

@@ -1629,7 +1629,10 @@ input[type="number"] {
   color: var(--mlpeg-muted);
   font-size: 11px;
 }
-.mlpeg-search:focus-within .mlpeg-search-hint {
+.mlpeg-search:focus-within .mlpeg-search-hint,
+/* Kept while a query stands, so clicking away does not collapse the hint and
+   jump the results up the sidebar. */
+.mlpeg-search-input:not(:placeholder-shown) ~ .mlpeg-search-hint {
   display: block;
 }
 .mlpeg-search-results {
@@ -1656,7 +1659,9 @@ input[type="number"] {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--sp-2);
+  /* Keeps a long benchmark name off the category beside it: the name
+     ellipsises rather than closing the gap. */
+  gap: var(--sp-3);
 }
 .mlpeg-search-badges {
   display: flex;

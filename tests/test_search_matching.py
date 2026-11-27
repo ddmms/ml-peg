@@ -302,8 +302,22 @@ def test_empty_query_matches_nothing(entries: list[dict[str, object]]) -> None:
 
 def test_entries_carry_badges(entries: list[dict[str, object]]) -> None:
     """Benchmarks show their theory family and speed; pages show neither."""
-    badges = {entry["label"]: entry["badges"] for entry in entries}
+    badges = {
+        entry["label"]: [badge["text"] for badge in entry["badges"]]
+        for entry in entries
+    }
 
     assert badges["S30L"] == ["Experimental", "Fast"]
     assert badges["LNCI16"] == ["Coupled cluster", "Slow"]
     assert badges["Surfaces"] == []
+
+
+def test_theory_badges_name_their_levels(entries: list[dict[str, object]]) -> None:
+    """A summarised family keeps the levels behind it as hover text."""
+    badges = {entry["label"]: entry["badges"] for entry in entries}
+
+    assert badges["LNCI16"][0] == {
+        "text": "Coupled cluster",
+        "title": "DLPNO-CCSD(T)/CBS",
+    }
+    assert badges["LNCI16"][1]["title"] == "Tests run in hours on GPU"
