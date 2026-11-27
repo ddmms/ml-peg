@@ -32,7 +32,8 @@ FRICTION = 0.05  # Langevin friction coefficient
 TIMESTEP = 1  # fs, MD integration step
 # Frames are written every TRAJ_EVERY steps, so the stored spacing is
 # TIMESTEP * TRAJ_EVERY fs -- this must match the reference's spacing.
-TRAJ_EVERY = 1
+# 2 fs resolves the O-D stretch (~10 fs period) without aliasing the VDOS.
+TRAJ_EVERY = 2
 EQUIL_STEPS = 50000  # equilibration steps (not recorded)
 RUN_STEPS = 300000  # 300 ps production (recorded)
 

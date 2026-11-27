@@ -411,8 +411,12 @@ Metrics
 Each model is used to run Langevin NVT molecular dynamics at 330 K with a 1 fs
 timestep. Hydrogen atoms are given the mass of deuterium and the bottom two Cu layers
 are held fixed. The first 50 ps are discarded as equilibration, and the following
-300 ps are used for analysis. A D3(BJ) dispersion correction is added to models that
-were not trained with dispersion.
+300 ps are used for analysis, with frames stored every 2 fs.
+
+The cell and the bottom two Cu layers are fixed at the reference geometry, so the
+in-plane Cu lattice constant is imposed rather than chosen by the model. The top two
+layers relax freely, but a model that prefers a different lattice constant cannot
+relieve the resulting strain.
 
 The RDF, VDOS, VACF, density profile and integrated dipole profile metrics are curve
 similarity scores. For each curve ``f`` (e.g. one element pair's RDF), the model curve

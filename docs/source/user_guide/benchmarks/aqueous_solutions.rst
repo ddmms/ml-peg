@@ -17,8 +17,7 @@ Metrics
 
 Each model is used to run Langevin NVT molecular dynamics at 330 K with a 0.5 fs
 timestep. The first 25 ps are discarded as equilibration, and the following 300 ps are
-used for analysis, with frames stored every 2 fs. A D3(BJ) dispersion correction is
-added to models that were not trained with dispersion.
+used for analysis, with frames stored every 2 fs.
 
 All three metrics are curve similarity scores. For each curve ``f`` (e.g. one element
 pair's RDF), the model curve is interpolated onto the reference grid and the score is
@@ -85,8 +84,7 @@ Metrics
 
 Each model is used to run Langevin NVT molecular dynamics at 250 K with a 0.5 fs
 timestep. The first 25 ps are discarded as equilibration, and the following 300 ps are
-used for analysis, with frames stored every 2 fs. A D3(BJ) dispersion correction is
-added to models that were not trained with dispersion.
+used for analysis, with frames stored every 2 fs.
 
 The metrics are the same curve similarity scores as for `Bulk water`_:
 
