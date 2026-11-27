@@ -9,7 +9,18 @@ from dash.dcc import Input as SearchInput
 from dash.dcc import Link, Store
 from dash.html import Div, Label, Span
 
+from ml_peg.app.utils.theory import summarise_theory
+
 MAX_RESULTS = 8
+
+# Start of the line `load_metrics_config` appends to each metric's tooltip.
+_THEORY_LINE_PREFIX = "level of theory:"
+
+# Columns every benchmark table carries, with boilerplate tooltips to match.
+# Indexing them would make `metric:score` (or a search for "model identifier")
+# match every benchmark, so they are not treated as metrics. "Model" is the
+# name one older table gives its model column.
+_RESERVED_COLUMNS = frozenset({"MLIP", "Model", "Score", "id", "link"})
 
 
 def build_search_box() -> Div:
@@ -39,6 +50,77 @@ def build_search_box() -> Div:
         className="mlpeg-search",
         **{"role": "search"},
     )
+
+
+def _tooltip_text(tooltip: object) -> str:
+    """
+    Recover the authored ``tooltip`` of a metric from its table header tooltip.
+
+    Metric tooltips are usually Dash markdown dictionaries, as written by the
+    ``build_table`` decorator, but tables saved before that are plain strings.
+    Either way the text is what ``load_metrics_config`` composed from the
+    benchmark's ``metrics.yml``: the authored ``tooltip`` and its unit, then a
+    "Level of theory" line. That line is dropped here, so a level of theory is
+    searchable through the ``theory`` field alone rather than through
+    ``metric`` as well.
+
+    Parameters
+    ----------
+    tooltip
+        Tooltip as stored on a table, either a string or a Dash markdown
+        tooltip dictionary.
+
+    Returns
+    -------
+    str
+        Tooltip text, empty when the tooltip has no usable content.
+    """
+    if isinstance(tooltip, dict):
+        tooltip = tooltip.get("value", "")
+
+    if not isinstance(tooltip, str):
+        return ""
+
+    return " ".join(
+        stripped
+        for line in tooltip.splitlines()
+        if (stripped := line.strip())
+        and not stripped.casefold().startswith(_THEORY_LINE_PREFIX)
+    )
+
+
+def metric_metadata(table: object) -> dict[str, list[str]]:
+    """
+    Collect the searchable metric metadata of a benchmark table.
+
+    Parameters
+    ----------
+    table
+        Benchmark table, carrying the metric metadata attached when it was
+        loaded. Attributes are read defensively, so a table built without
+        metric metadata simply contributes nothing.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        Metric names, metric tooltips, level-of-theory labels, and the families
+        those labels belong to.
+    """
+    metric_levels = getattr(table, "metric_levels_of_theory", None) or {}
+    tooltips = getattr(table, "tooltip_header", None) or {}
+    theory_labels, theory_families = summarise_theory(metric_levels.values())
+    metrics = sorted((set(metric_levels) | set(tooltips)) - _RESERVED_COLUMNS)
+
+    return {
+        "metrics": metrics,
+        "metric_docs": [
+            text
+            for text in (_tooltip_text(tooltips.get(metric)) for metric in metrics)
+            if text
+        ],
+        "theory_labels": theory_labels,
+        "theory_families": theory_families,
+    }
 
 
 def build_search_entries(

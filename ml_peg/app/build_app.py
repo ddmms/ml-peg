@@ -61,6 +61,7 @@ from ml_peg.app.utils.register_callbacks import (
 from ml_peg.app.utils.search import (
     build_search_box,
     build_search_entries,
+    metric_metadata,
     register_search_callbacks,
 )
 from ml_peg.app.utils.settings import register_settings_callbacks
@@ -539,6 +540,7 @@ def build_category(
                     "layout": all_layouts[category][test_name],
                     "key": test_name,
                     "speed": getattr(table, "speed", None),
+                    "metric_metadata": metric_metadata(table),
                     "bibtex": collect_bibtex(
                         getattr(table, "citation_credits", None),
                         benchmark_test_suite_ids,
