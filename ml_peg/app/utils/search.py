@@ -197,6 +197,7 @@ def _entry(
     href: str,
     *,
     fields: dict[str, list[str]] | None = None,
+    badges: list[str] | None = None,
 ) -> dict[str, object]:
     """
     Build one searchable entry.
@@ -214,6 +215,8 @@ def _entry(
         Searchable text of each field, as a list of fragments. Anything given
         for ``name`` is searchable alongside the label rather than instead of
         it, and ``kind`` defaults to the argument above. Default is None.
+    badges
+        Short metadata labels shown under the result. Default is None.
 
     Returns
     -------
@@ -228,6 +231,7 @@ def _entry(
         "label": label,
         "kind": kind,
         "href": href,
+        "badges": badges or [],
         "fields": {
             field: " ".join(fragments.get(field, [])).casefold()
             for field in SEARCH_FIELDS
@@ -259,7 +263,8 @@ def build_search_entries(
     -------
     list[dict[str, object]]
         Entries with a display label, a kind shown next to it, a target href,
-        and the text of each searchable field.
+        the badges shown under the result, and the text of each searchable
+        field.
     """
     entries = [
         _entry(
@@ -289,6 +294,7 @@ def build_search_entries(
         for test in category_view["tests"]:
             metadata = test.get("metric_metadata") or {}
             speed = test.get("speed")
+            speed_label = SPEED_LEVELS[speed]["label"] if speed in SPEED_LEVELS else ""
             entries.append(
                 _entry(
                     test["name"],
@@ -308,6 +314,11 @@ def build_search_entries(
                         ),
                         "speed": _speed_terms(speed),
                     },
+                    # Families rather than raw labels: a benchmark can mix
+                    # several levels, and "DFT" fits the sidebar where
+                    # "wB97X-D3/def2-TZVP" does not.
+                    badges=metadata.get("theory_families", [])[:2]
+                    + ([speed_label] if speed_label else []),
                 )
             )
 
@@ -467,8 +478,20 @@ def register_search_callbacks(entries: list[dict[str, object]]) -> None:
             Div(
                 Link(
                     [
-                        Span(entry["label"], className="mlpeg-search-label"),
-                        Span(entry["kind"], className="mlpeg-search-kind"),
+                        Div(
+                            [
+                                Span(entry["label"], className="mlpeg-search-label"),
+                                Span(entry["kind"], className="mlpeg-search-kind"),
+                            ],
+                            className="mlpeg-search-line",
+                        ),
+                        Div(
+                            [
+                                Span(badge, className="mlpeg-search-badge")
+                                for badge in entry["badges"]
+                            ],
+                            className="mlpeg-search-badges",
+                        ),
                     ],
                     href=entry["href"],
                     className="mlpeg-search-result",

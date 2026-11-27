@@ -298,3 +298,12 @@ def test_match_orders_name_matches_first(entries: list[dict[str, object]]) -> No
 def test_empty_query_matches_nothing(entries: list[dict[str, object]]) -> None:
     """A blank query lists nothing rather than everything."""
     assert match_entries(entries, "   ") == []
+
+
+def test_entries_carry_badges(entries: list[dict[str, object]]) -> None:
+    """Benchmarks show their theory family and speed; pages show neither."""
+    badges = {entry["label"]: entry["badges"] for entry in entries}
+
+    assert badges["S30L"] == ["Experimental", "Fast"]
+    assert badges["LNCI16"] == ["Coupled cluster", "Slow"]
+    assert badges["Surfaces"] == []

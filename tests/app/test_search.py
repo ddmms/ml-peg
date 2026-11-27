@@ -125,6 +125,7 @@ def test_search_matches_level_of_theory(ready_page: Page) -> None:
         '.mlpeg-search-result[href="/category/physicality#Iron%20Oxidation%20States"]'
     )
     expect(result).to_be_visible(timeout=TIMEOUT)
+    expect(result).to_contain_text("Experimental")
 
 
 def test_search_restricted_term_ignores_other_fields(ready_page: Page) -> None:

@@ -1642,10 +1642,7 @@ input[type="number"] {
   display: none;
 }
 .mlpeg-search-result {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2);
+  display: block;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: var(--mlpeg-ink);
@@ -1654,6 +1651,30 @@ input[type="number"] {
 }
 .mlpeg-search-result:hover {
   background: var(--mlpeg-surface-2);
+}
+.mlpeg-search-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.mlpeg-search-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.mlpeg-search-badges:empty {
+  display: none;
+}
+.mlpeg-search-badge {
+  padding: 0 5px;
+  border: 1px solid var(--mlpeg-border);
+  border-radius: 999px;
+  color: var(--mlpeg-muted);
+  font-size: 10px;
+  line-height: 15px;
+  white-space: nowrap;
 }
 .mlpeg-search-label {
   min-width: 0;
