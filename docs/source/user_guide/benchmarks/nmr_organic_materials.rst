@@ -74,6 +74,20 @@ structures (by under 1% for ¹H and ¹³C, and about 3% for ¹⁵N).
 
    It is less influenced than the RMSE by a few large errors.
 
+Thresholds are anchored to GIPAW-PBE DFT's own error against the same experiments,
+computed in the same way: Good = 0.85 × DFT and Bad = 2 × DFT, rounded to 0.1 ppm. A
+model therefore scores 1 only if it is clearly more accurate than established DFT,
+and 0 once its error is twice DFT's, where it no longer adds to what DFT gives. No
+threshold is set from a scored model.
+
+======= ============================= ============= ============
+Nucleus DFT RMSE / MAE (ppm)          Good (ppm)    Bad (ppm)
+======= ============================= ============= ============
+¹H      0.49 / 0.38                   0.4 / 0.3     1.0 / 0.8
+¹³C     2.34 / 1.92                   2.0 / 1.6     4.7 / 3.8
+¹⁵N     5.77 / 4.40                   4.9 / 3.7     11.5 / 8.8
+======= ============================= ============= ============
+
 
 Computational cost
 ------------------
@@ -150,6 +164,34 @@ experimental :math:`\delta_{11} \ge \delta_{22} \ge \delta_{33}`. One unweighted
 :math:`\delta = a\,\sigma + b` per model is fitted through all three components of all
 sites, and the RMSE and MAE are taken over all components.
 
+The table also shows five tensor parameters with weight 0 (not scored), each as an
+RMSE against experiment over the 118 sites, from the same tensors and fitted line:
+
+* Isotropic shift :math:`\delta_{\mathrm{iso}} = (\delta_{11} + \delta_{22} + \delta_{33})/3`.
+* Reduced anisotropy :math:`\zeta = \delta_{zz} - \delta_{\mathrm{iso}}` and asymmetry
+  :math:`\eta = (\delta_{yy} - \delta_{xx})/\zeta` (Haeberlen convention). For
+  :math:`\zeta`, the prediction is measured along the experiment's
+  :math:`\delta_{zz}`; for :math:`\eta`, each tensor's own ordering is used, so
+  :math:`0 \le \eta \le 1`.
+* Span :math:`\Omega = \delta_{11} - \delta_{33}` and skew
+  :math:`\kappa = 3(\delta_{22} - \delta_{\mathrm{iso}})/\Omega` (Herzfeld-Berger
+  convention).
+
+Thresholds follow the rule of the isotropic benchmark: Good = 0.85 × DFT and Bad = 2 ×
+DFT, from GIPAW-PBE DFT's own error against the same experiments (rounded to 0.1 ppm,
+or 0.01 for the dimensionless :math:`\eta` and :math:`\kappa`).
+
+======================================== =========== ========= =========
+Metric                                   DFT         Good      Bad
+======================================== =========== ========= =========
+¹³C tensor RMSE / MAE (ppm)              4.31 / 3.37 3.7 / 2.9 8.6 / 6.7
+:math:`\delta_{\mathrm{iso}}` RMSE (ppm) 2.53        2.2       5.1
+:math:`\zeta` RMSE (ppm)                 3.48        3.0       7.0
+:math:`\eta` RMSE                        0.126       0.11      0.25
+:math:`\Omega` RMSE (ppm)                6.97        5.9       13.9
+:math:`\kappa` RMSE                      0.152       0.13      0.30
+======================================== =========== ========= =========
+
 
 Computational cost
 ------------------
@@ -200,6 +242,12 @@ and an intercept fitted per candidate, and the RMSE against experiment is comput
 margin is the RMSE of the best wrong candidate minus that of the correct structure;
 higher is better, and zero or below means the correct structure is not identified. The
 rank of the correct structure and its RMSE are also shown, for information.
+
+Thresholds: Good = 0.3 ppm, GIPAW-PBE DFT's own margin (0.26 ppm) divided by 0.85,
+which is the 0.85 × DFT rule of the other benchmarks applied to a quantity where higher
+is better; Bad = 0 ppm, where the correct structure is no longer separated from the
+best wrong candidate. The weight-0 columns use rank 1 (Good) to 5 (Bad), and
+0.3 / 0.7 ppm for the RMSE of the correct structure (DFT: 0.33 ppm).
 
 
 Computational cost
