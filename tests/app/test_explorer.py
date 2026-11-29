@@ -273,6 +273,28 @@ def test_explorer_head_to_head_drilldown_by_keyboard(ready_page: Page) -> None:
     expect(picker).to_contain_text(area, timeout=TIMEOUT)
     expect(ready_page.locator(H2H_DETAIL)).to_be_visible(timeout=TIMEOUT)
     _wait_plot(ready_page, H2H_DETAIL, "gd.layout.title.text.includes('wins')")
+    observation = ready_page.locator("#explorer-h2h-observation")
+    expect(observation).to_be_visible(timeout=TIMEOUT)
+    sid = _plot_value(ready_page, H2H_DETAIL, "gd.data[0].customdata[0][1]")
+    observation.focus()
+    ready_page.keyboard.press("Enter")
+    search = ready_page.locator("input.dash-dropdown-search:visible")
+    expect(search).to_be_visible(timeout=TIMEOUT)
+    search.fill(sid)
+    expect(_dropdown_options(ready_page).first).to_be_visible(timeout=TIMEOUT)
+    ready_page.keyboard.press("ArrowDown")
+    _wait_focus(ready_page, "dash-options-list-option-checkbox")
+    ready_page.keyboard.press("Enter")
+    expect(ready_page.locator("#explorer-struct-table")).to_contain_text(
+        sid, timeout=TIMEOUT
+    )
+
+    model = ready_page.locator("#explorer-h2h-model-a")
+    original = model.locator(".dash-dropdown-value").inner_text()
+    model.click()
+    replacement = _dropdown_options(ready_page).filter(has_not_text=original).first
+    replacement.click(force=True)
+    expect(observation).to_be_hidden(timeout=TIMEOUT)
 
 
 def test_explorer_structure_click_shows_detail(ready_page: Page) -> None:

@@ -27,6 +27,8 @@ H2H_MODEL_A = "explorer-h2h-model-a"
 H2H_MODEL_B = "explorer-h2h-model-b"
 H2H_GRAPH = "explorer-h2h-graph"
 H2H_DETAIL_CATEGORY = "explorer-h2h-detail-category"
+H2H_OBSERVATION = "explorer-h2h-observation"
+H2H_OBSERVATION_CONTROL = "explorer-h2h-observation-control"
 H2H_DETAIL_GRAPH = "explorer-h2h-detail-graph"
 H2H_SUMMARY = "explorer-h2h-summary"
 COVERAGE_GRAPH = "explorer-coverage-graph"
@@ -75,8 +77,8 @@ LOT_CLASSES = tuple(LOT_CLASS_STYLE)
 # Head-to-head winner colours (A = blue, B = amber, tie = grey). Semantic data colours,
 # so theme_plots.js leaves them alone; each clears 3:1 on both plot backgrounds.
 H2H_COLOUR_A = "#4c6ef5"
-H2H_COLOUR_B = "#f59f00"
-H2H_COLOUR_TIE = "#b0b6bd"
+H2H_COLOUR_B = "#a56500"
+H2H_COLOUR_TIE = "#747c85"
 
 FINDER_TOLERANCE_OPTIONS = [
     {"label": "In-domain evidence only", "value": "in_domain"},

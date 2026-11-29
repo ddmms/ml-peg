@@ -62,6 +62,7 @@ html[data-font="system"] {
   /* Warning (amber) for inline status text; the Explorer's COVERAGE_COLORSCALE
      mirrors the bad and warn hues, keep them in sync. */
   --mlpeg-warn: #d97706;
+  --mlpeg-warn-text: #8a4b00;
 
   /* Spacing scale (8px base) — a little more generous for an airier feel. */
   --sp-1: 4px;
@@ -201,6 +202,7 @@ html[data-theme="dark"] {
   --mlpeg-bad-border: #7a3b3f;
   --mlpeg-bad-fg: #f0b4b8;
   --mlpeg-warn: #f5a524;
+  --mlpeg-warn-text: #f5a524;
   --mlpeg-link-cell-bg: #161a21;
   --mlpeg-overlay: rgba(15, 17, 21, 0.78);
   --mlpeg-overlay-soft: rgba(15, 17, 21, 0.65);
@@ -856,6 +858,12 @@ a:hover {
   flex-wrap: wrap;
   align-items: flex-start;
   margin-bottom: var(--sp-4);
+}
+.mlpeg-explorer-fieldset {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
 }
 /* Radio rows centred to dropdown height so they line up beside one */
 .mlpeg-explorer-radio {

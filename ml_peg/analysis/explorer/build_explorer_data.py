@@ -8,6 +8,8 @@ error-correlation matrix. A parity residual is the prediction minus the referenc
 
 from __future__ import annotations
 
+import base64
+import binascii
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from functools import cache
@@ -175,6 +177,37 @@ def _observation_id(customdata: Any, columns: tuple[int, ...]) -> str | None:
     )
 
 
+def _parity_coordinates(values: Any) -> list | None:
+    """
+    Decode one-dimensional coordinates saved by Plotly.
+
+    Parameters
+    ----------
+    values
+        JSON list or Plotly typed-array object.
+
+    Returns
+    -------
+    list or None
+        Coordinates, or None for an unsupported or malformed array.
+    """
+    if isinstance(values, list):
+        return values
+    if not isinstance(values, dict):
+        return None
+    dtype = values.get("dtype")
+    if dtype not in ("i1", "u1", "i2", "u2", "i4", "u4", "f4", "f8"):
+        return None
+    try:
+        raw = base64.b64decode(values["bdata"], validate=True)
+        decoded = np.frombuffer(raw, dtype=np.dtype(f"<{dtype}"))
+    except (binascii.Error, KeyError, TypeError, ValueError):
+        return None
+    if "shape" in values and str(values["shape"]).strip() != str(decoded.size):
+        return None
+    return decoded.tolist()
+
+
 def _iter_parity_traces(
     figure: dict[str, Any], benchmark: str = "", metric: str = ""
 ) -> Iterator[tuple[str, list[tuple[str, float | None, float | None]]]]:
@@ -208,6 +241,7 @@ def _iter_parity_traces(
             x, y = trace.get("y"), trace.get("x")
         else:
             continue
+        x, y = _parity_coordinates(x), _parity_coordinates(y)
         model = trace.get("name")
         customdata = trace.get("customdata")
         if (
@@ -333,6 +367,8 @@ def _xyz_element_union(path: Path) -> list[str] | None:
             # Not a frame header (stray/blank line); skip and resync.
             i += 1
             continue
+        if n_atoms < 0:
+            return None
         # header, then a comment line, then n_atoms atom lines "<symbol> x y z ...".
         for k in range(i + 2, min(i + 2 + n_atoms, n)):
             tokens = lines[k].split()
@@ -578,7 +614,7 @@ def _summarise_structures(
         std = float(np.std(magnitudes))
         # Coefficient of variation, so disagreement is comparable across units
         disagreement = float(std / mean) if mean > 0 else 0.0
-        row["median_err"] = round(median, _ERROR_DECIMALS)
+        row["median_err"] = median
         row["disagreement"] = round(disagreement, _ERROR_DECIMALS)
         row["n_models"] = len(resids)
         row["worst_model"] = max(abs_by_model, key=abs_by_model.get)
@@ -586,6 +622,8 @@ def _summarise_structures(
         error_matrix[row["key"]] = resids
 
     _add_hardness_percentile(rows)
+    for row in rows:
+        row["median_err"] = round(row["median_err"], _ERROR_DECIMALS)
     return rows, error_matrix
 
 

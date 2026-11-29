@@ -69,6 +69,7 @@ _VERSION_TOKEN = re.compile(r"^\d+[a-z]?\d*$|^\d+p\d+$")
 # Lock so concurrent first callers build the data only once
 _lock = threading.Lock()
 _data: dict[str, Any] | None = None
+_ready = False
 
 
 def _ensure_data() -> dict[str, Any]:
@@ -95,6 +96,8 @@ def warm_explorer_data() -> None:
 
     A failure is logged rather than raised, so the app still starts.
     """
+    global _ready
+    _ready = False
     try:
         _ensure_data()
         load_benchmark_scores()
@@ -104,6 +107,8 @@ def warm_explorer_data() -> None:
         model_taxonomy()
     except Exception:
         logger.exception("Explorer data could not be built; the page will show no data")
+    else:
+        _ready = True
 
 
 def explorer_data_ready() -> bool:
@@ -113,9 +118,9 @@ def explorer_data_ready() -> bool:
     Returns
     -------
     bool
-        ``True`` once the cache is populated.
+        ``True`` after the base data and derived loaders are ready.
     """
-    return _data is not None
+    return _ready and _data is not None
 
 
 def split_structure_key(key: str) -> tuple[str, str, str]:
@@ -263,6 +268,8 @@ def load_model_benchmark_scores() -> list[dict[str, Any]]:
     for path in data_file_index().metrics_tables:
         try:
             table = read_json(path)
+            if not isinstance(table, dict) or not isinstance(table.get("data"), list):
+                raise ValueError("expected a metrics table with a data list")
         except (ValueError, OSError) as exc:
             logger.warning("Skipping malformed metrics table %s: %s", path, exc)
             continue
@@ -272,8 +279,19 @@ def load_model_benchmark_scores() -> list[dict[str, Any]]:
         metric_levels = table.get("metric_levels_of_theory", {}) or {}
         model_levels = table.get("model_levels_of_theory", {}) or {}
         name_map = table.get("model_name_map", {}) or {}
+        if not all(
+            isinstance(v, dict) for v in (metric_levels, model_levels, name_map)
+        ):
+            logger.warning("Skipping malformed metrics metadata in %s", path)
+            continue
+        metric_levels = {
+            key: value for key, value in metric_levels.items() if isinstance(value, str)
+        }
         ref_levels = sorted({lvl for lvl in metric_levels.values() if lvl})
-        for row in table.get("data", []):
+        for row in table["data"]:
+            if not isinstance(row, dict):
+                logger.warning("Skipping malformed metrics row in %s", path)
+                continue
             name = row.get("MLIP")
             score = row.get("Score")
             if (
@@ -284,10 +302,13 @@ def load_model_benchmark_scores() -> list[dict[str, Any]]:
             ):
                 continue
             model_lot = model_levels.get(name)
+            if not isinstance(model_lot, str):
+                model_lot = None
+            base_id = row.get("id") or name_map.get(name)
             rows.append(
                 {
                     "model": name,
-                    "base_id": row.get("id") or name_map.get(name) or name,
+                    "base_id": base_id if isinstance(base_id, str) else name,
                     "category": category,
                     "benchmark": benchmark,
                     "domain": CATEGORY_DOMAIN.get(category, "materials"),

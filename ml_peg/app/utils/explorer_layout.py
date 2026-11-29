@@ -8,6 +8,8 @@ structure, who fails alike, and the coverage rose.
 
 from __future__ import annotations
 
+import logging
+
 from dash import dcc, html
 from dash.development.base_component import Component
 import plotly.graph_objects as go
@@ -54,6 +56,8 @@ from ml_peg.app.utils.explorer_ids import (
     H2H_GRAPH,
     H2H_MODEL_A,
     H2H_MODEL_B,
+    H2H_OBSERVATION,
+    H2H_OBSERVATION_CONTROL,
     H2H_SUMMARY,
     REPORT_MODEL,
     REPORT_PROFILE,
@@ -121,18 +125,21 @@ def build_explorer_layout() -> html.Div:
     html.Div
         The page content for the ``/explorer`` route.
     """
-    if not explorer_data_ready():
-        return html.Div(
-            [
-                html.H1("ML-PEG Model Explorer"),
-                html.P(
-                    "The explorer data could not be built from the shipped benchmarks; "
-                    "the server log records the error. Fix the data and restart the "
-                    "app."
-                ),
-            ]
-        )
-    return build_explorer_body()
+    if explorer_data_ready():
+        try:
+            return build_explorer_body()
+        except Exception:
+            logging.getLogger(__name__).exception("Could not render Model Explorer")
+
+    return html.Div(
+        [
+            html.H1("ML-PEG Model Explorer"),
+            html.P(
+                "The Explorer data could not be built from the shipped benchmarks; "
+                "the server log records the error. Fix the data and restart the app."
+            ),
+        ]
+    )
 
 
 def build_explorer_body() -> html.Div:
@@ -153,18 +160,20 @@ def build_explorer_body() -> html.Div:
                 html.H1("ML-PEG Model Explorer"),
                 html.P(
                     "No benchmark data is available to explore yet. Add benchmark "
-                    "results under ml_peg/app/data and reload."
+                    "results under ml_peg/app/data and restart the app."
                 ),
             ]
         )
 
     models = load_similarity().get("models", [])
-    # Default the comparison to representatives of two *different* families -- a model
-    # vs its own +D3 twin is a near-degenerate first view.
-    reps = representative_models(models) or models
-    default_a, default_b = default_h2h_models(reps, load_error_matrix())
-    category_names = categories(rows)
     variant_meta = model_taxonomy()["variants"]
+    default_a, default_b = default_h2h_models(
+        models,
+        load_error_matrix(),
+        preferred=representative_models(models),
+        families={name: meta["family"] for name, meta in variant_meta.items()},
+    )
+    category_names = categories(rows)
     h2h_options = [
         {
             "label": f"{m}  ·  {variant_meta.get(m, {}).get('training_lot') or '?'}",
@@ -218,7 +227,7 @@ def _chip(text: str) -> html.Div:
     return html.Div(text, className="mlpeg-chip")
 
 
-def _labelled_control(label: str, control: Component) -> html.Div:
+def _labelled_control(label: str, control: Component) -> html.Div | html.Fieldset:
     """
     Wrap a labelled control (dropdown or radio group) in the app's control styling.
 
@@ -231,9 +240,14 @@ def _labelled_control(label: str, control: Component) -> html.Div:
 
     Returns
     -------
-    html.Div
+    html.Div or html.Fieldset
         The labelled control.
     """
+    if isinstance(control, dcc.RadioItems):
+        return html.Fieldset(
+            [html.Legend(label, className="mlpeg-control-label"), control],
+            className="mlpeg-explorer-fieldset",
+        )
     return html.Div(
         [
             html.Label(label, htmlFor=control.id, className="mlpeg-control-label"),
@@ -523,8 +537,8 @@ def _build_finder_panel(category_names: list[str], elements: list[str]) -> html.
                 f"of models compared. Models with fewer than {MIN_FINDER_BENCH} "
                 "admissible benchmarks are too thin to rank; the rest have their mean "
                 "gently pulled towards the field average in proportion to how few "
-                "benchmarks back it, so a model can't win on a couple of lucky "
-                "results (hover shows the benchmark count behind each). Physicality "
+                "benchmarks back it, which reduces the influence of small samples. "
+                "Hover for the benchmark count. Physicality "
                 "(does the model behave physically sensibly?) is always checked and "
                 "flagged when poor — accuracy means little if a run blows up.",
                 summary="How the ranking works",
@@ -704,10 +718,21 @@ def _build_h2h_panel(
                     go.Figure(),
                     display="none",
                 ),
-                "Head-to-head detail: scatter of the two models' errors on every "
-                "structure in the opened area. Clicking a point shows the structure "
-                "in 3D; the structure list under the failure bars is the keyboard "
-                "route to the same 3D panel.",
+                "Head-to-head detail: scatter of the two models' errors. Select a "
+                "point or use the observation picker to open its details.",
+            ),
+            html.Div(
+                _labelled_control(
+                    "Open a shared observation",
+                    dcc.Dropdown(
+                        id=H2H_OBSERVATION,
+                        options=[],
+                        placeholder="Search observations",
+                        style={"minWidth": "min(300px, 100%)", **_CONTROL_FONT},
+                    ),
+                ),
+                id=H2H_OBSERVATION_CONTROL,
+                hidden=True,
             ),
         ],
         className=_PANEL_CLASS,
@@ -912,7 +937,7 @@ _REFERENCES: list[tuple[str, list[tuple[str, str, str]]]] = [
         "Head-to-head",
         [
             (
-                "per-structure win/loss = the sign test",
+                "paired win/loss counting (related context)",
                 "Demšar (2006), JMLR 7:1",
                 "https://www.jmlr.org/papers/v7/demsar06a.html",
             ),
@@ -1029,10 +1054,9 @@ def _build_references_panel() -> html.Div:
                 ),
                 html.P(
                     [
-                        "Every number on this page traces back to one per-model, "
-                        "per-benchmark ",
+                        "A per-model, per-benchmark ",
                         html.B("score in 0–1"),
-                        ". Each benchmark measures one or more raw errors (e.g. mean "
+                        " summarises one or more raw errors (e.g. mean "
                         "absolute error, in meV/atom, GPa or kcal/mol). Each raw error "
                         "is mapped to 0–1 by linear interpolation between a ",
                         html.B("good"),
@@ -1047,13 +1071,12 @@ def _build_references_panel() -> html.Div:
                 ),
                 html.P(
                     [
-                        "So 1 means 'as accurate as anyone needs here' and 0 means 'at "
-                        "or beyond the point where the model should be avoided'. "
-                        "Everything else is built from these scores: the report card "
-                        "and coverage rose average them, the finder blends a "
-                        "benchmark-score mean with a win-rate over other models, and "
-                        "the head-to-head counts per-structure wins. Full detail is in "
-                        "the project's ",
+                        "The report card and coverage rose aggregate benchmark scores. "
+                        "The observation views use prediction-minus-reference "
+                        "residuals. A parity figure can provide observations even "
+                        "without a score table. The finder combines scores and "
+                        "observation ranks when matching structure evidence is "
+                        "available. See the project's ",
                         html.A(
                             "scoring & normalisation guide",
                             href=SCORING_GUIDE_URL,

@@ -127,9 +127,9 @@ fit uses benchmark evidence alone. Coverage affects the benchmark evidence in tw
 
 - A model needs at least **3** admissible benchmarks to be ranked at all.
 - Each model's benchmark mean is shrunk towards the pooled mean over all candidates
-  (empirical-Bayes shrinkage with a prior strength of **4** pseudo-observations), so a
-  model that aced a handful of benchmarks cannot outrank one that is solid across many.
-  Hover over a bar to see the benchmark count behind it.
+  (empirical-Bayes shrinkage with a prior strength of **4** pseudo-observations).
+  This reduces the influence of small samples. Hover over a bar for the benchmark
+  count behind it.
 
 Physicality is checked for every candidate regardless of the areas selected; a mean
 physicality score below **0.5** is flagged on the card as *may behave unphysically*.
@@ -179,7 +179,8 @@ excluded from the rate. A category with all ties appears even.
 Select a bar or an area to see individual comparisons. Axes show each model's absolute
 error divided by the metric's median absolute error, using the median positive error
 if the overall median is zero. Zero errors sit at the plot's display floor and appear
-as zero on hover. Click a point to see its errors and any matching 3D geometry.
+as zero on hover. Select a point or use the searchable observation picker to see
+its errors and any matching 3D geometry.
 
 
 Where models fail

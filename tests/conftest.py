@@ -164,6 +164,7 @@ def clear_explorer_caches() -> None:
     from ml_peg.app.utils import explorer_data, explorer_scoring
 
     explorer_data._data = None
+    explorer_data._ready = False
     for module in (build_explorer_data, explorer_data, explorer_scoring):
         for value in vars(module).values():
             if callable(getattr(value, "cache_clear", None)):

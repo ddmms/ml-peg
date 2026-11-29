@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from functools import lru_cache
+from itertools import combinations
 import statistics
 from typing import Any
 
@@ -190,7 +191,7 @@ def report_card_summary(model: str | None) -> dict[str, Any]:
     physicality = [r for r in rows if r["domain"] == "physicality"]
     return {
         "model": model,
-        "training_lot": rows[0]["model_lot"] if rows else None,
+        "training_lot": next((r["model_lot"] for r in rows if r["model_lot"]), None),
         "n_benchmarks": len(rows),
         "in_domain": _agg(in_domain),
         "extrapolated": _agg(extrapolated),
@@ -359,34 +360,51 @@ def model_options() -> list[dict[str, str]]:
 
 
 def default_h2h_models(
-    models: list[str], error_matrix: dict[str, dict[str, float]]
+    models: list[str],
+    error_matrix: dict[str, dict[str, float]],
+    preferred: list[str] | None = None,
+    families: dict[str, str] | None = None,
 ) -> tuple[str | None, str | None]:
     """
-    Pick the two models evaluated on the most structures as the default pair.
-
-    The first two models alphabetically may share no structures, so pick by structure
-    coverage instead.
+    Pick a pair with shared observations, prioritising the preferred models.
 
     Parameters
     ----------
     models
-        Model names.
+        Available model names.
     error_matrix
-        The per-structure error matrix.
+        Residuals keyed by observation and model.
+    preferred
+        Models to consider first, typically one per family.
+    families
+        Family labels keyed by model, for cross-family comparisons.
 
     Returns
     -------
-    tuple[str | None, str | None]
-        The two highest-coverage model names (or ``None`` where unavailable).
+    tuple
+        Highest-coverage comparable pair, or the first available models if disjoint.
     """
-    coverage: dict[str, int] = defaultdict(int)
-    for resids in error_matrix.values():
+    coverage: dict[str, set[str]] = defaultdict(set)
+    for key, resids in error_matrix.items():
         for model in resids:
-            coverage[model] += 1
-    ranked = sorted(models, key=lambda m: coverage.get(m, 0), reverse=True)
-    first = ranked[0] if ranked else None
-    second = ranked[1] if len(ranked) > 1 else None
-    return first, second
+            coverage[model].add(key)
+    ranked = sorted(models, key=lambda model: len(coverage[model]), reverse=True)
+    preferred_models = set(preferred or ())
+    family = families or {}
+    pairs = [
+        (first, second)
+        for first, second in combinations(ranked, 2)
+        if not coverage[first].isdisjoint(coverage[second])
+    ]
+    if pairs:
+        return min(
+            pairs,
+            key=lambda pair: (
+                family.get(pair[0], pair[0]) == family.get(pair[1], pair[1]),
+                not all(model in preferred_models for model in pair),
+            ),
+        )
+    return (ranked[0] if ranked else None, ranked[1] if len(ranked) > 1 else None)
 
 
 def head_to_head_stats(
@@ -534,6 +552,24 @@ def h2h_area_options(stats: dict[str, Any] | None) -> list[dict[str, str]]:
     return [{"label": name, "value": name} for name in names]
 
 
+def h2h_leader(win_rate: float) -> int:
+    """
+    Classify the leader outside the inclusive practical tie band.
+
+    Parameters
+    ----------
+    win_rate
+        Benchmark-averaged win rate for model A.
+
+    Returns
+    -------
+    int
+        1 for model A, -1 for model B, or 0 for a practical tie.
+    """
+    rate = round(win_rate, 12)
+    return int(rate > 0.5 + H2H_TIE_BAND) - int(rate < 0.5 - H2H_TIE_BAND)
+
+
 def h2h_verdict_counts(stats: dict[str, Any]) -> tuple[int, int, int]:
     """
     Count the categories each model leads in, and the practical ties.
@@ -549,13 +585,8 @@ def h2h_verdict_counts(stats: dict[str, Any]) -> tuple[int, int, int]:
         ``(led_by_a, led_by_b, too_close)`` using :data:`H2H_TIE_BAND`, so the headline
         agrees with the bar colours by construction.
     """
-    led_a = sum(
-        1 for c in stats["per_category"] if c["win_rate_a"] - 0.5 > H2H_TIE_BAND
-    )
-    led_b = sum(
-        1 for c in stats["per_category"] if c["win_rate_a"] - 0.5 < -H2H_TIE_BAND
-    )
-    return led_a, led_b, len(stats["per_category"]) - led_a - led_b
+    verdicts = Counter(h2h_leader(row["win_rate_a"]) for row in stats["per_category"])
+    return verdicts[1], verdicts[-1], verdicts[0]
 
 
 def benchmark_error_medians(
@@ -801,17 +832,24 @@ def structure_fails_ranking(
             resids = errors.get(row["key"], {})
             resid = resids.get(model)
             median = statistics.median(abs(v) for v in resids.values())
-            if resid is None or not median:
+            if resid is None or (median == 0 and resid == 0):
                 continue
             scored.append(
                 {
                     **row,
-                    "fail_score": abs(resid) / median,
+                    "fail_score": abs(resid) / median if median else None,
                     "model_rank": rank,
                     "model_err": abs(resid),
                 }
             )
-        scored.sort(key=lambda r: (r["fail_score"], r["model_rank"]), reverse=True)
+        scored.sort(
+            key=lambda row: (
+                row["fail_score"] is None,
+                row["fail_score"] or 0.0,
+                row["model_rank"],
+            ),
+            reverse=True,
+        )
         return scored[:top]
     key = "disagreement" if sort == "contested" else "fail_frac"
     ranked = [

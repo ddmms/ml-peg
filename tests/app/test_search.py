@@ -29,6 +29,10 @@ def test_search_lists_explorer_page(ready_page: Page) -> None:
         result = ready_page.locator('.mlpeg-search-result[href="/explorer"]')
         expect(result).to_be_visible(timeout=TIMEOUT)
         expect(result).to_contain_text("Explorer")
+        ready_page.locator("#sidebar-search").fill("")
+        expect(ready_page.locator(".mlpeg-search-result")).to_have_count(
+            0, timeout=TIMEOUT
+        )
 
 
 def test_search_shows_no_matches(ready_page: Page) -> None:

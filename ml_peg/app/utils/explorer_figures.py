@@ -8,6 +8,7 @@ mirror a theme token say so, as Plotly cannot read CSS variables server-side.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from dash import dcc, html
 import plotly.graph_objects as go
@@ -32,6 +33,7 @@ from ml_peg.app.utils.explorer_scoring import (
     H2H_TIE_BAND,
     category_aggregates,
     category_model_means,
+    h2h_leader,
     h2h_verdict_counts,
     model_scores,
     ordinal,
@@ -666,14 +668,14 @@ def build_head_to_head_figure(
 
     short_a, short_b = _short(model_a), _short(model_b)
     margins = [row["win_rate_a"] - 0.5 for row in ordered]
-    colours = []
-    for margin in margins:
-        if margin > H2H_TIE_BAND:
-            colours.append(H2H_COLOUR_A)
-        elif margin < -H2H_TIE_BAND:
-            colours.append(H2H_COLOUR_B)
-        else:
-            colours.append(H2H_COLOUR_TIE)
+    leader_colours = {-1: H2H_COLOUR_B, 0: H2H_COLOUR_TIE, 1: H2H_COLOUR_A}
+    colours = [leader_colours[h2h_leader(row["win_rate_a"])] for row in ordered]
+    outcomes = [
+        f"{short_a} win rate: {row['win_rate_a']:.0%}"
+        if row["decisive"]
+        else "No decisive comparisons"
+        for row in ordered
+    ]
 
     categories = [row["category"] for row in ordered]
     figure = go.Figure(
@@ -684,17 +686,17 @@ def build_head_to_head_figure(
             marker={"color": colours},
             customdata=[
                 [
-                    100 * row["win_rate_a"],
+                    outcome,
                     row["n"],
                     row["n_benchmarks"],
                     category_title(row["category"]),
                     row["ties"],
                 ]
-                for row in ordered
+                for row, outcome in zip(ordered, outcomes, strict=True)
             ],
             hovertemplate=(
                 "<b>%{customdata[3]}</b><br>"
-                f"{short_a} win rate: %{{customdata[0]:.0f}}%<br>"
+                "%{customdata[0]}<br>"
                 "%{customdata[2]} decisive benchmark(s)<br>"
                 "%{customdata[1]:,} comparisons, %{customdata[4]:,} exact ties<br>"
                 "Click to see comparisons<extra></extra>"
@@ -715,7 +717,12 @@ def build_head_to_head_figure(
         layer="below",
     )
     figure.add_vline(x=0, line={"color": _REFERENCE_GREY, "width": 1})
-    texts = [f"{100 * row['win_rate_a']:.0f}% · n={row['n']:,}" for row in ordered]
+    texts = [
+        f"{row['win_rate_a']:.0%} · n={row['n']:,}"
+        if row["decisive"]
+        else f"All tied · n={row['n']:,}"
+        for row in ordered
+    ]
     for left in (False, True):
         rows = [i for i, margin in enumerate(margins) if (margin < 0) == left]
         if not rows:
@@ -735,7 +742,7 @@ def build_head_to_head_figure(
         yref="paper",
         showarrow=False,
         text=f"<b>{short_a} more accurate →</b>",
-        font={"size": 11, "color": H2H_COLOUR_A},
+        font={"size": 11},
     )
     figure.add_annotation(
         x=-_H2H_ANNOTATION_X,
@@ -744,7 +751,7 @@ def build_head_to_head_figure(
         yref="paper",
         showarrow=False,
         text=f"<b>← {short_b} more accurate</b>",
-        font={"size": 11, "color": H2H_COLOUR_B},
+        font={"size": 11},
     )
 
     figure.update_layout(
@@ -801,12 +808,12 @@ def render_h2h_summary(
         [
             html.Span(
                 f"{model_a} ",
-                style={"fontWeight": "600", "color": H2H_COLOUR_A},
+                style={"fontWeight": "600"},
             ),
             html.Span(f"leads in {cats_a} areas  ·  "),
             html.Span(
                 f"{model_b} ",
-                style={"fontWeight": "600", "color": H2H_COLOUR_B},
+                style={"fontWeight": "600"},
             ),
             html.Span(
                 f"in {cats_b}  ·  {cats_tie} too close to call  —  "
@@ -866,8 +873,8 @@ def build_h2h_detail_figure(
         scale = medians[split_structure_key(key)[1]]
         ea, eb = abs(resids[model_a]), abs(resids[model_b])
         scaled_a, scaled_b = (ea / scale, eb / scale) if scale else (0.0, 0.0)
-        xs.append(max(scaled_a, _LOG_FLOOR_FRACTION))
-        ys.append(max(scaled_b, _LOG_FLOOR_FRACTION))
+        xs.append(scaled_a)
+        ys.append(scaled_b)
         if ea < eb:
             colours.append(H2H_COLOUR_A)
             wins_a += 1
@@ -885,6 +892,15 @@ def build_h2h_detail_figure(
         )
 
     short_a, short_b = _short(model_a), _short(model_b)
+    smallest_positive = min(
+        (value for values in (xs, ys) for value in values if value > 0),
+        default=1.0,
+    )
+    zero_position = min(
+        _LOG_FLOOR_FRACTION, smallest_positive / 10 or smallest_positive
+    )
+    xs = [value or zero_position for value in xs]
+    ys = [value or zero_position for value in ys]
     lo, hi = min(min(xs), min(ys)), max(max(xs), max(ys))
     figure = go.Figure()
     figure.add_trace(
@@ -892,7 +908,7 @@ def build_h2h_detail_figure(
             x=xs,
             y=ys,
             mode="markers",
-            marker={"size": 6, "color": colours, "opacity": 0.7, "line": {"width": 0}},
+            marker={"size": 6, "color": colours, "opacity": 1, "line": {"width": 0}},
             customdata=customdata,
             hovertemplate=(
                 "<b>%{customdata[1]}</b> (%{customdata[2]})<br>"
@@ -921,7 +937,7 @@ def build_h2h_detail_figure(
         showarrow=False,
         xanchor="left",
         text=f"<b>{short_a} more accurate</b>",
-        font={"size": 11, "color": H2H_COLOUR_A},
+        font={"size": 11},
     )
     figure.add_annotation(
         x=0.97,
@@ -931,7 +947,7 @@ def build_h2h_detail_figure(
         showarrow=False,
         xanchor="right",
         text=f"<b>{short_b} more accurate</b>",
-        font={"size": 11, "color": H2H_COLOUR_B},
+        font={"size": 11},
     )
     figure.update_layout(
         title={
@@ -1105,7 +1121,7 @@ def render_finder_picks(
                         "Benchmark-only fit. No matching structure evidence.",
                     ],
                     className="mlpeg-report-chip-sub",
-                    style={"color": "var(--mlpeg-warn)"},
+                    style={"color": "var(--mlpeg-warn-text)"},
                 )
             )
         if row["physicality"] is not None:
@@ -1115,7 +1131,7 @@ def render_finder_picks(
                     _glyph("⚠", "warning"),
                     "may behave unphysically",
                 ]
-                phys_style = {"color": "var(--mlpeg-warn)"}
+                phys_style = {"color": "var(--mlpeg-warn-text)"}
             else:
                 phys_note = [" ", _glyph("✓", "sound")]
                 phys_style = {}
@@ -1185,7 +1201,7 @@ def _coverage_wedges(
 
     return [
         {
-            "label": row["benchmark"].split("/")[-1],
+            "label": row["benchmark"],
             "category": row["category"],
             "mean_score": row["mean_score"],
             "n": row["n_models"],
@@ -1222,13 +1238,16 @@ def build_coverage_rose_figure(
     labels = [w["label"] for w in wedges]
     scores = [w["mean_score"] for w in wedges]
     n_unit = "models" if granularity == "benchmark" else "benchmarks"
-    customdata = [[category_title(w["category"]), w["n"]] for w in wedges]
+    coordinates = [360 * idx / len(wedges) for idx in range(len(wedges))]
+    customdata = [[category_title(w["category"]), w["n"], w["label"]] for w in wedges]
     area = "" if granularity == "category" else " (%{customdata[0]})"
 
     figure = go.Figure(
         go.Barpolar(
             r=scores,
-            theta=labels,
+            theta=coordinates,
+            thetaunit="degrees",
+            width=360 / len(wedges),
             marker={
                 "color": scores,
                 "colorscale": COVERAGE_COLORSCALE,
@@ -1243,7 +1262,7 @@ def build_coverage_rose_figure(
             },
             customdata=customdata,
             hovertemplate=(
-                "<b>%{theta}</b>" + area + "<br>"
+                "<b>%{customdata[2]}</b>" + area + "<br>"
                 "mean score across evaluated models: %{r:.2f}<br>"
                 "%{customdata[1]} " + n_unit + "<extra></extra>"
             ),
@@ -1264,6 +1283,9 @@ def build_coverage_rose_figure(
             },
             "angularaxis": {
                 "rotation": 90,
+                "tickmode": "array",
+                "tickvals": coordinates,
+                "ticktext": labels,
                 "direction": "clockwise",
                 "tickfont": {"size": 11},
             },
@@ -1296,10 +1318,15 @@ def build_structure_fails_figure(
         ``customdata`` (the key feeds the shared 3D drilldown, like the head-to-head
         detail scatter).
     """
-    if not ranked:
-        return _empty_figure(
-            "No structures match this selection.", height=_FAILS_MIN_HEIGHT
+    finite = [row for row in ranked if row["fail_score"] is not None]
+    if not finite:
+        message = (
+            "Open the zero-median observations below."
+            if ranked
+            else "No structures match this selection."
         )
+        return _empty_figure(message, height=_FAILS_MIN_HEIGHT)
+    ranked = finite
     if model:
         axis_title = f"{_short(model)} error ÷ median model error on the structure"
         score_line = f"{_short(model)}: %{{customdata[8]:.3g}}× the median model<br>"
@@ -1418,29 +1445,42 @@ def render_fails_list(ranked: list[dict[str, Any]]) -> html.Div:
     html.Div
         The disclosure (empty when there is nothing ranked).
     """
-    if not ranked:
-        return html.Div()
-    items = [
-        html.Li(
-            html.Button(
-                f"{row['sid']} · {row['category']} / {row['benchmark']}",
-                id={"type": FAILS_PICK_TYPE, "key": row["key"]},
-                type="button",
-                className="mlpeg-explorer-list-btn",
-                n_clicks=0,
+    groups = {False: [], True: []}
+    for row in ranked:
+        zero_median = row["fail_score"] is None
+        label = f"{row['sid']} · {row['category']} / {row['benchmark']}"
+        if zero_median:
+            label += f" · absolute error {row['model_err']:.4g}"
+        groups[zero_median].append(
+            html.Li(
+                html.Button(
+                    label,
+                    id={"type": FAILS_PICK_TYPE, "key": row["key"]},
+                    type="button",
+                    className="mlpeg-explorer-list-btn",
+                    n_clicks=0,
+                )
             )
         )
-        for row in ranked
-    ]
-    return html.Div(
-        html.Details(
+    children = []
+    if groups[True]:
+        children.extend(
             [
-                html.Summary("Open a structure from a list"),
-                html.Ol(items, className="mlpeg-explorer-list"),
-            ],
-            className="mlpeg-explorer-help",
+                html.P("Positive error against a zero median"),
+                html.Ul(groups[True], className="mlpeg-explorer-list"),
+            ]
         )
-    )
+    if groups[False]:
+        children.append(
+            html.Details(
+                [
+                    html.Summary("Open a structure from a list"),
+                    html.Ol(groups[False], className="mlpeg-explorer-list"),
+                ],
+                className="mlpeg-explorer-help",
+            )
+        )
+    return html.Div(children)
 
 
 def _struct_table(key: str) -> html.Table:
@@ -1502,7 +1542,9 @@ def render_structure_detail(key: str, row: dict[str, Any]) -> tuple[Any, Any]:
         heading.extend(
             [
                 "  ·  ",
-                dcc.Link("full benchmark page", href=path, style={"fontSize": "12px"}),
+                dcc.Link(
+                    "open benchmark category", href=path, style={"fontSize": "12px"}
+                ),
             ]
         )
     table = html.Div(
@@ -1524,7 +1566,7 @@ def render_structure_detail(key: str, row: dict[str, Any]) -> tuple[Any, Any]:
         return viewer, table
     viewer = html.Iframe(
         title=f"Interactive 3D structure viewer for {row['sid']}",
-        srcDoc=generate_weas_html(f"/assets/{xyz}", "struct", 0),
+        srcDoc=generate_weas_html(f"/assets/{quote(xyz)}", "struct", 0),
         style={
             "height": f"{_VIEWER_HEIGHT_PX}px",
             "width": "100%",

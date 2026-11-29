@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 from collections import Counter, defaultdict
 from pathlib import Path
+import struct
 
 from dash import dcc
 from dash.exceptions import PreventUpdate
@@ -49,12 +51,14 @@ from ml_peg.app.utils.explorer_figures import (
     render_fails_list,
     render_finder_picks,
     render_h2h_summary,
+    render_structure_detail,
 )
 from ml_peg.app.utils.explorer_ids import (
     FAILS_PICK_TYPE,
     FINDER_EXPERIMENT_CATEGORIES,
     FINDER_GRAPH,
     FINDER_PICK_TYPE,
+    H2H_COLOUR_TIE,
     H2H_DETAIL_GRAPH,
     STRUCT_FAILS_GRAPH,
 )
@@ -67,6 +71,7 @@ from ml_peg.app.utils.explorer_scoring import (
     cached_finder_rankings,
     cached_head_to_head_stats,
     cached_structure_fails_ranking,
+    default_h2h_models,
     h2h_area_options,
     h2h_pair_stats,
     h2h_verdict_counts,
@@ -166,6 +171,8 @@ def test_xyz_element_union_reads_every_frame(tmp_path: Path) -> None:
     assert _xyz_element_union(xyz) == ["C", "H", "N", "O"]
     # Unreadable files resolve to None rather than raising.
     assert _xyz_element_union(tmp_path / "missing.xyz") is None
+    xyz.write_text("-2\nInvalid frame\n")
+    assert _xyz_element_union(xyz) is None
 
 
 def test_data_file_index_finds_benchmark_files_once(
@@ -675,14 +682,14 @@ def test_build_structure_fails_figure_and_list_carry_keys() -> None:
     _category, bench_prefix, parsed_sid = split_structure_key(key)
     assert parsed_sid == sid and bench_prefix.split("/")[1] == benchmark
     # The list offers the same structures as buttons carrying the key in their id.
-    details = render_fails_list(ranked).children
+    (details,) = render_fails_list(ranked).children
     ids = [item.children.id for item in details.children[1].children]
     assert [i["key"] for i in ids] == [row["key"] for row in ranked]
     assert all(i["type"] == FAILS_PICK_TYPE for i in ids)
     # Empty selection yields a valid placeholder figure and no list, not a crash.
     empty = build_structure_fails_figure([])
     assert empty.layout.xaxis.visible is False
-    assert render_fails_list([]).children is None
+    assert not render_fails_list([]).children
 
 
 def test_cached_structure_fails_ranking_memoizes() -> None:
@@ -759,6 +766,9 @@ def test_benchmark_scores_skip_missing_model_scores(
     """A NaN or null model ``Score`` is left out, not averaged in as NaN."""
     bench = tmp_path / "molecular" / "toy"
     bench.mkdir(parents=True)
+    malformed = tmp_path / "molecular" / "malformed"
+    malformed.mkdir()
+    (malformed / "malformed_metrics_table.json").write_text("[]")
     # Bare NaN token, as the analysis writes it, plus a null
     (bench / "toy_metrics_table.json").write_text(
         '{"data": [{"MLIP": "a", "Score": 0.2}, {"MLIP": "b", "Score": 0.6},'
@@ -1114,3 +1124,147 @@ def test_graph_style_follows_the_figure_height() -> None:
     ranked = structure_fails_ranking(load_hardness(), None, None, "hardest", top=3)
     figure = build_structure_fails_figure(ranked)
     assert graph_style(figure)["height"] == f"min({int(figure.layout.height)}px, 78vh)"
+
+
+def test_plotly_coordinates_decode_and_skip_invalid_arrays() -> None:
+    """Decode saved coordinates and keep the ID alignment check."""
+    encoded = {
+        "dtype": "f8",
+        "bdata": base64.b64encode(struct.pack("<2d", 3.0, 5.0)).decode(),
+    }
+    trace = {
+        "mode": "markers",
+        "name": "A",
+        "hovertemplate": "<b>Pred: </b>%{x}<br><b>Ref: </b>%{y}",
+        "x": encoded,
+        "y": [2, 7],
+        "customdata": ["a", "b"],
+    }
+    assert list(_iter_parity_traces({"data": [trace]})) == [
+        ("A", [("a", 2, 1), ("b", 7, -2)])
+    ]
+    trace["x"] = dict(encoded, shape="1, 2")
+    assert not list(_iter_parity_traces({"data": [trace]}))
+
+
+def test_hardness_percentiles_use_unrounded_medians() -> None:
+    """Sub-micro errors retain their order even if both display as zero."""
+    metric = "cat/bench/energy"
+    observations = {
+        f"{metric}::{sid}": {
+            "key": f"{metric}::{sid}",
+            "category": "cat",
+            "benchmark": "bench",
+            "metric": "energy",
+            "resids": {"A": error, "B": error},
+        }
+        for sid, error in (("larger", 4e-7), ("smaller", 1e-7))
+    }
+    per_metric = {
+        metric: {
+            model: {key: val["resids"][model] for key, val in observations.items()}
+            for model in ("A", "B")
+        }
+    }
+    rows, _ = build_explorer_data._summarise_structures(observations, per_metric)
+    assert [row["median_err"] for row in rows] == [0, 0]
+    assert [row["hardness_pct"] for row in rows] == [1, 0]
+
+
+def test_warm_explorer_derived_failure_leaves_layout_unready(monkeypatch) -> None:
+    """A populated base cache is insufficient when a derived loader fails."""
+    base = explorer_data_module._ensure_data()
+    assert base["error_matrix"]
+    monkeypatch.setattr(explorer_data_module, "_data", base)
+    monkeypatch.setattr(explorer_data_module, "_ready", True)
+
+    def fail():
+        raise ValueError("bad taxonomy")
+
+    monkeypatch.setattr(explorer_data_module, "model_taxonomy", fail)
+    explorer_data_module.warm_explorer_data()
+    assert not explorer_data_module.explorer_data_ready()
+    assert (
+        "restart the app"
+        in explorer_layout.build_explorer_layout().children[1].children
+    )
+
+
+def test_default_pair_uses_overlap_and_falls_back_to_variants() -> None:
+    """A preferred representative without overlap does not open a disjoint pair."""
+    errors = {"p": {"a": 1, "a+D3": 2}, "q": {"b": 2}}
+    assert default_h2h_models(["a", "b", "a+D3"], errors, ["a", "b"]) == ("a", "a+D3")
+
+
+@pytest.mark.parametrize(("rate", "counts"), [(0.55, (0, 0, 1)), (0.551, (1, 0, 0))])
+def test_tie_boundary_is_symmetric(rate: float, counts: tuple[int, int, int]) -> None:
+    """The boundary stays inside the band when model order is swapped."""
+    for win_rate, expected in (
+        (rate, counts),
+        (1 - rate, (counts[1], counts[0], counts[2])),
+    ):
+        assert (
+            h2h_verdict_counts({"per_category": [{"win_rate_a": win_rate}]}) == expected
+        )
+
+
+def test_all_ties_use_neutral_bar_without_a_win_rate() -> None:
+    """The neutral chart position stands for no decisive comparisons."""
+    stats = head_to_head_stats("a", "b", {"cat/bench/metric::p": {"a": 0, "b": 0}})
+    fig = build_head_to_head_figure("a", "b", stats)
+    assert fig.data[0].marker.color == (H2H_COLOUR_TIE,)
+    assert fig.data[0].customdata[0][0] == "No decisive comparisons"
+
+
+def test_detail_keeps_distinct_small_positive_errors() -> None:
+    """Small unequal positive errors do not move onto the tie line."""
+    key = "cat/bench/metric::p"
+    fig = build_h2h_detail_figure(
+        "a",
+        "b",
+        "cat",
+        {key: {"a": 0.001, "b": 0.009}},
+        {key: {"category": "cat", "sid": "p", "benchmark": "bench"}},
+        {"cat/bench/metric": 1.0},
+    )
+    assert fig.data[0].x == (0.001,)
+    assert fig.data[0].y == (0.009,)
+
+
+def test_nested_benchmarks_with_same_basename_have_distinct_wedges() -> None:
+    """The full benchmark paths remain understandable in separate slots."""
+    rows = [
+        {"category": "cat", "benchmark": path, "mean_score": 0.5, "n_models": 2}
+        for path in ("group_a/run", "group_b/run")
+    ]
+    fig = build_coverage_rose_figure(rows, "benchmark")
+    assert len(set(fig.data[0].theta)) == 2
+    assert list(fig.layout.polar.angularaxis.ticktext) == ["group_a/run", "group_b/run"]
+
+
+def test_positive_error_against_zero_median_stays_clickable(monkeypatch) -> None:
+    """A positive residual against a zero median appears outside the ratio chart."""
+    key = "cat/bench/metric::p"
+    errors = {key: {"a": 1, "b": 0, "c": 0}}
+    monkeypatch.setattr(explorer_scoring, "load_error_matrix", lambda: errors)
+    monkeypatch.setattr(
+        explorer_scoring, "structure_model_ranks", lambda: {key: {"a": 1}}
+    )
+    rows = [
+        {"key": key, "sid": "p", "category": "cat", "benchmark": "bench", "n_models": 3}
+    ]
+    (result,) = structure_fails_ranking(rows, None, "a", "hardest")
+    assert result["fail_score"] is None
+    assert not build_structure_fails_figure([result], "a").data
+    heading, items = render_fails_list([result]).children
+    assert "zero median" in heading.children
+    assert items.children[0].children.id["key"] == key
+
+
+def test_geometry_url_encodes_path_components() -> None:
+    """A geometry filename with a fragment character still resolves as a file."""
+    key = "bulk_crystal/bench/metric::p"
+    viewer, _ = render_structure_detail(
+        key, {"sid": "p", "benchmark": "bench", "xyz": "bulk_crystal/bench/a #1.xyz"}
+    )
+    assert "/assets/bulk_crystal/bench/a%20%231.xyz" in viewer.srcDoc

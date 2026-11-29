@@ -12,6 +12,7 @@ from ml_peg.app.utils.explorer_data import (
     load_benchmark_scores,
     load_error_matrix,
     load_hardness_by_key,
+    split_structure_key,
 )
 from ml_peg.app.utils.explorer_figures import (
     build_coverage_rose_figure,
@@ -46,6 +47,8 @@ from ml_peg.app.utils.explorer_ids import (
     H2H_GRAPH,
     H2H_MODEL_A,
     H2H_MODEL_B,
+    H2H_OBSERVATION,
+    H2H_OBSERVATION_CONTROL,
     H2H_SUMMARY,
     REPORT_MODEL,
     REPORT_PROFILE,
@@ -128,6 +131,7 @@ def _clicked_structure_key(
     h2h_click: dict | None,
     fails_click: dict | None,
     list_clicks: list[int],
+    observation: str | None = None,
 ) -> str:
     """
     Resolve which structure a detail-panel interaction points at.
@@ -143,6 +147,8 @@ def _clicked_structure_key(
         Plotly click event from the failure bars.
     list_clicks
         Click counts from the pattern-matched structure-list buttons.
+    observation
+        Key selected in the active comparison's observation picker.
 
     Returns
     -------
@@ -150,6 +156,10 @@ def _clicked_structure_key(
         The structure key. Both graphs carry it first in their points' ``customdata``;
         the buttons carry it in their id.
     """
+    if trigger == H2H_OBSERVATION:
+        if not observation:
+            raise PreventUpdate
+        return observation
     if isinstance(trigger, dict):
         if not any(list_clicks):
             raise PreventUpdate  # list re-rendered, not clicked
@@ -380,22 +390,28 @@ def register_explorer_callbacks() -> None:
         Output(STRUCT_VIEWER, "children"),
         Output(STRUCT_TABLE, "children"),
         Input(H2H_DETAIL_GRAPH, "clickData"),
+        Input(H2H_OBSERVATION, "value"),
         Input(STRUCT_FAILS_GRAPH, "clickData"),
         Input({"type": FAILS_PICK_TYPE, "key": ALL}, "n_clicks"),
         prevent_initial_call=True,
     )
     def show_structure(
-        h2h_click: dict | None, fails_click: dict | None, list_clicks: list[int]
+        h2h_click: dict | None,
+        observation: str | None,
+        fails_click: dict | None,
+        list_clicks: list[int],
     ) -> tuple[Any, Any]:
         """
         Render the chosen structure in 3D with its per-model error table.
 
-        Fired from the head-to-head scatter, the failure bars or the failure list.
+        Fired from a comparison point, the observation picker or a failure item.
 
         Parameters
         ----------
         h2h_click
             Plotly click event from the head-to-head detail scatter.
+        observation
+            Key selected in the comparison's observation picker.
         fails_click
             Plotly click event from the failure bars.
         list_clicks
@@ -407,7 +423,7 @@ def register_explorer_callbacks() -> None:
             The viewer children and the detail-table children.
         """
         key = _clicked_structure_key(
-            ctx.triggered_id, h2h_click, fails_click, list_clicks
+            ctx.triggered_id, h2h_click, fails_click, list_clicks, observation
         )
         row = load_hardness_by_key().get(key)
         if row is None:
@@ -421,6 +437,9 @@ def register_explorer_callbacks() -> None:
         Output(H2H_DETAIL_GRAPH, "style"),
         Output(H2H_DETAIL_CATEGORY, "value"),
         Output(H2H_DETAIL_CATEGORY, "options"),
+        Output(H2H_OBSERVATION, "options"),
+        Output(H2H_OBSERVATION, "value"),
+        Output(H2H_OBSERVATION_CONTROL, "hidden"),
         Input(H2H_MODEL_A, "value"),
         Input(H2H_MODEL_B, "value"),
         Input(H2H_GRAPH, "clickData"),
@@ -432,7 +451,7 @@ def register_explorer_callbacks() -> None:
         model_b: str | None,
         bar_click: dict | None,
         picked_category: str | None,
-    ) -> tuple[Any, Any, Any, Any, Any, Any]:
+    ) -> tuple[Any, ...]:
         """
         Rebuild the head-to-head verdict, or open a category's drilldown.
 
@@ -450,10 +469,8 @@ def register_explorer_callbacks() -> None:
 
         Returns
         -------
-        tuple[Any, Any, Any, Any, Any, Any]
-            The bars figure, the headline, the drilldown figure and style, the
-            picker value (kept in step with a clicked bar) and the picker's areas
-            (those the pair shares).
+        tuple
+            Verdict and drilldown figures, summary, and area and observation controls.
         """
         stats = h2h_pair_stats(model_a, model_b)
         trigger = ctx.triggered_id
@@ -466,6 +483,9 @@ def register_explorer_callbacks() -> None:
                 {**graph_style(detail), "display": "none"},
                 None,
                 h2h_area_options(stats),
+                [],
+                None,
+                True,
             )
 
         if trigger == H2H_GRAPH:
@@ -483,6 +503,9 @@ def register_explorer_callbacks() -> None:
                 {**graph_style(detail), "display": "none"},
                 None if stats is None else no_update,
                 no_update,
+                [],
+                None,
+                True,
             )
         detail = build_h2h_detail_figure(
             model_a,
@@ -492,4 +515,21 @@ def register_explorer_callbacks() -> None:
             load_hardness_by_key(),
             cached_benchmark_error_medians(),
         )
-        return no_update, no_update, detail, graph_style(detail), category, no_update
+        options = []
+        if detail.data:
+            for key, sid, benchmark, *_ in detail.data[0].customdata:
+                metric = split_structure_key(key)[1].rsplit("/", 1)[-1]
+                options.append(
+                    {"label": f"{sid} · {benchmark} · {metric}", "value": key}
+                )
+        return (
+            no_update,
+            no_update,
+            detail,
+            graph_style(detail),
+            category,
+            no_update,
+            options,
+            None,
+            not options,
+        )
