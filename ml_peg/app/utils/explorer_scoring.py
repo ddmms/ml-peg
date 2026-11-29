@@ -39,8 +39,7 @@ _PHYSICALITY_WARN = 0.5
 
 MIN_FINDER_BENCH = 3
 
-# Pseudo-observations shrinking each model's benchmark mean towards the pooled mean,
-# so a model that aced a few benchmarks cannot outrank one solid across many
+# Pseudo-observations shrink scores towards the pooled mean.
 _FINDER_PRIOR_STRENGTH = 4.0
 
 FINDER_BENCH_WEIGHT = 0.6
