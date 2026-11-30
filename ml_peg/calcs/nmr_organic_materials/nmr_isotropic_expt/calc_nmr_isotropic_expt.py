@@ -63,10 +63,13 @@ def test_nmr_isotropic_expt(mlip: tuple[str, dict[str, Any]]) -> None:
     )
     for set_name, struct_dir in progress:
         progress.set_postfix_str(f"{set_name}/{struct_dir.name}")
+        out_file = write_dir / f"{set_name}__{struct_dir.name}.extxyz"
         try:
             _, atoms = read_structure(struct_dir)
         except Exception as exc:
-            # No output file: the analysis scores this structure's sites as NaN.
+            # Remove any output from an earlier run, so the analysis scores this
+            # structure's sites as NaN.
+            out_file.unlink(missing_ok=True)
             warn(f"Cannot read {struct_dir}: {exc}", stacklevel=2)
             continue
         try:
@@ -79,4 +82,4 @@ def test_nmr_isotropic_expt(mlip: tuple[str, dict[str, Any]]) -> None:
         atoms.arrays["sigma_iso_pred"] = members.mean(axis=1)
         atoms.info["set"] = set_name
         atoms.info["structure"] = struct_dir.name
-        write(write_dir / f"{set_name}__{struct_dir.name}.extxyz", atoms)
+        write(out_file, atoms)
