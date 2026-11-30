@@ -33,10 +33,12 @@ def structure_dirs(root: Path, sets: tuple[str, ...]) -> list[tuple[str, Path]]:
 
 def bare_copy(reference: Atoms) -> Atoms:
     """
-    Copy a structure keeping only species, positions and cell.
+    Copy a structure keeping only species, positions, cell, charge and spin.
 
     This is what reaches the model, so no reference data (e.g. DFT shieldings)
-    can leak into a prediction.
+    can leak into a prediction. Every benchmark structure is a neutral,
+    closed-shell molecular crystal, so ``charge`` is 0 and ``spin`` (multiplicity)
+    is 1, as ml-peg asks of every structure. ShiftML does not use them.
 
     Parameters
     ----------
@@ -46,13 +48,15 @@ def bare_copy(reference: Atoms) -> Atoms:
     Returns
     -------
     Atoms
-        Periodic copy with species, positions and cell only.
+        Periodic copy with species, positions, cell, and ``charge`` and ``spin`` in
+        ``info``.
     """
     return Atoms(
         reference.numbers,
         positions=reference.positions,
         cell=reference.cell,
         pbc=True,
+        info={"charge": 0, "spin": 1},
     )
 
 
@@ -69,8 +73,7 @@ def read_structure(struct_dir: Path) -> tuple[Atoms, Atoms]:
     -------
     tuple[Atoms, Atoms]
         The reference (with the ``ms`` shielding-tensor array) and a bare copy
-        carrying only species, positions and cell, which is what reaches the
-        model.
+        (see ``bare_copy``), which is what reaches the model.
 
     Raises
     ------

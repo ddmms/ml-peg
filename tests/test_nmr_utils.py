@@ -26,7 +26,7 @@ from ml_peg.calcs.utils.nmr import bare_copy, read_structure
 
 # Calc helpers: preparing each structure for the model
 def test_bare_copy_strips_reference_data():
-    """Only species, positions and cell reach the model; reference data is dropped."""
+    """Keep geometry, charge and spin while dropping reference data."""
     atoms = Atoms(
         "H2O",
         positions=[(0, 0, 0), (0, 0, 1), (0, 1, 0)],
@@ -42,7 +42,9 @@ def test_bare_copy_strips_reference_data():
     assert bare.get_chemical_symbols() == ["H", "H", "O"]
     assert bare.positions == pytest.approx(atoms.positions)
     assert bare.cell[:] == pytest.approx(atoms.cell[:])
-    assert bare.info == {}
+    assert bare.info == {"charge": 0, "spin": 1}
+    assert type(bare.info["charge"]) is int
+    assert type(bare.info["spin"]) is int
     assert bare.pbc.all()
 
 
