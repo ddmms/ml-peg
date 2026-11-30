@@ -9,10 +9,13 @@ Summary
 -------
 
 Performance in predicting self-diffusion in liquid metals compared to experimental
-measurements. Ideal crystal structures of about 1000 atoms are heated to 1.5 times
-the measurement temperature in kelvin. After NPT equilibration at the measurement
-temperature, sampled states start 50 separate short NVE trajectories. The diffusion
-coefficient is computed by integrating the velocity autocorrelation function
+measurements. Ideal crystal structures of about 1000 atoms are heated for 10 ps at
+1.5 times the measurement temperature in kelvin, followed by 20 ps equilibration
+and 50 ps production at the measurement temperature. These NPT stages use zero
+external pressure, allowing the model density to differ from experiment.
+States sampled every 1 ps during production start 50 separate 1 ps NVE
+trajectories. All stages use a 2 fs timestep. The diffusion coefficient is
+computed by integrating the velocity autocorrelation function
 (VACF) using the Green–Kubo relation
 described by Tuckerman [tuckerman2015]_. Sensitivity to the cosine-taper onset
 is checked with 11 tapers starting over 0.45–0.60 ps and all ending at 1.0 ps,

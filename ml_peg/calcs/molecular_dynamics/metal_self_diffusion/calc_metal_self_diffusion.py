@@ -143,8 +143,11 @@ def run_npt(atoms: Atoms, calc: Calculator, output_fname: str | Path) -> None:
                 state.info = atoms.info.copy()
                 atoms = state
                 nsteps = (len(traj) - 1) * LOG_INTERVAL
-        except Exception as e:
-            print(e)
+        except Exception as exc:
+            warn(
+                f"Cannot resume NPT trajectory {output_fname}, restarting: {exc}",
+                stacklevel=2,
+            )
             nsteps = 0
     else:
         nsteps = 0
@@ -214,7 +217,7 @@ def run_nve(atoms: Atoms, calc: Calculator, vacf_path: Path) -> None:
     try:
         dyn.run(steps=VACF_STEPS)
     except Exception as exc:
-        warn(f"Error running MD: {exc}", stacklevel=2)
+        warn(f"Error running NVE for {vacf_path}: {exc}", stacklevel=2)
         return
 
     np.save(vacf_path, compute_vacf(velocities))
