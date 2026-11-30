@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ase.io import read
 import numpy as np
 import pytest
 
@@ -21,6 +20,7 @@ from ml_peg.analysis.utils.nmr import (
     plot_shielding_fit,
     principal,
     read_prediction,
+    read_references_or_skip,
     weighted_fit,
     write_structures,
 )
@@ -89,6 +89,9 @@ INPUTS = {
     path.parent.name: path
     for path in sorted((DATA_PATH / "structures" / "C").glob("*/*.magres"))
 }
+# The input structures the table uses, read once; skips if any is missing or
+# unreadable.
+REFERENCE = read_references_or_skip(INPUTS, list(SITES.structure.unique()))
 # Experimental components, one row per site: (sites, 3).
 EXPT = SITES[["expt_d11_ppm", "expt_d22_ppm", "expt_d33_ppm"]].to_numpy()
 # Hover labels: one point per site (shape plots), or three per site, site by site
@@ -115,8 +118,8 @@ def reference_components() -> np.ndarray:
         Principal shieldings, shape (sites, 3).
     """
     sigma = {
-        s: principal(read(INPUTS[s]).arrays["ms"].reshape(-1, 9))
-        for s in SITES.structure.unique()
+        s: principal(atoms.arrays["ms"].reshape(-1, 9))
+        for s, atoms in REFERENCE.items()
     }
     return np.array(
         [

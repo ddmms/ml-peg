@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ase.io import read
 import numpy as np
 import pandas as pd
 import pytest
@@ -20,6 +19,7 @@ from ml_peg.analysis.utils.nmr import (
     load_inputs_or_skip,
     plot_shielding_fit,
     read_prediction,
+    read_references_or_skip,
     weighted_fit,
     weighted_mae,
     write_structures,
@@ -70,6 +70,11 @@ INPUTS = {
     (path.parent.parent.name, path.parent.name): path
     for path in sorted((DATA_PATH / "structures").glob("*/*/*.magres"))
 }
+# The input structures the table uses, read once; skips if any is missing or
+# unreadable.
+REFERENCE = read_references_or_skip(
+    INPUTS, list(dict.fromkeys(zip(SITES.set, SITES.structure, strict=True)))
+)
 
 
 def reference_sites() -> pd.DataFrame:
@@ -85,8 +90,8 @@ def reference_sites() -> pd.DataFrame:
         ``SITES`` with the GIPAW-PBE shielding in column ``pred``.
     """
     sigma = {
-        key: np.trace(read(path).arrays["ms"], axis1=1, axis2=2) / 3
-        for key, path in INPUTS.items()
+        key: np.trace(atoms.arrays["ms"], axis1=1, axis2=2) / 3
+        for key, atoms in REFERENCE.items()
     }
     pred = [
         float(
@@ -337,11 +342,11 @@ def test_nmr_isotropic_expt(
     label_model_column(OUT_PATH / "nmr_isotropic_expt_metrics_table.json")
 
     # Elements present, for ml-peg's element filtering.
-    write_struct_info(list(INPUTS.values()), OUT_PATH)
+    write_struct_info([INPUTS[key] for key in REFERENCE], OUT_PATH)
 
     links = {}
     urls = write_structures(
-        {f"{key[0]}__{key[1]}": path for key, path in INPUTS.items()},
+        {f"{key[0]}__{key[1]}": INPUTS[key] for key in REFERENCE},
         OUT_PATH / "structures",
         STRUCT_URL,
     )

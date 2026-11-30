@@ -70,7 +70,7 @@ def test_nmr_isotropic_expt(mlip: tuple[str, dict[str, Any]]) -> None:
             # Remove any output from an earlier run, so the analysis scores this
             # structure's sites as NaN.
             out_file.unlink(missing_ok=True)
-            warn(f"Cannot read {struct_dir}: {exc}", stacklevel=2)
+            warn(f"{model_name}: cannot read {struct_dir}: {exc}", stacklevel=2)
             continue
         try:
             members = np.asarray(predictor.get_cs_iso_ensemble(atoms), dtype=float)

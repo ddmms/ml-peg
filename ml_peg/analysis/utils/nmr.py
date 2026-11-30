@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from warnings import warn
 
 from ase import Atoms
@@ -73,6 +74,46 @@ def load_inputs_or_skip(
             f"Cannot read input {key} ({folder}/{csv_name}): {exc}",
             allow_module_level=True,
         )
+
+
+def read_references_or_skip(paths: dict[Any, Path], needed: list) -> dict[Any, Atoms]:
+    """
+    Read the input structures a benchmark needs, or skip the module.
+
+    The input structures hold the GIPAW-PBE reference and come from the input zip,
+    as the experimental table does. Called at module level, so a missing or
+    unreadable structure skips the analysis rather than raise during pytest
+    collection (see ``load_inputs_or_skip``).
+
+    Parameters
+    ----------
+    paths
+        Input structure file per key, as found in the input zip.
+    needed
+        Keys of the structures the experimental table uses.
+
+    Returns
+    -------
+    dict[Any, Atoms]
+        Structure per needed key, in the order of ``paths``.
+    """
+    missing = [key for key in needed if key not in paths]
+    if missing:
+        pytest.skip(
+            f"Input structures missing: {', '.join(map(str, missing))}",
+            allow_module_level=True,
+        )
+    structures = {}
+    for key, path in paths.items():
+        if key not in needed:
+            continue
+        try:
+            structures[key] = read(path)
+        except Exception as exc:
+            pytest.skip(
+                f"Cannot read input structure {path}: {exc}", allow_module_level=True
+            )
+    return structures
 
 
 def read_prediction(path: Path, array: str) -> np.ndarray | None:
