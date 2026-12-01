@@ -52,7 +52,7 @@ def test_nve_energy_conservation(mlip: tuple[str, Any]) -> None:
     # Do not add D3 term: evaluate energy conservation of model alone.
 
     data_input_dir = download_s3_data(
-        key=f"inputs/molecular_dynamics/{BENCHMARK}/{BENCHMARK}.zip",
+        key=f"inputs/physicality/{BENCHMARK}/{BENCHMARK}.zip",
         filename=f"{BENCHMARK}.zip",
     )
 

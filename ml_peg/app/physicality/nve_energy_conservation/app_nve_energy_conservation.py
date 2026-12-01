@@ -14,8 +14,8 @@ from ml_peg.models.get_models import get_model_names
 MODELS = get_model_names(current_models)
 
 BENCHMARK_NAME = "NVEEnergyConservation"
-DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/molecular_dynamics.html#nve-energy-conservation"
-DATA_PATH = APP_ROOT / "data" / "molecular_dynamics" / "nve_energy_conservation"
+DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/physicality.html#nve-energy-conservation"
+DATA_PATH = APP_ROOT / "data" / "physicality" / "nve_energy_conservation"
 
 METRICS = (
     "Energy Drift",

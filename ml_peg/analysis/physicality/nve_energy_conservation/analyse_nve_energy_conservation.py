@@ -33,8 +33,8 @@ MODELS = load_models(current_models)
 
 BENCHMARK = MlPegNVEEnergyConservationBenchmark.name
 
-CALC_PATH = CALCS_ROOT / "molecular_dynamics" / "nve_energy_conservation" / "outputs"
-OUT_PATH = APP_ROOT / "data" / "molecular_dynamics" / "nve_energy_conservation"
+CALC_PATH = CALCS_ROOT / "physicality" / "nve_energy_conservation" / "outputs"
+OUT_PATH = APP_ROOT / "data" / "physicality" / "nve_energy_conservation"
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
