@@ -1,4 +1,4 @@
-"""Tests for original SO3LR registration and JAX device/precision routing.
+"""Tests for SO3LR registration and JAX device/precision routing.
 
 Prepared with AI assistance; human review is still required before submission.
 """
@@ -273,9 +273,11 @@ def test_so3lr_dtype_override_and_low_precision_preserve_global_x64(backend):
     assert backend.x64
 
 
-@pytest.mark.parametrize("key", ["device", "default_dtype", "dtype", "precision"])
+@pytest.mark.parametrize(
+    "key", ["device", "default_dtype", "dtype", "precision", "head_index"]
+)
 def test_so3lr_configured_kwargs_cannot_override_reserved_arguments(backend, key):
-    """Use registry device/overwrite_dtype and the benchmark's precision request."""
+    """Keep device, dtype and model head under the registry and factory's control."""
     with pytest.raises(ValueError, match="set by ML-PEG"):
         SO3LRCalc(kwargs={key: "wrong"}).get_calculator(precision="high")
 
@@ -330,14 +332,23 @@ def test_so3lr_invalid_precision(backend):
         SO3LRCalc().get_calculator(precision="mixed")
 
 
-def test_so3lr_real_backend_energy_and_forces():
+@pytest.mark.parametrize(
+    ("name", "atoms"),
+    [
+        ("so3lr-v1", molecule("H2O")),
+        ("so3lr-tauri-m-2606", Atoms("Br2", positions=[[0, 0, 0], [2.28, 0, 0]])),
+    ],
+)
+def test_so3lr_real_backend_energy_and_forces(name, atoms):
     """Check the installed backend against the configured kwargs, not a mock."""
     pytest.importorskip("so3lr")
-    calc = load_models("so3lr-v1")["so3lr-v1"].get_calculator(precision="high")
-    atoms = molecule("H2O")
-    atoms.calc = calc
-    assert np.isfinite(atoms.get_potential_energy())
-    assert atoms.get_forces().shape == (3, 3)
+    atoms.calc = load_models(name)[name].get_calculator(precision="high")
+    energy = atoms.get_potential_energy()
+    assert np.isfinite(energy)
+    assert atoms.get_potential_energy(force_consistent=True) == energy
+    forces = atoms.get_forces()
+    assert forces.shape == (len(atoms), 3)
+    assert np.isfinite(forces).all()
 
 
 def _cl2(separation: float, cell: float | None = None) -> Atoms:
@@ -408,12 +419,17 @@ def test_so3lr_accepts_options_forwarded_to_the_backend():
     assert np.isfinite(atoms.get_potential_energy())
 
 
-def test_so3lr_default_registry_and_no_additional_dispersion():
-    """The public entry selects legacy weights and already contains dispersion."""
-    model = load_models("so3lr-v1")["so3lr-v1"]
+@pytest.mark.parametrize(
+    ("name", "checkpoint"),
+    [("so3lr-v1", "so3lr"), ("so3lr-tauri-m-2606", "so3lr-tauri-m-2606")],
+)
+def test_so3lr_default_registry_and_no_additional_dispersion(name, checkpoint):
+    """Each entry selects its own checkpoint and includes dispersion."""
+    model = load_models(name)[name]
     assert isinstance(model, SO3LRCalc)
-    assert model.kwargs["model"] == "so3lr"
+    assert model.kwargs["model"] == checkpoint
     assert model.kwargs["calculate_stress"]
+    assert model.kwargs["neighbor_backend"] == "exact"
     assert model.trained_on_dispersion
     sentinel = object()
     assert model.add_d3_calculator(sentinel) is sentinel
