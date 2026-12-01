@@ -116,6 +116,52 @@ def test_metric_metadata_without_metadata() -> None:
     }
 
 
+def test_metric_metadata_feeds_search_entries() -> None:
+    """
+    What ``metric_metadata`` produces is what ``build_search_entries`` reads.
+
+    The other tests here hand-write that dict, so a key renamed on one side
+    alone would leave them passing while the app quietly lost every badge and
+    metric match. This one passes the real thing through.
+    """
+    table = SimpleNamespace(
+        metric_levels_of_theory={"Adsorption MAE": "PBE"},
+        tooltip_header={
+            "MLIP": "Model identifier",
+            "Adsorption MAE": {"value": "Mean Absolute Error of adsorption [eV]"},
+        },
+    )
+
+    entries = build_search_entries(
+        category_paths={"Surfaces": "/category/surfaces"},
+        framework_paths={},
+        framework_labels={},
+        category_views={
+            "Surfaces": {
+                "tests": [
+                    {
+                        "name": "S24",
+                        "description": "Surface adsorption energies",
+                        "speed": "fast",
+                        "metric_metadata": metric_metadata(table),
+                    }
+                ]
+            }
+        },
+    )
+    benchmark = next(entry for entry in entries if entry["label"] == "S24")
+
+    assert "adsorption mae" in benchmark["fields"]["metric"]
+    assert "mean absolute error of adsorption" in benchmark["fields"]["metric"]
+    assert "model identifier" not in benchmark["fields"]["metric"]
+    assert "pbe" in benchmark["fields"]["theory"]
+    assert "dft" in benchmark["fields"]["theory"]
+    assert benchmark["badges"] == [
+        {"text": "DFT", "title": "PBE"},
+        {"text": "Fast", "title": "Tests run in seconds to minutes on GPU"},
+    ]
+
+
 @pytest.mark.parametrize(
     "query, expected",
     [
@@ -275,6 +321,26 @@ def test_bare_term_does_not_match_speed_runtime(
     """Speed is searchable by level and label, but not by its runtime text."""
     assert match_entries(entries, "min") == []
     assert labels(match_entries(entries, "fast")) == ["S24", "S30L"]
+
+
+def test_speed_matches_without_its_punctuation() -> None:
+    """Nobody types the underscore in "multi_day" or the hyphen in "Multi-day"."""
+    entries = build_search_entries(
+        category_paths={"Surfaces": "/category/surfaces"},
+        framework_paths={},
+        framework_labels={},
+        category_views={
+            "Surfaces": {
+                "tests": [
+                    {"name": "S24", "description": "", "speed": "multi_day"},
+                ]
+            }
+        },
+    )
+
+    assert labels(match_entries(entries, "multi day")) == ["S24"]
+    assert labels(match_entries(entries, "multi_day")) == ["S24"]
+    assert labels(match_entries(entries, "speed:multi-day")) == ["S24"]
 
 
 def test_match_combines_terms(entries: list[dict[str, object]]) -> None:

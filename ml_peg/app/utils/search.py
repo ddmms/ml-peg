@@ -15,6 +15,9 @@ from ml_peg.app.utils.theory import summarise_theory, theory_families
 
 MAX_RESULTS = 8
 
+#: Levels of theory shown as badges on one result, before the speed badge.
+MAX_THEORY_BADGES = 2
+
 #: Every searchable field, and the extra names a query may call it by. A term
 #: written ``<field>:<value>``, or ``<alias>:<value>``, matches only that field;
 #: a bare term matches any of them.
@@ -172,7 +175,9 @@ def _speed_terms(speed: str | None) -> list[str]:
 
     The level's runtime ("Under 10 min") is left out: it is UI copy rather than
     a term anyone searches for, and indexing it makes a bare "min" match every
-    fast benchmark.
+    fast benchmark. The level name and its label are both indexed, along with a
+    spaced form of them, since nobody types the punctuation in "multi_day" or
+    "Multi-day".
 
     Parameters
     ----------
@@ -188,11 +193,9 @@ def _speed_terms(speed: str | None) -> list[str]:
     if level is None:
         return []
 
-    return [speed, level["label"]]
+    terms = [speed, level["label"]]
 
-
-#: Levels of theory shown as badges on one result, before the speed badge.
-MAX_THEORY_BADGES = 2
+    return [*terms, re.sub(r"[-_]", " ", " ".join(terms))]
 
 
 def _badges(metadata: dict[str, list[str]], speed: str | None) -> list[dict[str, str]]:
