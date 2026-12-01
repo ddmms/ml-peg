@@ -49,6 +49,7 @@ INFO = get_struct_info(
     index=0,
     out_path=OUT_PATH,
     info_keys=["system"],
+    unreadable_info=lambda path: {"system": path.stem.removesuffix("_mock")},
 )
 SYSTEM_NAMES: list[str] = INFO["system"]
 
