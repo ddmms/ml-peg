@@ -2,7 +2,8 @@
 Per-structure Hessian metrics for the Landscape17 stationary points.
 
 Each function compares the model's Hessian eigenvalues with the reference's at
-one DFT structure and returns one number. They live apart from
+one DFT structure and returns one number; ``is_first_order`` is the rule the
+saddle searches judge their own results by. They live apart from
 ``analyse_stationary_points.py`` because that module reads the calculation
 outputs as soon as it is imported, and skips without them. These read nothing,
 so their tests run anywhere, CI included.
@@ -72,6 +73,39 @@ def has_reaction_mode(atoms: Atoms) -> bool:
     if reference[0] >= 0 or model[0] >= 0:
         return False
     return bool(np.all(model[1:] >= SECOND_DOWNHILL_FRACTION * model[0]))
+
+
+# A structure is a first-order saddle when its lowest curvature, translation
+# and rotation projected out, is below -REACTION_MODE eV/A^2 -- the floor
+# topsearch's own check_valid_ts puts on a reaction mode -- and any second
+# negative curvature is at most SECOND_MODE_RATIO of it; a minimum has no
+# curvature below -REACTION_MODE at all. The rule Landscape17 was built with:
+# two negative modes are one saddle when one dominates. The DFT reference
+# itself has a second mode of -0.0012 against -0.459 at paracetamol ts0_1_0, a
+# ratio of 0.003. It judges a structure a search has reached; has_reaction_mode
+# asks something else, of the DFT geometry.
+REACTION_MODE = 1e-3
+SECOND_MODE_RATIO = 0.1
+
+
+def is_first_order(curvatures: np.ndarray) -> bool:
+    """
+    Get whether a structure's curvatures make it a first-order saddle.
+
+    Parameters
+    ----------
+    curvatures
+        Its curvatures, translation and rotation projected out, ascending, in
+        eV/Å².
+
+    Returns
+    -------
+    bool
+        True if the lowest is below ``-REACTION_MODE`` and the second is at
+        least ``SECOND_MODE_RATIO`` of it.
+    """
+    lowest = curvatures[0]
+    return bool(lowest < -REACTION_MODE and curvatures[1] >= SECOND_MODE_RATIO * lowest)
 
 
 def reaction_overlap(atoms: Atoms) -> float:

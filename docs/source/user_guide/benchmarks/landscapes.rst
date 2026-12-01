@@ -12,11 +12,15 @@ heavily on aspirin: aspirin alone is 37 of the 67 transition states and 6,944
 of the 11,173 path frames.
 
 Every benchmark here runs the model in float64. That is a requirement rather than a
-preference: eigenvector following takes its curvature from finite differences of
-forces, which in float32 is noise-dominated, and the search wanders.
+preference: the saddle search takes its curvature from finite differences of
+forces, which in float32 are dominated by noise.
 
-Every benchmark here needs topsearch, from the ``topsearch`` extra
-(``uv sync --extra topsearch``), and is skipped without it.
+Every benchmark here needs topsearch and Sella, both in the ``topsearch`` extra
+(``uv sync --extra topsearch``), and is skipped without them. Sella is imported
+only once a saddle search starts, because importing it reconfigures JAX for the
+whole process: float64, the CPU unless ``JAX_PLATFORMS`` is set, and a
+persistent compilation cache under ``~/.cache/sella`` unless
+``JAX_COMPILATION_CACHE_DIR`` is set.
 
 .. _stationary-points:
 
@@ -56,22 +60,21 @@ Metrics
 3. RMSD on reconvergence
 
    Each reference minimum is relaxed under the model and each transition state
-   refined by eigenvector following. A good model leaves the structure where it
-   is; the distance it travels is the metric. Saddles are the harder case,
-   having one direction of negative curvature, and a model may have no saddle
-   nearby at all. Saddles converged is the fraction of the 67 for which
-   eigenvector following reaches a saddle within its step budget, and the
-   saddle distances are taken over those alone.
+   refined with Sella. A good model leaves the structure where it is; the
+   distance it travels is the metric. Saddles are the harder case, having one
+   direction of negative curvature, and a model may have no saddle nearby at
+   all. Saddles converged is the fraction of the 67 for which Sella reaches a
+   first-order saddle within its step budget, and the saddle distances are
+   taken over those alone.
 
 4. Connectivity preserved
 
    The fraction of all 67 reference transition states whose reconverged saddle
    still joins the same two minima as in DFT, so a saddle that fails to
    reconverge counts against it. This is reported with the saddle
-   reconvergence rather than as a test of its own, because eigenvector
-   following already returns the minima its steepest-descent paths reach;
-   separating them would mean running the whole search twice for a result
-   already in hand.
+   reconvergence rather than as a test of its own, because the search already
+   descends from each saddle to the minima it joins; separating them would
+   mean running the whole search twice for a result already in hand.
 
 5. Hessian comparison
 
@@ -173,15 +176,22 @@ The settings are fixed in ``calc_stationary_points.py``:
   3e-5 eV/Å. A relaxation that scipy does not report as converged, or whose
   end point topsearch's curvature check does not accept as a minimum, has
   not arrived, and contributes NaN.
-* Transition states are refined by hybrid eigenvector following (topsearch)
-  within 150 steps, with a gradient criterion of 1e-2 eV/Å. Each endpoint of
-  its steepest-descent paths is relaxed as the minima are, and has reached a
-  minimum when no atom has more than 1e-2 eV/Å of force left and topsearch's
-  curvature check accepts it as one; it is identified with the nearest
-  reference minimum within 0.3 Å, and connectivity is credited only when both
-  endpoints reach minima. A saddle not reached within the budget counts against
-  Saddles converged and Connectivity preserved; some reference saddles never
-  converge even given 3000 steps.
+* Transition states are refined by Sella (first order, internal coordinates)
+  within 150 steps, until no atom has more than 1e-2 eV/Å of force left,
+  starting from the model's Hessian (central differences, 1e-3 Å steps). The
+  result counts only if the model's Hessian there makes it a first-order
+  saddle: with translations and rotations projected out, its lowest curvature
+  is below −1e-3 eV/Å², and any second negative one is at most a tenth of it.
+  A search is stopped if it brings two atoms within 0.7 Å of each other, or
+  would need more than 20 Hessians.
+* From each saddle, topsearch's steepest descent pushes off along the reaction
+  mode both ways and minimises to 1e-3 eV/Å. Each endpoint is then relaxed as
+  the minima are, and has reached a minimum when no atom has more than
+  1e-2 eV/Å of force left and topsearch's curvature check accepts it as one;
+  it is identified with the nearest reference minimum within 0.3 Å, and
+  connectivity is credited only when both endpoints reach minima. A saddle not
+  reached within the budget, or not first order, counts against Saddles
+  converged and Connectivity preserved.
 * Every structure is a neutral singlet.
 * No dispersion correction is added, as the reference, ωB97X/6-31G(d), has
   none.

@@ -11,8 +11,8 @@ the landscape unaided.
 
 Everything that searches runs in float64, via
 ``get_calculator(precision="high")``. That is a requirement, not a
-preference: eigenvector following takes its curvature from finite differences
-of forces, which in float32 is noise-dominated, and the search wanders.
+preference: the saddle search takes its curvature from finite differences of
+forces, which in float32 are dominated by noise.
 
 See the Landscapes benchmark documentation for what each test measures and
 why the results are reported as distributions, per molecule.
@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cache
+from importlib.util import find_spec
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -31,13 +33,23 @@ from ase.atoms import Atoms
 from ase.io import read, write
 import numpy as np
 import pytest
+from scipy.spatial.distance import pdist
 from tqdm.auto import tqdm
 
+from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
+    internal_basis,
+    is_first_order,
+)
 from ml_peg.calcs.utils.utils import download_github_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 pytest.importorskip("topsearch", reason="Please install the `topsearch` extra")
+# Sella is looked for here but imported only when a saddle search runs (see
+# ``_sella``): importing it reconfigures JAX for the whole process, and a pytest
+# session collects every benchmark, JAX models included.
+if find_spec("sella") is None:
+    pytest.skip("Please install the `topsearch` extra", allow_module_level=True)
 
 from topsearch.data.coordinates import MolecularCoordinates  # noqa: E402
 from topsearch.data.kinetic_transition_network import (  # noqa: E402
@@ -341,36 +353,38 @@ MINIMISE_STEPS = 1000
 # a soft torsion has ended with up to 4e-4 eV/A left, varying tenfold between
 # runs, while one whose atoms collapse onto each other carries more than 1 eV/A.
 SETTLED_FORCE = 1e-2
-# A fixed protocol rather than a safe cutoff. Measured on MACE-OFF across the
-# full reference, the step count does NOT separate outcomes: a saddle can take
-# 541 steps and land 0.26 A from the DFT one, or 22 steps and land 0.30 A away.
-# So no budget can be justified by a gap in the distribution.
-#
-# What the budget does instead is truncate the slow tail, and that tail is
-# overwhelmingly made of failures. Measured over all 37 aspirin saddles, which
-# are more than half the reference: 18 converge within 150 steps, 13 take
-# longer, and of those 13 exactly one lands close to the DFT saddle (0.258 A
-# after 541 steps) while the rest end 0.5 to 1.4 A away. Six never converge at
-# all, even given 3000 steps. So full completeness is not reachable at any
-# sane budget, and 150 costs about one reproduced saddle in 37 while running
-# roughly twenty times faster.
-#
-# Two consequences to state wherever these numbers are quoted. Saddles that
-# would have converged slowly (but most likely away from the DFT TS)
-# are reported as not converged, so at worst, this measures
-# the model under a fixed search budget rather than in the limit. And because
-# the truncated tail is the far-drifting part, the drift distribution loses its
-# far end -- on aspirin, the mean is 0.436 over everything that converged
-# against 0.099 inside the budget -- which hides part of the tail the 90th
-# percentile is there to show. `steps` is recorded per saddle so any of this can
-# be checked from the output.
+# Saddles are converged by Sella (see ``_SellaSaddleSearch``). In earlier runs
+# of this search from the reference saddles, with a 1e-4 A finite-difference
+# Hessian and a 300-step budget, none needed more than 100 steps: Sella took a
+# median of 2 on four of the five MACE models measured (at most 41), and 12 on
+# MACE-MP-0a. ``steps`` is recorded per saddle, so this can be checked from the
+# output.
 TS_STEPS = 150
+# Largest force left on any atom at a converged saddle, in eV/A.
 TS_CONV_CRIT = 1e-2
+# From a saddle, the descents push off along the reaction mode in growing
+# steps scaled by PUSHOFF, until the energy falls (topsearch's
+# ``HybridEigenvectorFollowing.find_pushoff``), and minimise to a gradient
+# criterion of STEEPEST_DESCENT_CONV_CRIT.
 PUSHOFF = 0.8
-MAX_UPHILL_STEP_SIZE = 0.01
-POSITIVE_EIGENVALUE_STEP = 0.1
 STEEPEST_DESCENT_CONV_CRIT = 1e-3
-EIGENVALUE_CONV_CRIT = 5e-2
+# Two atoms closer than this, in A, have collapsed onto each other: no bond is
+# that short, H-H being 0.74 A. topsearch checks a band for such clashes as it
+# interpolates it, but not after relaxing it under the model, and Sella can
+# converge a guess from such a band into a saddle the model really has, far
+# from any chemistry: mace-omol has some with atoms 0.39 to 0.61 A apart,
+# whose descents fuse atoms outright. On these geometries Sella also slows to
+# an hour or two per guess. So a guess this close is refused, and a search
+# that gets this close is stopped.
+MIN_SEPARATION = 0.7
+# Sella takes a fresh finite-difference Hessian, 6N force calls, at its first
+# step, each time it rebuilds its internal coordinates, and when its updated
+# Hessian loses the downhill mode it climbs along; on a distorted geometry that
+# can be almost every step. Over the 4,779 guesses of the first Sella landscape
+# searches of five MACE models, at most 15 Hessians' worth of force calls went
+# on any guess but two, which took about 86 and 52 -- two hours each -- and
+# failed anyway. A search that would need more than this is stopped.
+MAX_HESSIANS = 20
 # Below this RMSD two structures are treated as the same one.
 SAME_STRUCTURE = 0.3
 
@@ -517,7 +531,7 @@ def _identify(
     Needed only for connectivity. Nothing else in reconvergence matches
     anything: a minimum is compared with the reference minimum it started
     from, and a saddle with the saddle it started from. The two structures
-    eigenvector following reaches by steepest descent are different -- the
+    the saddle search reaches by steepest descent are different -- the
     search produced them, so they carry no index, and identifying them is the
     only way to ask whether the model joined the same pair of basins.
 
@@ -562,12 +576,10 @@ def _settle(
     """
     Relax a saddle endpoint as the minima are, and check that it reached one.
 
-    Eigenvector following descends to its own ``steepest_descent_conv_crit``,
-    which is looser than ``MINIMISE_CONV_CRIT`` and has to stay that way: the
-    same setting governs the subspace minimisation inside every search step, so
-    tightening it there would make the whole search far more expensive. The
-    endpoints are therefore relaxed here as far as the minima are; whether
-    they arrived is judged differently (see ``SETTLED_FORCE``).
+    The saddle search descends only to ``STEEPEST_DESCENT_CONV_CRIT``, which
+    is looser than ``MINIMISE_CONV_CRIT``. The endpoints are therefore relaxed
+    here as far as the minima are; whether they arrived is judged differently
+    (see ``SETTLED_FORCE``).
 
     Measured on malonaldehyde, this moves the endpoints by 80 to 175 further
     iterations and does not change which reference minimum they identify as,
@@ -589,7 +601,7 @@ def _settle(
     potential
         Potential to minimise on.
     position
-        Endpoint as eigenvector following returned it.
+        Endpoint as the saddle search's descent returned it.
     symbols
         Chemical symbols.
 
@@ -615,6 +627,297 @@ def _settle(
     # passes.
     converged = force <= SETTLED_FORCE and bool(potential.check_valid_minimum(coords))
     return coords.position, force, converged
+
+
+# What a saddle search returns when it finds no saddle.
+_NO_SADDLE = (None,) * 7
+
+
+def _sella() -> type:
+    """
+    Import Sella's optimiser, which is deferred until a saddle search is built.
+
+    Importing Sella reconfigures JAX for the whole process: CPU only unless
+    ``JAX_PLATFORMS`` is set, float64, and a persistent compilation cache under
+    ``~/.cache/sella`` unless ``JAX_COMPILATION_CACHE_DIR`` is set. Deferring it
+    keeps that from reaching JAX models elsewhere in the session.
+
+    Sella is also kept off the GPU unless ``SELLA_DISABLE_GPU`` is set
+    otherwise. It would move its linear algebra onto the model's GPU for
+    matrices 200 wide or more, which here only an over-bonded geometry
+    produces, and the memory would stay held for the rest of the process.
+
+    Returns
+    -------
+    type
+        ``sella.Sella``.
+    """
+    os.environ.setdefault("SELLA_DISABLE_GPU", "1")
+    from sella import Sella
+
+    return Sella
+
+
+def _collapsed(atoms: Atoms) -> bool:
+    """
+    Say whether two atoms of a structure have collapsed onto each other.
+
+    Parameters
+    ----------
+    atoms
+        The structure.
+
+    Returns
+    -------
+    bool
+        True if any two atoms are closer than ``MIN_SEPARATION``.
+    """
+    return bool(pdist(atoms.get_positions()).min() < MIN_SEPARATION)
+
+
+class _HessianBudgetError(Exception):
+    """Raised to stop Sella once a search has taken ``MAX_HESSIANS``."""
+
+
+class _SellaSaddleSearch:
+    """
+    Converge a saddle with Sella and descend from it to the minima it joins.
+
+    It stands in for topsearch's ``HybridEigenvectorFollowing``: ``run`` takes
+    the same coordinates and returns the same seven values -- the saddle, its
+    energy, the two minima and theirs, and the reaction mode -- or seven Nones,
+    with ``failure`` saying why. The landscape search hands it to topsearch's
+    network sampling as the single-ended search, which calls ``run`` on each
+    guess and reads ``failure`` when it fails.
+
+    One run:
+
+    1. Refuses a guess with two atoms closer than ``MIN_SEPARATION``
+       ("collapsed").
+    2. Runs Sella towards a first-order saddle, in internal coordinates and
+       from the model's finite-difference Hessian, until no atom has more than
+       ``ts_conv_crit`` of force left. It stops at ``ts_steps`` steps
+       ("steps"), as soon as two atoms collapse ("collapsed"), or when it would
+       take more than ``MAX_HESSIANS`` Hessians ("hessians").
+    3. Takes the model's Hessian where Sella stopped and keeps the point only
+       if ``is_first_order`` accepts its curvatures ("not_first_order").
+    4. Descends along the lowest mode with topsearch's own steepest descent, as
+       eigenvector following does. As there, a pushoff that needed its
+       fallback still succeeds, with failure "pushoff".
+
+    Where Sella stopped is kept in ``end``, None until it starts; the three
+    lowest curvatures there in ``curvatures``, NaN until they are taken; and the
+    Hessians Sella took in ``n_hessians``. Every guess that finds no saddle is
+    kept in ``failed`` to be written out: the guess, then where Sella stopped
+    if it started, each carrying the failure.
+
+    An error anywhere costs only that run ("error"), with a warning. One that
+    escaped ``run`` would make topsearch drop every saddle already found for
+    the pair of minima being connected.
+
+    Parameters
+    ----------
+    potential
+        Potential to search on, backed by an ASE calculator held in its
+        ``atoms``, as ``_AseCalculatorPotential`` is.
+    ts_conv_crit
+        Most force left on any atom at a saddle, in eV/A.
+    ts_steps
+        Most Sella steps in one run.
+    pushoff
+        Scale of the descents' pushoff off the saddle, as topsearch's
+        ``HybridEigenvectorFollowing`` takes it.
+    steepest_descent_conv_crit
+        Gradient criterion the descents minimise to.
+    """
+
+    def __init__(
+        self,
+        potential: Potential,
+        ts_conv_crit: float,
+        ts_steps: int,
+        pushoff: float,
+        steepest_descent_conv_crit: float,
+    ) -> None:
+        """
+        Set the search up on a potential.
+
+        Parameters
+        ----------
+        potential
+            Potential to search on, backed by an ASE calculator held in its
+            ``atoms``.
+        ts_conv_crit
+            Most force left on any atom at a saddle, in eV/A.
+        ts_steps
+            Most Sella steps in one run.
+        pushoff
+            Scale of the descents' pushoff off the saddle, as topsearch's
+            ``HybridEigenvectorFollowing`` takes it.
+        steepest_descent_conv_crit
+            Gradient criterion the descents minimise to.
+        """
+        self.potential = potential
+        self.ts_conv_crit = ts_conv_crit
+        self.ts_steps = ts_steps
+        # Only its steepest descent is used, which follows no eigenvector: the
+        # pushoff along the mode it is given, and the two minimisations.
+        self._descents = HybridEigenvectorFollowing(
+            potential=potential,
+            ts_conv_crit=ts_conv_crit,
+            ts_steps=ts_steps,
+            pushoff=pushoff,
+            steepest_descent_conv_crit=steepest_descent_conv_crit,
+        )
+        # Imported here, so that a missing or broken Sella fails the benchmark
+        # at once rather than every search as an error.
+        self._sella = _sella()
+        self.failure: str | None = None
+        self.n_steps = self.n_hessians = self.n_guesses = 0
+        self.end: np.ndarray | None = None
+        self.curvatures = np.full(3, np.nan)
+        self.failed: list[Atoms] = []
+
+    def run(self, coords: MolecularCoordinates, tag: str = "") -> tuple:
+        """
+        Search from one guess.
+
+        Parameters
+        ----------
+        coords
+            The guess. It is left at the saddle when one is found.
+        tag
+            What the guess is, for the warning should the search raise.
+
+        Returns
+        -------
+        tuple
+            The saddle and its energy, the two minima and their energies, and
+            the reaction mode as a unit vector; seven Nones without a saddle.
+        """
+        self.failure, self.n_steps, self.n_hessians = None, 0, 0
+        self.end, self.curvatures = None, np.full(3, np.nan)
+        self.n_guesses += 1
+        guess = np.asarray(coords.position, dtype=float).copy()
+        try:
+            result = self._search(coords)
+        except Exception as exc:
+            where = f" on {tag}" if tag else ""
+            warn(f"Saddle search failed{where}: {exc}", stacklevel=2)
+            self.failure, result = "error", _NO_SADDLE
+        if result[0] is None:
+            self._keep_failed(guess, tag)
+        return result
+
+    def _keep_failed(self, guess: np.ndarray, tag: str) -> None:
+        """
+        Keep a guess that found no saddle, and where Sella stopped, in ``failed``.
+
+        Parameters
+        ----------
+        guess
+            The guess's flattened coordinates.
+        tag
+            What the guess is.
+        """
+        symbols = self.potential.atoms.get_chemical_symbols()
+        info = {
+            "guess": self.n_guesses,
+            # Never an empty string, which extxyz cannot read back.
+            "tag": tag or "none",
+            "failure": self.failure,
+            "steps": self.n_steps,
+            "hessians": self.n_hessians,
+            "lowest_curvatures": self.curvatures,
+        }
+        frames = [("saddle_guess", guess)]
+        if self.end is not None:
+            frames.append(("saddle_search_end", self.end))
+        for kind, positions in frames:
+            atoms = Atoms(symbols, positions.reshape(-1, 3))
+            atoms.info.update(info, kind=kind)
+            self.failed.append(atoms)
+
+    def _search(self, coords: MolecularCoordinates) -> tuple:
+        """
+        Search from one guess, raising on any error.
+
+        Parameters
+        ----------
+        coords
+            The guess. It is left at the saddle when one is found.
+
+        Returns
+        -------
+        tuple
+            As ``run`` returns it.
+        """
+        calc = self.potential.atoms.calc
+        symbols = self.potential.atoms.get_chemical_symbols()
+        atoms = Atoms(symbols, np.asarray(coords.position, dtype=float).reshape(-1, 3))
+        atoms.info.update(charge=CHARGE, spin=SPIN)
+        atoms.calc = calc
+        if _collapsed(atoms):
+            self.failure = "collapsed"
+            return _NO_SADDLE
+
+        def hessian(image: Atoms) -> np.ndarray:
+            """
+            Take the model's Hessian for Sella, while the search has any left.
+
+            Parameters
+            ----------
+            image
+                Sella's structure.
+
+            Returns
+            -------
+            numpy.ndarray
+                The Hessian in eV/A^2.
+            """
+            if self.n_hessians == MAX_HESSIANS:
+                raise _HessianBudgetError
+            self.n_hessians += 1
+            return _model_hessian(calc, symbols, image.get_positions())
+
+        optimiser = self._sella(
+            atoms, order=1, internal=True, logfile=None, hessian_function=hessian
+        )
+        try:
+            for _ in optimiser.irun(fmax=self.ts_conv_crit, steps=self.ts_steps):
+                self.n_steps = optimiser.nsteps
+                self.end = atoms.get_positions().flatten()
+                if _collapsed(atoms):
+                    self.failure = "collapsed"
+                    return _NO_SADDLE
+        except _HessianBudgetError:
+            self.failure = "hessians"
+            return _NO_SADDLE
+        if not optimiser.converged():
+            self.failure = "steps"
+            return _NO_SADDLE
+
+        position = atoms.get_positions().flatten()
+        basis = internal_basis(atoms)
+        hessian = _model_hessian(calc, symbols, atoms.get_positions())
+        curvatures, modes = np.linalg.eigh(basis.T @ hessian @ basis)
+        self.curvatures = curvatures[:3]
+        if not is_first_order(curvatures):
+            self.failure = "not_first_order"
+            return _NO_SADDLE
+
+        # A unit vector already: the basis and the eigenvectors are orthonormal.
+        mode = basis @ modes[:, 0]
+        # The eigensolver's choice of sign is arbitrary, and topsearch's pushoff
+        # treats the two directions differently, so the sign is fixed -- the
+        # largest component positive -- lest another LAPACK reach other minima.
+        mode *= np.sign(mode[np.argmax(np.abs(mode))])
+        coords.position = position.copy()
+        self._descents.failure = None
+        plus, e_plus, minus, e_minus = self._descents.steepest_descent(coords, mode)
+        self.failure = self._descents.failure
+        energy = self.potential.function(position)
+        return position, energy, plus, e_plus, minus, e_minus, mode
 
 
 @pytest.mark.slow
@@ -717,8 +1020,8 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
     Reconverge each reference saddle and record where it lands and what it joins.
 
     Harder than the minima: a saddle has one direction of negative curvature,
-    and the model may have no saddle nearby at all. Eigenvector following returns
-    the two minima its steepest-descent paths reach, so connectivity is
+    and the model may have no saddle nearby at all. The search descends from
+    each saddle it finds to the two minima it joins, so connectivity is
     recorded here rather than in a separate search -- a model can place a
     saddle correctly and still rewire the network, which changes the kinetics
     while leaving every structure looking right.
@@ -728,6 +1031,10 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
     counted correct when both of its endpoints match that minimum. Either way
     both endpoints must settle into minima: one the model sends where it has
     no minimum identifies nothing (see ``_settle``).
+
+    Where the saddle search finds nothing, the record keeps the reference
+    geometry, and the search's guess and where Sella stopped go to
+    ``<molecule>_failed_saddle_searches.extxyz``.
 
     Parameters
     ----------
@@ -749,6 +1056,7 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
 
         results: list[Atoms] = []
         endpoints: list[Atoms] = []
+        failed_searches: list[Atoms] = []
         for plus, minus, edge in tqdm(
             list(network.G.edges),
             desc=f"{model_name} {molecule.key} saddles",
@@ -756,20 +1064,18 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
             disable=not sys.stderr.isatty(),
         ):
             start = network.get_ts_coords(plus, minus, edge)
-            searcher = HybridEigenvectorFollowing(
-                potential=potential,
+            searcher = _SellaSaddleSearch(
+                potential,
                 ts_conv_crit=TS_CONV_CRIT,
                 ts_steps=TS_STEPS,
                 pushoff=PUSHOFF,
-                max_uphill_step_size=MAX_UPHILL_STEP_SIZE,
-                positive_eigenvalue_step=POSITIVE_EIGENVALUE_STEP,
                 steepest_descent_conv_crit=STEEPEST_DESCENT_CONV_CRIT,
-                eigenvalue_conv_crit=EIGENVALUE_CONV_CRIT,
             )
             label = f"ts{plus}_{minus}_{edge}"
             try:
                 found, energy, plus_min, _, minus_min, _, _ = searcher.run(
-                    MolecularCoordinates(symbols, start.copy())
+                    MolecularCoordinates(symbols, start.copy()),
+                    tag=f"{model_name} {molecule.key} {label}",
                 )
                 failure = searcher.failure or "none"
                 if found is not None:
@@ -810,6 +1116,11 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
                 failure=failure,
                 steps=int(searcher.n_steps),
                 hit_budget=bool(searcher.n_steps >= TS_STEPS),
+                hessians=int(searcher.n_hessians),
+                # The model's three lowest curvatures where Sella stopped, the
+                # evidence for a "not_first_order" failure; NaN where the
+                # search stopped before taking them.
+                lowest_curvatures=searcher.curvatures,
             )
             if found is not None:
                 # Sorted only to compare with the reference pair, whose order
@@ -852,11 +1163,22 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
                     endpoints_settled=False,
                     connectivity_preserved=False,
                 )
+            for frame in searcher.failed:
+                frame.info.update(molecule=molecule.key, label=label)
+                failed_searches.append(frame)
             results.append(atoms)
 
         write(out_dir / f"{molecule.key}_reconverged_saddles.extxyz", results)
-        if endpoints:
-            write(out_dir / f"{molecule.key}_saddle_endpoints.extxyz", endpoints)
+        for name, frames in (
+            ("saddle_endpoints", endpoints),
+            ("failed_saddle_searches", failed_searches),
+        ):
+            path = out_dir / f"{molecule.key}_{name}.extxyz"
+            if frames:
+                write(path, frames)
+            else:
+                # Nor is one left from an earlier run, which it would misrepresent.
+                path.unlink(missing_ok=True)
 
 
 # Displacement for the finite-difference Hessian, in A. Small enough that the

@@ -672,12 +672,12 @@ def saddle_drift() -> dict[str, list]:
     this distribution and counted by ``Saddles converged`` instead.
 
     They are left out rather than carried through as NaN because NaN would make
-    the median and 90th percentile NaN for every model: typically half the
-    reference saddles are not reached, so the metric would never produce a
-    number. That is the opposite of the minima, where a single failure should
-    void the result, and the difference is deliberate -- a minimum that will
-    not relax is a broken measurement, while a saddle the model has nowhere
-    near is a finding about the model.
+    the median and 90th percentile NaN for any model that misses a single
+    saddle, so the metric would seldom produce a number. That is the opposite of
+    the minima, where a single failure should void the result, and the
+    difference is deliberate -- a minimum that will not relax is a broken
+    measurement, while a saddle the model has nowhere near is a finding about
+    the model.
 
     Returns
     -------
@@ -845,9 +845,7 @@ def get_saddle_drift_p90(saddle_drift: dict[str, list]) -> dict[str, float]:
     Get the 90th percentile distance of a reached saddle from the reference one.
 
     Read against the median: well above it means a few saddles landed a long
-    way off. The step budget truncates the slowest searches, which are
-    disproportionately the far-drifting ones, so this understates the tail of
-    the distribution that an unlimited search would produce.
+    way off.
 
     Parameters
     ----------

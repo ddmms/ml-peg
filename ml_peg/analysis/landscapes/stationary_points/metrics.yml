@@ -75,13 +75,12 @@ metrics:
   # measured. bad: 0, what a model that finds nothing scores; joining the right
   # two minima by chance is negligible. Saddles converged is also the coverage
   # penalty that lets the saddle drift metrics leave out the saddles never
-  # reached. Under the 150-step budget even good is hard to reach: some reference
-  # saddles never converge given 3000 steps.
+  # reached.
   Saddles converged:
     good: 0.95
     bad: 0.0
     unit: fraction
-    tooltip: "Fraction of all 67 reference transition states where eigenvector following reaches a saddle within the step budget."
+    tooltip: "Fraction of all 67 reference transition states where Sella reaches a first-order saddle within the step budget."
     level_of_theory: ωB97X/6-31G(d)
   Reconverged saddle RMSD (median):
     good: 0.01
@@ -93,7 +92,7 @@ metrics:
     good: 0.01
     bad: 0.34
     unit: Å
-    tooltip: "90th percentile of the same distribution. Saddles that never converge are left out here and counted by Saddles converged; the step budget truncates the far-drifting tail, so this understates it."
+    tooltip: "90th percentile of the same distribution. Saddles that never converge are left out here and counted by Saddles converged."
     level_of_theory: ωB97X/6-31G(d)
   Connectivity preserved:
     good: 0.9

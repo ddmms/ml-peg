@@ -15,6 +15,7 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     has_reaction_mode,
     hessian_failed,
     internal_basis,
+    is_first_order,
     match_modes,
     ratio_agreement,
     reaction_curvature,
@@ -288,6 +289,35 @@ def _random_hessian(size: int) -> np.ndarray:
     """
     random = np.random.default_rng(1).normal(size=(size, size))
     return random @ random.T + size * np.eye(size)
+
+
+@pytest.mark.parametrize(
+    ("curvatures", "first_order"),
+    [
+        ([-1.0, 0.5, 2.0], True),
+        # A second downhill direction a twentieth as steep is not a second
+        # reaction, and one exactly at the ratio is still allowed.
+        ([-1.0, -0.05, 2.0], True),
+        ([-1.0, -0.1, 2.0], True),
+        ([-1.0, -0.2, 2.0], False),
+        # Too flat to be a reaction mode, down to the floor itself.
+        ([-5e-4, 0.5, 2.0], False),
+        ([-1e-3, 0.5, 2.0], False),
+        ([0.1, 0.5, 2.0], False),
+    ],
+)
+def test_first_order_rule(curvatures: list[float], first_order: bool) -> None:
+    """
+    A saddle is first order with one clear downhill direction and no second.
+
+    Parameters
+    ----------
+    curvatures
+        Internal curvatures, ascending, in eV/A^2.
+    first_order
+        The expected verdict.
+    """
+    assert is_first_order(np.array(curvatures)) is first_order
 
 
 def test_internal_basis_excludes_rigid_body_motion() -> None:
