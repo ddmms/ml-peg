@@ -18,6 +18,7 @@ from ml_peg.analysis.utils import aml_md_analysis as aml
 from ml_peg.analysis.utils import md_water_analysis as md
 from ml_peg.analysis.utils.decorators import build_table, cell_to_bar, plot_scatter
 from ml_peg.analysis.utils.dipoles import (
+    DEFAULT_WATER_CHARGE,
     get_z_dipoles,
     get_z_dipoles_average_integrated_profile,
     get_z_dipoles_frames,
@@ -69,8 +70,8 @@ REF_DIPOLE_PATH = DATA_PATH / "ref_dipole_data.npy"
 DIPOLE_HIST_BINS = {"start": -0.1, "end": 0.1, "size": 0.001}
 
 # Oxygen point-charge magnitude (e) for the water dipole, shared with the
-# water_slab_dipoles benchmark for a consistent dipole definition.
-DIPOLE_CHARGE = 0.5562
+# water_slab_dipoles benchmark and make_reference.py for a consistent definition.
+DIPOLE_CHARGE = DEFAULT_WATER_CHARGE
 
 # z-dipole window (e/Å) outside which a frame is a "breakdown candidate" (its
 # dipole is large enough to close the interfacial water band gap). Asymmetric,
@@ -303,9 +304,7 @@ def stdev_dipole_z_deviation() -> dict[str, dict]:
     dipole_results = dict.fromkeys(MODELS)
     raw_dipoles = {}
 
-    # Load reference dipole data.
-    # NOTE: ref_dipole_data.npy must be regenerated with the same point-charge q
-    # (DIPOLE_CHARGE) used below for the deviation to be on a consistent scale.
+    # Load reference dipole data, built with the same DEFAULT_WATER_CHARGE.
     ref_dipoles = np.load(REF_DIPOLE_PATH)
     ref_dipole_stdev = np.std(ref_dipoles)
 

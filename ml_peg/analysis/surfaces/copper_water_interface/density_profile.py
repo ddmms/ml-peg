@@ -151,7 +151,7 @@ def create_density_profiles(
 
     Mirrors :func:`ml_peg.analysis.utils.md_water_analysis.create_rdfs` but lives with
     the benchmark. The reference is loaded from the precomputed
-    ``density_profile_reference.pkl`` shipped in the benchmark data, and each model
+    ``density_profile_reference.pkl`` staged by the calculation, and each model
     profile is computed from its ``md-traj.extxyz`` trajectory.
 
     Parameters
@@ -159,7 +159,7 @@ def create_density_profiles(
     models
         Names of MLIP models to analyse.
     data_path
-        Path to the benchmark input data (containing the reference pickle).
+        Path to the reference data staged by the calculation.
     calc_path
         Path to the calculation outputs (one subdir per model).
     curve_path

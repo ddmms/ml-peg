@@ -30,9 +30,9 @@ OUT_PATH = Path(__file__).parent / "outputs"
 TEMPERATURE = 330  # Kelvin
 FRICTION = 0.05  # Langevin friction coefficient
 TIMESTEP = 1  # fs, MD integration step
-# Stored spacing is TIMESTEP * TRAJ_EVERY fs. 2 fs resolves the O-D stretch
-# (~10 fs period) without aliasing the VDOS. The reference is still 1 fs
-# (make_reference.py DT_FS) and needs regenerating at 2 fs before production.
+# Frames are written every TRAJ_EVERY steps, so the stored spacing is
+# TIMESTEP * TRAJ_EVERY fs -- this must match the reference's spacing.
+# 2 fs resolves the O-D stretch (~10 fs period) without aliasing the VDOS.
 TRAJ_EVERY = 2
 EQUIL_STEPS = 50000  # equilibration steps (not recorded)
 RUN_STEPS = 300000  # 300 ps production (recorded)

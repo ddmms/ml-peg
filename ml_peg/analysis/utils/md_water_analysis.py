@@ -112,7 +112,7 @@ def get_rdf_keys(data_path: Path) -> list:
     Parameters
     ----------
     data_path
-        Path to the benchmark input data (containing ``init.xyz``).
+        Path to the reference data staged by the calculation (has ``init.xyz``).
 
     Returns
     -------
@@ -139,7 +139,7 @@ def get_elements(data_path: Path) -> list:
     Parameters
     ----------
     data_path
-        Path to the benchmark input data (containing ``init.xyz``).
+        Path to the reference data staged by the calculation (has ``init.xyz``).
 
     Returns
     -------
@@ -170,7 +170,7 @@ def create_rdfs(
     models
         Names of MLIP models to analyse.
     data_path
-        Path to the benchmark input data.
+        Path to the reference data staged by the calculation.
     calc_path
         Path to the calculation outputs (one subdir per model).
     curve_path
@@ -264,7 +264,7 @@ def create_vdos(
     models
         Names of MLIP models to analyse.
     data_path
-        Path to the benchmark input data.
+        Path to the reference data staged by the calculation.
     calc_path
         Path to the calculation outputs (one subdir per model).
     curve_path
@@ -352,7 +352,7 @@ def create_vacf(
     models
         Names of MLIP models to analyse.
     data_path
-        Path to the benchmark input data.
+        Path to the reference data staged by the calculation.
     calc_path
         Path to the calculation outputs (one subdir per model).
     curve_path
