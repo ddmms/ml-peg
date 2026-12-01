@@ -70,7 +70,9 @@ families:
 
       The calculator supports isolated molecules and fully periodic cells.
       Stress is available for fully periodic cells, and the same calculator
-      can be reused across different atom counts.
+      can be reused across different atom counts. A changed periodic cell
+      invalidates the GLP neighbour list. The pinned backend requires
+      ``skin=0`` because it does not include the skin in its neighbour search.
 
   Vivace:
     class_names: [MLFFCalculator]

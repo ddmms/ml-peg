@@ -25,6 +25,7 @@ from warnings import warn
 from ase.calculators.calculator import Calculator, PropertyNotImplementedError
 from mlipx import GenericASECalculator as MlipxGenericASECalc
 from mlipx.nodes.generic_ase import Device
+import numpy as np
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -1355,11 +1356,11 @@ class _SO3LRCalculator(Calculator):
                 # compiled functions, but give each wrapper its own backend state.
                 self._backends[periodic] = copy.copy(self._make_backend(stress))
             backend = self._backends[periodic]
-            # The pinned SO3LR backend already checks the atom count on its
-            # exact-periodic path. GLP requires us to invalidate both caches.
-            if (
-                backend.neighbors is not None
-                and backend.neighbors.reference_positions.shape[0] != len(atoms)
+            # GLP can miss changes to minimum-image distances when only the
+            # cell changes. SO3LR's exact-periodic path rebuilds its own list.
+            if backend.neighbors is not None and (
+                backend.neighbors.reference_positions.shape[0] != len(atoms)
+                or (periodic and not np.array_equal(backend.atoms.cell, atoms.cell))
             ):
                 backend.neighbors = None
                 backend.spatial_partitioning = None
@@ -1468,6 +1469,10 @@ class SO3LRCalc(SumCalc):
             # The public factory sets head_index from the checkpoint.
             reserved=("device", "default_dtype", "dtype", "precision", "head_index"),
         )
+        # The pinned GLP backend delays rebuilding with a positive skin but
+        # does not add that buffer to the actual neighbour search cutoffs.
+        if options.get("skin", 0) != 0:
+            raise ValueError("The pinned SO3LR backend requires skin=0")
         calculate_stress = options.pop("calculate_stress", False)
 
         @cache

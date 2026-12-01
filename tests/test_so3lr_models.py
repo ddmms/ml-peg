@@ -99,7 +99,7 @@ def backend(monkeypatch):
     monkeypatch.setitem(sys.modules, "so3lr", so3lr)
     ase_backend = ModuleType("so3lr.mlff.calculators.ase_calculator")
 
-    def create_from_workdir(*, neighbor_backend="auto"):
+    def create_from_workdir(*, neighbor_backend="auto", skin=0.0):
         return None
 
     ase_backend.AseCalculatorSparse = SimpleNamespace(
@@ -182,6 +182,39 @@ def test_so3lr_rebuilds_glp_cache_when_atom_count_changes(backend):
         partitions.append(backend.evaluations[-1][1].spatial_partitioning)
     assert partitions[0] is partitions[1]
     assert len(set(partitions)) == 3
+    assert len(backend.calls) == 1
+
+
+def test_so3lr_invalidates_glp_cache_after_periodic_cell_change(backend):
+    """Rebuild with fixed positions in a changed cell, then reuse at fixed cell."""
+    atoms = molecule("H2")
+    atoms.set_cell([60, 60, 60])
+    atoms.pbc = True
+    atoms.calc = SO3LRCalc().get_calculator(precision="high", neighbor_backend="glp")
+    atoms.get_potential_energy()
+    native = backend.evaluations[-1][1]
+    original_partition = native.spatial_partitioning
+
+    original_positions = atoms.get_positions()
+    atoms.set_cell([28, 28, 28], scale_atoms=False)
+    np.testing.assert_array_equal(atoms.positions, original_positions)
+    atoms.get_potential_energy()
+    new_partition = native.spatial_partitioning
+    assert new_partition is not original_partition
+
+    atoms.positions[1, 0] += 0.02
+    atoms.get_potential_energy()
+    assert native.spatial_partitioning is new_partition
+
+
+@pytest.mark.parametrize("skin", [0.25, 1.0, -0.5])
+def test_so3lr_rejects_nonzero_skin(backend, skin):
+    """Require the safe zero rebuild threshold before constructing SO3LR."""
+    model = SO3LRCalc(kwargs={"skin": skin})
+    with pytest.raises(ValueError, match="requires skin=0"):
+        model.get_calculator(precision="high")
+    assert not backend.calls
+    model.get_calculator(precision="high", skin=0.0)
     assert len(backend.calls) == 1
 
 
