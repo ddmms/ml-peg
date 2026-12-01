@@ -8,6 +8,7 @@ import pathlib
 from pathlib import Path
 import zipfile
 
+from filelock import FileLock
 import requests
 
 from ml_peg.data.data import download
@@ -46,15 +47,33 @@ def download_s3_data(
     """
     local_path = Path(BENCHMARK_DATA_DIR) / filename
 
-    # Download file if not already cached or if force is True
-    if force or not local_path.exists():
-        print(f"[download] Downloading {endpoint}/{bucket}/{key}")
-        download(key=key, filename=local_path, bucket=bucket, endpoint=endpoint)
-    else:
-        print(f"[cache] Found cached file: {local_path.name}")
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(f"{local_path}.lock"):
+        if force or not local_path.exists():
+            print(f"[download] Downloading {endpoint}/{bucket}/{key}")
+            download(key=key, filename=local_path, bucket=bucket, endpoint=endpoint)
+        else:
+            print(f"[cache] Found cached file: {local_path.name}")
 
-    # Extract contents if necessary and return path
-    return extract_zip(local_path)
+        if local_path.suffix != ".zip":
+            return local_path.parent
+
+        # The ZIP can predate a failed extraction. Mark success only after
+        # every member is on disk, so interrupted Slurm tasks can be retried.
+        stamp = local_path.with_suffix(".zip.extracted")
+        stat = local_path.stat()
+        version = f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
+        if not force and stamp.is_file() and stamp.read_text() == version:
+            with zipfile.ZipFile(local_path) as archive:
+                if all(
+                    (local_path.parent / name).exists() for name in archive.namelist()
+                ):
+                    return local_path.parent
+
+        stamp.unlink(missing_ok=True)
+        extracted = extract_zip(local_path)
+        stamp.write_text(version)
+        return extracted
 
 
 def download_github_data(filename: str, github_uri: str, force: bool = False) -> Path:
