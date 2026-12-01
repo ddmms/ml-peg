@@ -217,6 +217,12 @@ Input structures:
   a testing and training arena for machine learned potentials. npj Comput.
   Mater. (2025). https://doi.org/10.1038/s41524-025-01878-x
 
+Both landscapes benchmarks use the corrected release, Landscape17 v2
+(https://github.com/VladCarare/mlp-landscapes/releases/tag/landscape17-data-v2).
+The original records two aspirin saddles as joining a minimum to itself, while
+their own DFT steepest-descent paths join minima 4 and 10, and minima 6 and 9;
+v2 records them as such. No geometry, energy or path frame changes.
+
 Reference data:
 
 * Energies at the stationary points, and energies and forces along the paths:
