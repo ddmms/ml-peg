@@ -63,7 +63,9 @@ import pytest
 from scipy.optimize import linear_sum_assignment
 
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
+    REACTION_MODE,
     internal_basis,
+    is_first_order,
 )
 from ml_peg.analysis.utils.decorators import build_table, plot_violin
 from ml_peg.analysis.utils.utils import (
@@ -143,17 +145,6 @@ UNMATCHABLE = 1.0e6
 # with about half the saddles found, the median falls among the furthest found
 # ones, and moves with them from run to run.
 NEAREST_CAP = 0.34
-# A found saddle is first-order when its lowest curvature, translation and
-# rotation projected out, is below -REACTION_MODE eV/A^2 -- the floor topsearch's
-# own check_valid_ts puts on a reaction mode -- and any second negative
-# curvature is at most SECOND_MODE_RATIO of it; a found minimum has no curvature
-# below -REACTION_MODE at all. The rule Landscape17 was built
-# with: two negative modes are one saddle when one dominates. The DFT reference
-# itself has a second mode of -0.0012 against -0.459 at paracetamol ts0_1_0, a
-# ratio of 0.003; the closest call among the stationary points benchmark's
-# saddles is 0.03, and the first it rejects is 0.22.
-REACTION_MODE = 1e-3
-SECOND_MODE_RATIO = 0.1
 # What a found structure is, best first; a group of copies is the best of its
 # members. GOOD is the molecule, at a stationary point of the kind it is
 # labelled; NOT_STATIONARY fails the model's check for that kind.
@@ -526,12 +517,7 @@ def _first_order(hessian: np.ndarray, atoms: Atoms) -> bool:
         any second negative one is at most ``SECOND_MODE_RATIO`` of it.
     """
     curvatures = _curvatures(hessian, atoms)
-    if curvatures is None:
-        return False
-    reaction = curvatures[0]
-    return bool(
-        reaction < -REACTION_MODE and curvatures[1] >= SECOND_MODE_RATIO * reaction
-    )
+    return curvatures is not None and is_first_order(curvatures)
 
 
 def _held_minimum(max_force: float, hessian: np.ndarray, atoms: Atoms) -> bool:

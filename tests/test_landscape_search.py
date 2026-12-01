@@ -31,8 +31,6 @@ from ml_peg.analysis.landscapes.landscape_search.analyse_landscape_search import
     NEAR_MISS_FACTOR,
     NEAREST_CAP,
     OFF_REFERENCE,
-    REACTION_MODE,
-    SECOND_MODE_RATIO,
     _assign,
     _bond_deviations,
     _bonds,
@@ -58,9 +56,14 @@ from ml_peg.analysis.landscapes.landscape_search.analyse_landscape_search import
     _write_distorted,
 )
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
+    REACTION_MODE,
+    SECOND_MODE_RATIO,
     internal_basis,
 )
 from ml_peg.calcs.landscapes.landscape_search import calc_landscape_search
+from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
+    _SellaSaddleSearch,
+)
 
 # Paracetamol's phenol fragment, the three atoms MACE-OFF-23-L gets wrong.
 # Real numbers throughout: the DFT minima have C7-O8 at 1.3601-1.3647 Å (mean
@@ -2318,6 +2321,7 @@ def _stub(
     found: list[Atoms] | None = None,
     search_error: Exception | None = None,
     frames_error: Exception | None = None,
+    failed_searches: list[Atoms] | None = None,
 ) -> list[int]:
     """
     Stub the search and the conversion of its network into structures.
@@ -2332,6 +2336,9 @@ def _stub(
         Raised by the search instead, if given.
     frames_error
         Raised by the conversion instead, if given.
+    failed_searches
+        Saddle guesses every search comes back with as having failed; none by
+        default.
 
     Returns
     -------
@@ -2341,7 +2348,7 @@ def _stub(
     seeds: list[int] = []
     frames = [_frame(_triangle(), "minimum", "min00")] if found is None else found
 
-    def search(symbols, start, potential, seed) -> str:
+    def search(symbols, start, potential, seed) -> tuple[str, list[Atoms]]:
         """
         Record the seed, then find the network or raise.
 
@@ -2358,13 +2365,13 @@ def _stub(
 
         Returns
         -------
-        str
-            A stand-in for the network.
+        tuple[str, list[ase.atoms.Atoms]]
+            A stand-in for the network, and copies of the failed guesses.
         """
         seeds.append(seed)
         if search_error is not None:
             raise search_error
-        return "network"
+        return "network", [atoms.copy() for atoms in failed_searches or []]
 
     def convert(network, symbols, molecule, seed) -> list[Atoms]:
         """
@@ -2421,6 +2428,100 @@ def test_charge_and_spin_match_the_stationary_points_benchmark() -> None:
     here = (calc_landscape_search.CHARGE, calc_landscape_search.SPIN)
     assert here == (calc_stationary_points.CHARGE, calc_stationary_points.SPIN)
     assert here == NEUTRAL_SINGLET
+
+
+def test_saddles_are_converged_by_the_stationary_points_sella_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    The search hands topsearch that benchmark's Sella search, with its own settings.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    built: dict = {}
+
+    class _Sampling:
+        """Record how the network sampling is built, and search nothing."""
+
+        def __init__(self, **settings) -> None:
+            built.update(settings)
+
+        def get_minima(self, **settings) -> None:
+            """Find no minima."""
+
+        def get_transition_states(self, **settings) -> None:
+            """Find no transition states."""
+
+    monkeypatch.setattr(calc_landscape_search, "NetworkSampling", _Sampling)
+    symbols = ["Ar"] * 3
+    potential = calc_landscape_search._AseCalculatorPotential(
+        symbols, _ToyCalculator(epsilon=LJ_EPSILON)
+    )
+
+    _, failed = calc_landscape_search._search(
+        symbols, _triangle().flatten(), potential, seed=0
+    )
+
+    search = built["single_ended_search"]
+    assert isinstance(search, _SellaSaddleSearch)
+    assert failed is search.failed
+    assert search.potential is potential
+    assert (search.ts_conv_crit, search.ts_steps) == (
+        calc_landscape_search.TS_CONV_CRIT,
+        calc_landscape_search.TS_STEPS,
+    )
+
+
+def test_failed_saddle_searches_are_written_beside_the_found_file(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    The guesses a search could not converge are kept, and only where there are any.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    guess = Atoms("Ar3", positions=_triangle())
+    guess.info.update(kind="saddle_guess", guess=1, failure="steps")
+    _stub(monkeypatch, failed_searches=[guess])
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    for start in range(len(calc_landscape_search.SEED_OFFSETS)):
+        path = _path(out_dir, start, calc_landscape_search.FAILED_SEARCHES_SUFFIX)
+        (kept,) = read(path, index=":")
+        assert (kept.info["kind"], kept.info["failure"]) == ("saddle_guess", "steps")
+        assert (kept.info["molecule"], kept.info["start"]) == (TOY, start)
+        assert _path(out_dir, start, FOUND).exists()
+
+
+def test_no_failed_saddle_searches_leave_no_file(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    A search whose guesses all converged writes no file of failed ones.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    suffix = calc_landscape_search.FAILED_SEARCHES_SUFFIX
+    # An earlier run's, which this run must not leave behind.
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _path(out_dir, 0, suffix).write_text("stale")
+    _stub(monkeypatch)
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    assert not list(out_dir.glob(f"*{suffix}"))
 
 
 def test_a_raising_search_writes_a_failure_record_and_no_found_file(
@@ -2539,7 +2640,7 @@ def test_the_real_conversion_labels_structures_by_their_place_in_the_network(
     for shift, energy in ((0.0, -30.0), (5.0, -29.0), (10.0, -28.0)):
         network.add_minimum((_triangle() + shift).flatten(), energy)
     network.add_ts(_chain().flatten(), -20.0, 1, 2)
-    monkeypatch.setattr(calc_landscape_search, "_search", lambda *args: network)
+    monkeypatch.setattr(calc_landscape_search, "_search", lambda *args: (network, []))
     calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
     frames = read(_path(out_dir, 0, FOUND), index=":")

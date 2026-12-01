@@ -18,6 +18,9 @@ saying why. A success removes the record of an earlier failure only after its
 own file is in place, so a run killed in between can leave both, and the
 analysis then takes the found file. A second step judges each found structure
 under the same model, without moving it, in ``<molecule>_start<i>_checks.npz``.
+Beside them, ``<molecule>_start<i>_failed_saddle_searches.extxyz`` keeps every
+saddle guess that came to nothing, and where Sella left it, for inspection; the
+analysis does not read it.
 
 Notes
 -----
@@ -41,11 +44,11 @@ Five seeds because coverage saturates there. The transition state search is the
 part that benefits from breadth, and breadth comes from pairing, not from
 repeating the basin hopping.
 
-The eigenvector following is looser than the stationary points benchmark uses
--- a hundred steps against its hundred and fifty, and a much larger uphill step
--- because the two are asking different questions. There, a search is one
+Saddles are converged as in the stationary points benchmark, by Sella with
+the same checks, but within a hundred steps against its hundred and fifty,
+because the two are asking different questions. There, a search is one
 measurement of one reference saddle and is worth pursuing. Here it is one
-attempt among hundreds, and a failed attempt costs only that pair.
+attempt among hundreds, and a failed attempt costs only that guess.
 """
 
 from __future__ import annotations
@@ -73,6 +76,7 @@ from tqdm.auto import tqdm
 
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
     _model_hessian,
+    _SellaSaddleSearch,
 )
 from ml_peg.calcs.utils.utils import chdir, download_github_data
 from ml_peg.models import current_models
@@ -93,9 +97,6 @@ from topsearch.sampling.exploration import NetworkSampling  # noqa: E402
 from topsearch.similarity.molecular_similarity import (  # noqa: E402
     MolecularSimilarity,
 )
-from topsearch.transition_states.hybrid_eigenvector_following import (  # noqa: E402
-    HybridEigenvectorFollowing,
-)
 from topsearch.transition_states.nudged_elastic_band import (  # noqa: E402
     NudgedElasticBand,
 )
@@ -110,6 +111,9 @@ OUT_PATH = Path(__file__).parent / "outputs"
 FOUND_SUFFIX = "_found.extxyz"
 FAILED_SUFFIX = "_failed.json"
 CHECKS_SUFFIX = "_checks.npz"
+# The saddle guesses a start's search could not converge, and where Sella left
+# them. Written before the found file, which stays the mark of a finished start.
+FAILED_SEARCHES_SUFFIX = "_failed_saddle_searches.extxyz"
 # The file creation mask, which outputs are written under. Read once, here:
 # reading it means setting it, for every thread of the process, and back.
 _UMASK = os.umask(0)
@@ -163,13 +167,12 @@ KEEP_SYMMETRY_COPIES = True
 
 MAX_DISPLACEMENT = 180.0
 MAX_BONDS = 2
+# The saddle search's settings, as the stationary points benchmark's but for
+# the step budget (see the module docstring).
 TS_CONV_CRIT = 1e-2
 TS_STEPS = 100
 PUSHOFF = 0.8
-MAX_UPHILL_STEP_SIZE = 0.3
-POSITIVE_EIGENVALUE_STEP = 0.1
 STEEPEST_DESCENT_CONV_CRIT = 1e-3
-EIGENVALUE_CONV_CRIT = 5e-2
 NEB_FORCE_CONSTANT = 50.0
 NEB_IMAGE_DENSITY = 15.0
 NEB_MAX_IMAGES = 20
@@ -329,7 +332,7 @@ class _AseCalculatorPotential(Potential):
 
 def _search(
     symbols: list[str], start: np.ndarray, potential: Potential, seed: int
-) -> KineticTransitionNetwork:
+) -> tuple[KineticTransitionNetwork, list[Atoms]]:
     """
     Run one landscape search and return the network it found.
 
@@ -346,8 +349,9 @@ def _search(
 
     Returns
     -------
-    topsearch.data.kinetic_transition_network.KineticTransitionNetwork
-        The network of minima and transition states found.
+    tuple
+        The ``KineticTransitionNetwork`` of minima and transition states found,
+        and every saddle guess that came to nothing, with where Sella left it.
     """
     # topsearch writes the network it has so far (min.data, ts.data, their
     # coordinates and the pair list) to the working directory as it goes,
@@ -368,6 +372,13 @@ def _search(
         network = KineticTransitionNetwork()
         coords = MolecularCoordinates(symbols, start.copy())
 
+        saddle_search = _SellaSaddleSearch(
+            potential,
+            ts_conv_crit=TS_CONV_CRIT,
+            ts_steps=TS_STEPS,
+            pushoff=PUSHOFF,
+            steepest_descent_conv_crit=STEEPEST_DESCENT_CONV_CRIT,
+        )
         explorer = NetworkSampling(
             ktn=network,
             coords=coords,
@@ -387,16 +398,7 @@ def _search(
                 opt_method="scipy",
                 max_minimisation_steps=MAX_MINIMISATION_STEPS,
             ),
-            single_ended_search=HybridEigenvectorFollowing(
-                potential=potential,
-                ts_conv_crit=TS_CONV_CRIT,
-                ts_steps=TS_STEPS,
-                pushoff=PUSHOFF,
-                max_uphill_step_size=MAX_UPHILL_STEP_SIZE,
-                positive_eigenvalue_step=POSITIVE_EIGENVALUE_STEP,
-                steepest_descent_conv_crit=STEEPEST_DESCENT_CONV_CRIT,
-                eigenvalue_conv_crit=EIGENVALUE_CONV_CRIT,
-            ),
+            single_ended_search=saddle_search,
             double_ended_search=NudgedElasticBand(
                 potential=potential,
                 force_constant=NEB_FORCE_CONSTANT,
@@ -420,7 +422,7 @@ def _search(
             neighbours=NEIGHBOURS,
             remove_bounds_minima=False,
         )
-        return network
+        return network, saddle_search.failed
 
 
 def _frames(
@@ -487,7 +489,8 @@ def _unit_path(out_dir: Path, molecule: str, start: int, suffix: str) -> Path:
     start
         Start index.
     suffix
-        Which file: ``FOUND_SUFFIX``, ``FAILED_SUFFIX`` or ``CHECKS_SUFFIX``.
+        Which file: ``FOUND_SUFFIX``, ``FAILED_SUFFIX``, ``CHECKS_SUFFIX`` or
+        ``FAILED_SEARCHES_SUFFIX``.
 
     Returns
     -------
@@ -679,11 +682,22 @@ def _search_start(
         Potential to search on.
     """
     try:
-        network = _search(symbols, conformer.get_positions().flatten(), potential, seed)
+        network, failed_searches = _search(
+            symbols, conformer.get_positions().flatten(), potential, seed
+        )
         frames = _frames(network, symbols, molecule, seed)
-        for atoms in frames:
+        for atoms in frames + failed_searches:
             atoms.info["start"] = start
             atoms.info["start_frame"] = int(conformer.info.get("frame", -1))
+        for atoms in failed_searches:
+            atoms.info["molecule"] = molecule
+        failed = _unit_path(out_dir, molecule, start, FAILED_SEARCHES_SUFFIX)
+        if failed_searches:
+            with _atomic(failed) as partial:
+                write(partial, failed_searches, format="extxyz")
+        else:
+            # Nor is one left from an earlier run, which it would misrepresent.
+            failed.unlink(missing_ok=True)
         if frames:
             found = _unit_path(out_dir, molecule, start, FOUND_SUFFIX)
             with _atomic(found) as partial:

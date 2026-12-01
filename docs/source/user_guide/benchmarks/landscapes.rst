@@ -400,7 +400,7 @@ The settings are fixed in ``calc_landscape_search.py``:
 * Each molecule is searched five times, each from a different rMD17 conformer
   with its own random seed, by topsearch's network sampling: basin hopping for
   minima, then each minimum paired with its six nearest and the pairs
-  connected by nudged elastic band and hybrid eigenvector following.
+  connected by nudged elastic band and Sella.
 * Basin hopping takes 100 steps, each perturbing up to two dihedral angles by
   up to 180°; each minimisation runs L-BFGS-B to a gradient criterion of
   1e-3 eV/Å within 1000 iterations. Structures within 0.3 Å and
@@ -413,14 +413,17 @@ The settings are fixed in ``calc_landscape_search.py``:
   some of the six places: in mace-omol's searches the six nearest hold 2.4
   distinct structures on average in aspirin and 1.3 in paracetamol. Coverage
   is limited accordingly, equally for every model.
-* Each pair gets up to three connection attempts. Eigenvector following stops
-  when no gradient component exceeds 1e-2 eV/Å, within 100 steps, and descends
-  from the saddle to its two minima with L-BFGS to 1e-3 eV/Å.
+* Each pair gets up to three connection attempts. Each saddle guess from the
+  band is converged by Sella as in the stationary points benchmark, with the
+  same checks, but within 100 steps, and joined to its two minima by steepest
+  descent to 1e-3 eV/Å.
 * After the search, a check step evaluates every found structure with the same
   model, without moving it: the largest force on any atom, and a
   central-difference Hessian (1e-3 Å steps). A structure the model could not
   evaluate is evaluated again the next time the step runs, as is any whose
   found file has changed since.
+* Every saddle guess that came to nothing is written, with where Sella left it
+  and why, beside the structures found; the analysis does not read it.
 * Every structure is a neutral singlet, and no dispersion correction is added,
   as the reference has none.
 

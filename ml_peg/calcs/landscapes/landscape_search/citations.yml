@@ -31,3 +31,13 @@ citations:
       - "Edward O. Pyzer-Knapp"
     year: 2024
     doi: "10.21105/joss.06711"
+  - key: "hermes-2022-sella"
+    role: upstream_framework
+    title: "Sella, an Open-Source Automation-Friendly Molecular Saddle Point Optimizer"
+    authors:
+      - "Eric D. Hermes"
+      - "Khachik Sargsyan"
+      - "Habib N. Najm"
+      - "Judit Zádor"
+    year: 2022
+    doi: "10.1021/acs.jctc.2c00395"
