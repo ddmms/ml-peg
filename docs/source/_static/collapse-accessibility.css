@@ -1,0 +1,13 @@
+/* Keep the checkbox in the tab order while visually hiding it. */
+.sphinx_collapse .sphinx_collapse__input {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.sphinx_collapse__input:focus-visible + .sphinx_collapse__label {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

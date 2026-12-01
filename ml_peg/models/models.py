@@ -22,13 +22,14 @@ import tempfile
 from typing import TYPE_CHECKING, Any, Literal, get_args
 from warnings import warn
 
+from ase.calculators.calculator import Calculator, PropertyNotImplementedError
 from mlipx import GenericASECalculator as MlipxGenericASECalc
 from mlipx.nodes.generic_ase import Device
+import numpy as np
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from ase.calculators.calculator import Calculator
     from ase.calculators.mixing import SumCalculator
 
 Precision = Literal["low", "high"]
@@ -49,6 +50,12 @@ FORWARDED_KWARGS = {
     "mace_omol": (("mace.calculators", "MACECalculator"),),
     "mace_polar": (("mace.calculators", "MACECalculator"),),
     "grace_fm": (("tensorpotential.calculator", "TPCalculator"),),
+    "So3lrCalculator": (
+        (
+            "so3lr.mlff.calculators.ase_calculator",
+            "AseCalculatorSparse.create_from_workdir",
+        ),
+    ),
     "MatterSimCalculator": (
         ("mattersim.forcefield.potential", "Potential.from_checkpoint"),
     ),
@@ -1272,6 +1279,222 @@ class MockCalc(SumCalc):
         from ml_peg.models.mock import MockCalculator
 
         return MockCalculator()
+
+
+class _SO3LRCalculator(Calculator):
+    """
+    Route ASE calls to the periodic or isolated SO3LR backend on one device.
+
+    Parameters
+    ----------
+    make_backend
+        Cached factory accepting a stress flag and returning an unused backend.
+    device
+        JAX device for model evaluation.
+    calculate_stress
+        Whether to compute stress for fully periodic structures.
+    """
+
+    def __init__(self, make_backend, device, calculate_stress):
+        """
+        Initialise the device adapter.
+
+        Parameters
+        ----------
+        make_backend
+            Factory for unused SO3LR backends.
+        device
+            Selected JAX device.
+        calculate_stress
+            Enable the periodic stress calculation.
+        """
+        super().__init__()
+        self._make_backend = make_backend
+        self._device = device
+        self._calculate_stress = calculate_stress
+        self._backends = {}
+        template = make_backend(calculate_stress)
+        self.implemented_properties = [
+            name
+            for name in template.implemented_properties
+            if name != "stress" or calculate_stress
+        ]
+        self.precision = template.precision
+        self.dtype = template.dtype
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=None):
+        """
+        Evaluate the structure with a compatible SO3LR backend.
+
+        Parameters
+        ----------
+        atoms
+            Structure to evaluate, or the preceding structure if omitted.
+        properties
+            ASE properties requested for this calculation.
+        system_changes
+            Changes reported by ASE since the previous calculation.
+        """
+        import jax
+
+        if atoms is None:
+            atoms = self.atoms
+        pbc = atoms.get_pbc()
+        periodic = bool(pbc.all())
+        if pbc.any() and not periodic:
+            raise ValueError("SO3LR requires either full periodicity or no periodicity")
+        stress = self._calculate_stress and periodic
+        if "stress" in properties and not stress:
+            raise PropertyNotImplementedError("SO3LR stress requires a periodic cell")
+        if periodic and atoms.cell.volume == 0:
+            raise ValueError("SO3LR requires a nonzero-volume periodic cell")
+
+        super().calculate(atoms, properties, system_changes)
+        with jax.default_device(self._device):
+            if periodic not in self._backends:
+                # The template has no evaluation state. Keep its loaded model and
+                # compiled functions, but give each wrapper its own backend state.
+                self._backends[periodic] = copy.copy(self._make_backend(stress))
+            backend = self._backends[periodic]
+            # GLP can miss changes to minimum-image distances when only the
+            # cell changes. SO3LR's exact-periodic path rebuilds its own list.
+            if backend.neighbors is not None and (
+                backend.neighbors.reference_positions.shape[0] != len(atoms)
+                or (periodic and not np.array_equal(backend.atoms.cell, atoms.cell))
+            ):
+                backend.neighbors = None
+                backend.spatial_partitioning = None
+
+            backend.calculate(atoms, properties, system_changes)
+            self.results = backend.results.copy()
+            if "energy" in self.results:
+                # This force field returns a single energy with its derivatives.
+                self.results.setdefault("free_energy", self.results["energy"])
+
+    def __copy__(self):
+        """
+        Copy the calculator configuration.
+
+        Returns
+        -------
+        Calculator
+            A calculator with empty ASE and neighbour caches.
+        """
+        return type(self)(self._make_backend, self._device, self._calculate_stress)
+
+    def __deepcopy__(self, memo):
+        """
+        Copy the calculator while sharing its compiled backend templates.
+
+        Parameters
+        ----------
+        memo
+            Objects already visited by the current deepcopy operation.
+
+        Returns
+        -------
+        Calculator
+            A calculator with independent evaluation state.
+        """
+        calculator = self.__copy__()
+        memo[id(self)] = calculator
+        return calculator
+
+
+@dataclasses.dataclass(kw_only=True)
+class SO3LRCalc(SumCalc):
+    """SO3LR ASE calculator with explicit JAX precision and device placement."""
+
+    module: str = "so3lr"
+    class_name: str = "So3lrCalculator"
+    device: str | None = "auto"
+    default_dtype: str | None = None
+    kwargs: dict = dataclasses.field(default_factory=dict)
+
+    def get_calculator(self, *, precision: Precision, **kwargs) -> Calculator:
+        """
+        Load SO3LR and keep its ASE evaluations on the selected JAX device.
+
+        Parameters
+        ----------
+        precision
+            Map low/high precision to float32/float64, unless overwrite_dtype is set.
+        **kwargs
+            Calculator options overriding the configured constructor arguments.
+
+        Returns
+        -------
+        Calculator
+            ASE calculator for isolated and fully periodic SO3LR predictions.
+
+        Raises
+        ------
+        ValueError
+            If a dtype, device or configured constructor argument is unsupported.
+        RuntimeError
+            If the explicitly requested JAX device is unavailable.
+        """
+        check_precision(precision)
+        dtype = self.default_dtype or {"low": "float32", "high": "float64"}[precision]
+        if dtype not in ("float32", "float64"):
+            raise ValueError("SO3LR overwrite_dtype must be float32 or float64")
+
+        # Lazy imports let the registry and analysis work without this extra installed.
+        import jax
+
+        if dtype == "float64":
+            jax.config.update("jax_enable_x64", True)
+
+        requested = self.device or "auto"
+        if requested == "auto":
+            selected = jax.devices()[0]
+        else:
+            backend, _, index = requested.partition(":")
+            if backend not in ("cpu", "cuda", "gpu") or (index and not index.isdigit()):
+                raise ValueError("SO3LR device must be auto, cpu, cuda or gpu[:index]")
+            try:
+                devices = jax.devices("gpu" if backend in ("cuda", "gpu") else "cpu")
+                selected = devices[int(index or 0)]
+            except (RuntimeError, IndexError) as exc:
+                raise RuntimeError(
+                    f"SO3LR JAX device {requested!r} is unavailable"
+                ) from exc
+
+        target = import_calculator(self.module, self.class_name)
+        options = {**self.kwargs, **kwargs}
+        check_kwargs(
+            options,
+            target,
+            self.class_name,
+            # The public factory sets head_index from the checkpoint.
+            reserved=("device", "default_dtype", "dtype", "precision", "head_index"),
+        )
+        # The pinned GLP backend delays rebuilding with a positive skin but
+        # does not add that buffer to the actual neighbour search cutoffs.
+        if options.get("skin", 0) != 0:
+            raise ValueError("The pinned SO3LR backend requires skin=0")
+        calculate_stress = options.pop("calculate_stress", False)
+
+        @cache
+        def make_backend(stress):
+            """
+            Build a template with the requested differentiation kernel.
+
+            Parameters
+            ----------
+            stress
+                Whether the backend should build its stress calculation.
+
+            Returns
+            -------
+            Calculator
+                An unevaluated SO3LR backend.
+            """
+            # The backend selects its JAX differentiation function at construction.
+            with jax.default_device(selected):
+                return target(precision=dtype, calculate_stress=stress, **options)
+
+        return _SO3LRCalculator(make_backend, selected, calculate_stress)
 
 
 @dataclasses.dataclass(kw_only=True)

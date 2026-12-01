@@ -16,6 +16,7 @@ import sys
 import time
 
 from docutils import nodes
+from sphinx_collapse import CollapseDirective
 
 import ml_peg
 
@@ -38,7 +39,7 @@ extensions = [
     "sphinx.ext.mathjax",
     "sphinx.ext.viewcode",
     "sphinxcontrib.contentui",
-    "sphinxcontrib.details.directive",
+    "sphinx_collapse",
     "sphinx_copybutton",
     "sphinx_autodoc_typehints",
     "model_registry",
@@ -153,7 +154,7 @@ html_theme_options = {
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
-# html_static_path = ['_static']
+html_static_path = ["_static"]
 
 # Add any extra paths that contain custom files (such as robots.txt or
 # .htaccess) here, relative to this directory. These files are copied
@@ -223,5 +224,8 @@ def open_model_links_in_new_tab(app, doctree, docname):
 
 
 def setup(app):
-    """Apply the model guide link behaviour when building documentation."""
+    """Register the model guide's collapsible blocks and link behaviour."""
+    # Keep existing BibTeX blocks working with the installed collapse extension.
+    app.add_directive("details", CollapseDirective)
+    app.add_css_file("collapse-accessibility.css")
     app.connect("doctree-resolved", open_model_links_in_new_tab)
