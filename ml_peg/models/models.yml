@@ -655,3 +655,26 @@ Vivace:
   level_of_theory: r2SCAN+D3
   kwargs:
     model_path: null
+
+# Versioned public Tauri M checkpoint and ASE real-space defaults.
+so3lr-tauri-m-2606:
+  module: so3lr
+  class_name: So3lrCalculator
+  additional_supported_elements: [
+    "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si",
+    "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni",
+    "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo",
+    "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba",
+    "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
+    "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po",
+    "At",
+  ]
+  device: auto
+  trained_on_dispersion: true
+  level_of_theory: "PBE0+MBD(-NL) and ωB97M-V (production head 5)"
+  kwargs:
+    model: so3lr-tauri-m-2606
+    calculate_stress: true
+    neighbor_backend: auto
+    lr_cutoff: 12.0
+    dispersion_energy_cutoff_lr_damping: 2.0

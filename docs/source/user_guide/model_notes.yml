@@ -56,6 +56,22 @@ families:
     notes: |
       Model weights are licensed under CC BY 4.0.
 
+  SO3LR:
+    class_names: [So3lrCalculator]
+    notes: |
+      Install the public SO3LR backend with ``uv sync --extra so3lr`` on
+      Python 3.12 or 3.13. Use separate environments for the SO3LR and
+      ``mlipaudit`` extras because their JAX requirements differ. For a
+      compatible NVIDIA GPU install the CUDA JAX plugin matching the resolved
+      JAX version. ``device: auto`` follows JAX's default, and explicit
+      ``cpu`` or ``cuda[:index]`` selects the device for loading and evaluation.
+      Low/high ML-PEG precision maps to float32/float64. Float64 enables the
+      process-wide JAX x64 setting.
+
+      The calculator supports isolated molecules and fully periodic cells.
+      Stress is available for fully periodic cells, and the same calculator
+      can be reused across different atom counts.
+
   Vivace:
     class_names: [MLFFCalculator]
 
@@ -850,3 +866,28 @@ models:
     docs_url: https://github.com/microsoft/simpoly#ase-quick-start
     source_url: https://github.com/microsoft/simpoly/tree/main/src/simpoly/vivace
     download_url: https://huggingface.co/microsoft/simpoly/tree/main/checkpoints
+
+  so3lr-tauri-m-2606:
+    docs_url: https://so3lr.github.io/usage/ase/
+    source_url: https://github.com/general-molecular-simulations/so3lr/tree/239d2283451749d9a7d9fa49adb9b42512ea4130
+    download_url: https://github.com/general-molecular-simulations/so3lr/tree/239d2283451749d9a7d9fa49adb9b42512ea4130/so3lr/models/so3lr-tauri-m-2606
+    notes: |
+      Tauri M uses the versioned 2606 checkpoint, production head 5, and
+      supports elements H through At. The public ASE defaults used here are a
+      12 Angstrom real-space cutoff and 2 Angstrom dispersion damping. The
+      model already includes dispersion. Contributed dual-PME liquid-density
+      results use a separate calculation protocol.
+
+      The code is MIT licensed. Tauri weights are licensed under CC BY-NC 4.0.
+      See the upstream notices for details.
+
+      - **Citation:** Kabylda et al. (2026).
+        `SO3LR Tauri: Generally Applicable Force Fields for Reactive (Bio)Molecular Simulations Covering the Periodic Table <https://arxiv.org/abs/2611.06237v1>`__.
+      - **Training data:** `Zenodo <https://doi.org/10.5281/zenodo.22920714>`__.
+
+      .. details:: BibTeX
+
+         .. literalinclude:: model_references.bib
+            :language: bibtex
+            :start-after: % begin so3lr-tauri %
+            :end-before: % end so3lr-tauri %
