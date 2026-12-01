@@ -12,8 +12,10 @@ import pytest
 
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     compare_hessians,
+    has_reaction_mode,
     hessian_failed,
     internal_basis,
+    is_first_order,
     match_modes,
     ratio_agreement,
     reaction_curvature,
@@ -145,6 +147,105 @@ def test_failed_hessian_gives_nan_not_an_error(
     assert np.isnan(metric(_failed_structure()))
 
 
+def _saddle(model: tuple[float, ...], reaction: float = -1.0) -> Atoms:
+    """
+    Build a transition state carrying the model's eigenvalues on the DFT modes.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes, reaction mode first, in eV/Å^2.
+    reaction
+        DFT's eigenvalue along its reaction mode, in eV/Å^2.
+
+    Returns
+    -------
+    ase.atoms.Atoms
+        A one-atom stand-in; only its info is read.
+    """
+    atoms = _structure((reaction, *REFERENCE_EIGENVALUES), model)
+    atoms.info.update(kind="transition_state", reaction_coordinate_overlap=0.9)
+    return atoms
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        pytest.param((-0.5, *REFERENCE_EIGENVALUES), id="one downhill direction"),
+        pytest.param((-0.5, -0.005, 1.0, 10.0), id="second a hundredth as steep"),
+        pytest.param((-0.4588, -0.00117, 1.0, 10.0), id="DFT's paracetamol ts0_1_0"),
+    ],
+)
+def test_a_flat_second_downhill_direction_keeps_the_reaction_mode(
+    model: tuple[float, ...],
+) -> None:
+    """
+    Downhill along DFT's reaction mode, nowhere else over a hundredth as steep.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes.
+    """
+    assert has_reaction_mode(_saddle(model))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        pytest.param((0.5, *REFERENCE_EIGENVALUES), id="uphill along it"),
+        pytest.param((-0.5, -0.006, 1.0, 10.0), id="second over a hundredth as steep"),
+        pytest.param((-0.01, -2.0, 1.0, 10.0), id="steeply downhill elsewhere"),
+    ],
+)
+def test_downhill_along_the_matched_mode_alone_is_not_the_reaction_mode(
+    model: tuple[float, ...],
+) -> None:
+    """
+    A surface curving downhill in several directions has no single reaction mode.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes.
+    """
+    assert not has_reaction_mode(_saddle(model))
+
+
+def test_no_reaction_mode_at_a_minimum_a_failed_hessian_or_without_dft_one() -> None:
+    """Only a saddle with a DFT reaction mode and a model Hessian can have one."""
+    minimum = _saddle((-0.5, *REFERENCE_EIGENVALUES))
+    minimum.info["kind"] = "minimum"
+    assert not has_reaction_mode(minimum)
+    assert not has_reaction_mode(_failed_structure())
+    assert not has_reaction_mode(_saddle((-0.5, *REFERENCE_EIGENVALUES), reaction=1.0))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        (-0.5, *REFERENCE_EIGENVALUES),
+        (-0.5, -0.006, 1.0, 10.0),
+        (0.5, *REFERENCE_EIGENVALUES),
+    ],
+)
+def test_reaction_metrics_are_taken_where_the_model_has_the_reaction_mode(
+    model: tuple[float, ...],
+) -> None:
+    """
+    The overlap and curvature describe exactly the saddles with the reaction mode.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes.
+    """
+    saddle = _saddle(model)
+    expected = has_reaction_mode(saddle)
+    assert np.isfinite(reaction_overlap(saddle)) == expected
+    assert np.isfinite(reaction_curvature(saddle)) == expected
+
+
 def test_tied_softest_modes_still_give_a_soft_mode_error() -> None:
     """
     Ties at the bottom must not empty the softest third.
@@ -188,6 +289,35 @@ def _random_hessian(size: int) -> np.ndarray:
     """
     random = np.random.default_rng(1).normal(size=(size, size))
     return random @ random.T + size * np.eye(size)
+
+
+@pytest.mark.parametrize(
+    ("curvatures", "first_order"),
+    [
+        ([-1.0, 0.5, 2.0], True),
+        # A second downhill direction a twentieth as steep is not a second
+        # reaction, and one exactly at the ratio is still allowed.
+        ([-1.0, -0.05, 2.0], True),
+        ([-1.0, -0.1, 2.0], True),
+        ([-1.0, -0.2, 2.0], False),
+        # Too flat to be a reaction mode, down to the floor itself.
+        ([-5e-4, 0.5, 2.0], False),
+        ([-1e-3, 0.5, 2.0], False),
+        ([0.1, 0.5, 2.0], False),
+    ],
+)
+def test_first_order_rule(curvatures: list[float], first_order: bool) -> None:
+    """
+    A saddle is first order with one clear downhill direction and no second.
+
+    Parameters
+    ----------
+    curvatures
+        Internal curvatures, ascending, in eV/A^2.
+    first_order
+        The expected verdict.
+    """
+    assert is_first_order(np.array(curvatures)) is first_order
 
 
 def test_internal_basis_excludes_rigid_body_motion() -> None:

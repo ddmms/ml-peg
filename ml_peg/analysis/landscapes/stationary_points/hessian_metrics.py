@@ -2,7 +2,8 @@
 Per-structure Hessian metrics for the Landscape17 stationary points.
 
 Each function compares the model's Hessian eigenvalues with the reference's at
-one DFT structure and returns one number. They live apart from
+one DFT structure and returns one number; ``is_first_order`` is the rule the
+saddle searches judge their own results by. They live apart from
 ``analyse_stationary_points.py`` because that module reads the calculation
 outputs as soon as it is imported, and skips without them. These read nothing,
 so their tests run anywhere, CI included.
@@ -36,17 +37,88 @@ def hessian_failed(atoms: Atoms) -> bool:
     return "model_eigenvalues" not in atoms.info
 
 
+# A second downhill direction is allowed if it is at most this fraction as steep
+# as the reaction mode: two orders of magnitude flatter. DFT's own second
+# negative eigenvalues are 393 to 6,270 times flatter than its reaction modes, so
+# DFT against itself has the reaction mode at all 67 saddles; allowing none would
+# fail it at two.
+SECOND_DOWNHILL_FRACTION = 0.01
+
+
+def has_reaction_mode(atoms: Atoms) -> bool:
+    """
+    Get whether the model curves like a first-order saddle along DFT's reaction.
+
+    At the DFT geometry: downhill along the mode matched to DFT's reaction mode,
+    and along no other direction more than ``SECOND_DOWNHILL_FRACTION`` as
+    steep. Downhill along the matched mode alone is not enough, since a surface
+    that curves downhill in several directions has that too: mace-mp-0a is
+    downhill along it at all 67 reference saddles but has the reaction mode at
+    3, with a second downhill direction typically 1.6 times flatter.
+
+    Parameters
+    ----------
+    atoms
+        A structure carrying its ``kind`` and the paired eigenvalues.
+
+    Returns
+    -------
+    bool
+        False at a minimum, and where the model's Hessian failed.
+    """
+    if atoms.info["kind"] != "transition_state" or hessian_failed(atoms):
+        return False
+    reference = np.asarray(atoms.info["reference_eigenvalues"], dtype=float)
+    model = np.asarray(atoms.info["model_eigenvalues"], dtype=float)
+    if reference[0] >= 0 or model[0] >= 0:
+        return False
+    return bool(np.all(model[1:] >= SECOND_DOWNHILL_FRACTION * model[0]))
+
+
+# A structure is a first-order saddle when its lowest curvature, translation
+# and rotation projected out, is below -REACTION_MODE eV/A^2 -- the floor
+# topsearch's own check_valid_ts puts on a reaction mode -- and any second
+# negative curvature is at most SECOND_MODE_RATIO of it; a minimum has no
+# curvature below -REACTION_MODE at all. The rule Landscape17 was built with:
+# two negative modes are one saddle when one dominates. The DFT reference
+# itself has a second mode of -0.0012 against -0.459 at paracetamol ts0_1_0, a
+# ratio of 0.003. It judges a structure a search has reached; has_reaction_mode
+# asks something else, of the DFT geometry.
+REACTION_MODE = 1e-3
+SECOND_MODE_RATIO = 0.1
+
+
+def is_first_order(curvatures: np.ndarray) -> bool:
+    """
+    Get whether a structure's curvatures make it a first-order saddle.
+
+    Parameters
+    ----------
+    curvatures
+        Its curvatures, translation and rotation projected out, ascending, in
+        eV/Å².
+
+    Returns
+    -------
+    bool
+        True if the lowest is below ``-REACTION_MODE`` and the second is at
+        least ``SECOND_MODE_RATIO`` of it.
+    """
+    lowest = curvatures[0]
+    return bool(lowest < -REACTION_MODE and curvatures[1] >= SECOND_MODE_RATIO * lowest)
+
+
 def reaction_overlap(atoms: Atoms) -> float:
     """
-    Get the overlap with the DFT reaction coordinate, where the model has one.
+    Get the overlap with the DFT reaction coordinate, where the model has it.
 
-    Counted only when the model's matched mode is also negative. Without that
-    condition the overlap is taken against a mode the model considers uphill,
-    which credits it for agreeing about a reaction it does not believe has a
-    barrier: on MACE-OFF, ethanol ts0_1_0 overlaps 0.98 while the model's
-    lowest eigenvalue there is +0.10. Those 32 of 67 structures scored 0.974
-    against the 35 real ones at 0.989, so including them moved the metric
-    barely at all while halving what it described.
+    Counted only where ``has_reaction_mode``. Without its downhill condition
+    the overlap is taken against a mode the model considers uphill, which credits
+    it for agreeing about a reaction it does not believe has a barrier: on
+    MACE-OFF, ethanol ts0_1_0 overlaps 0.98 while the model's lowest eigenvalue
+    there is +0.10. Those 32 of 67 structures scored 0.974 against the 35 real
+    ones at 0.989, so including them moved the metric barely at all while
+    halving what it described.
 
     Parameters
     ----------
@@ -56,17 +128,12 @@ def reaction_overlap(atoms: Atoms) -> float:
     Returns
     -------
     float
-        The overlap, or NaN where the model has no imaginary mode or its
-        Hessian failed.
+        The overlap, or NaN where the model does not have the reaction mode or
+        its Hessian failed.
     """
-    if hessian_failed(atoms):
+    if not has_reaction_mode(atoms):
         return np.nan
-    overlap = atoms.info.get("reaction_coordinate_overlap", np.nan)
-    if not np.isfinite(overlap):
-        return np.nan
-    model = np.asarray(atoms.info["model_eigenvalues"], dtype=float)
-    reference = np.asarray(atoms.info["reference_eigenvalues"], dtype=float)
-    return overlap if reference[0] < 0 and model[0] < 0 else np.nan
+    return float(atoms.info.get("reaction_coordinate_overlap", np.nan))
 
 
 def stiffness_vs_dft(atoms: Atoms) -> float:
@@ -171,10 +238,11 @@ def reaction_curvature(atoms: Atoms) -> float:
     ts2_3_2, is almost flat. The median over saddles does not follow a single
     extreme ratio.
 
-    NaN unless both are negative. Where the model has no imaginary mode at the
-    DFT geometry there is no curvature to compare, and that is not a small
-    disagreement but a statement that the model does not see a barrier top
-    here at all -- counted by ``Reaction modes present``.
+    NaN unless ``has_reaction_mode``. Where the model does not have the
+    reaction mode at the DFT geometry there is no barrier-top curvature to
+    compare, and that is not a small disagreement but a statement that the
+    model does not see this barrier top -- counted by ``Reaction modes
+    present``.
 
     Parameters
     ----------
@@ -185,14 +253,13 @@ def reaction_curvature(atoms: Atoms) -> float:
     -------
     float
         Model imaginary eigenvalue over the reference one, 1 meaning
-        agreement. NaN where the model's Hessian failed.
+        agreement. NaN where the model does not have the reaction mode or its
+        Hessian failed.
     """
-    if atoms.info["kind"] != "transition_state" or hessian_failed(atoms):
+    if not has_reaction_mode(atoms):
         return np.nan
     reference = np.asarray(atoms.info["reference_eigenvalues"], dtype=float)
     model = np.asarray(atoms.info["model_eigenvalues"], dtype=float)
-    if reference[0] >= 0 or model[0] >= 0:
-        return np.nan
     return float(model[0] / reference[0])
 
 

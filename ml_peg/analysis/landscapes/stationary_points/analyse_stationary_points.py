@@ -672,12 +672,12 @@ def saddle_drift() -> dict[str, list]:
     this distribution and counted by ``Saddles converged`` instead.
 
     They are left out rather than carried through as NaN because NaN would make
-    the median and 90th percentile NaN for every model: typically half the
-    reference saddles are not reached, so the metric would never produce a
-    number. That is the opposite of the minima, where a single failure should
-    void the result, and the difference is deliberate -- a minimum that will
-    not relax is a broken measurement, while a saddle the model has nowhere
-    near is a finding about the model.
+    the median and 90th percentile NaN for any model that misses a single
+    saddle, so the metric would seldom produce a number. That is the opposite of
+    the minima, where a single failure should void the result, and the
+    difference is deliberate -- a minimum that will not relax is a broken
+    measurement, while a saddle the model has nowhere near is a finding about
+    the model.
 
     Returns
     -------
@@ -845,9 +845,7 @@ def get_saddle_drift_p90(saddle_drift: dict[str, list]) -> dict[str, float]:
     Get the 90th percentile distance of a reached saddle from the reference one.
 
     Read against the median: well above it means a few saddles landed a long
-    way off. The step budget truncates the slowest searches, which are
-    disproportionately the far-drifting ones, so this understates the tail of
-    the distribution that an unlimited search would produce.
+    way off.
 
     Parameters
     ----------
@@ -935,14 +933,16 @@ def reaction_coordinate_overlaps() -> dict[str, list]:
     Get whether the model agrees about the direction of each reaction.
 
     Only transition states have one, so minima contribute NaN and drop out of
-    the plot. A sharper question than the average mode: a model can reproduce
-    every ordinary vibration and still disagree about which way the reaction
+    the plot, as do saddles where the model does not have the reaction mode. A
+    sharper question than the average mode: a model can reproduce every
+    ordinary vibration and still disagree about which way the reaction
     proceeds, and only this mode decides that.
 
     Returns
     -------
     dict[str, list]
-        Per-structure imaginary mode overlap, NaN at minima.
+        Per-structure reaction mode overlap, NaN at minima and where the model
+        does not have the reaction mode.
     """
     return {
         model_name: _values(
@@ -998,7 +998,8 @@ def reaction_curvatures() -> dict[str, list]:
     Returns
     -------
     dict[str, list]
-        Per-structure ratio, NaN where the model has no imaginary mode.
+        Per-structure ratio, NaN where the model does not have the reaction
+        mode.
     """
     return {
         model_name: _values(
@@ -1085,9 +1086,9 @@ def get_reaction_curvature(
     """
     Get the median agreement of the curvature along the reaction coordinate.
 
-    Over the saddles where the model has an imaginary mode. How many it has one
-    for is ``Reaction modes present``, so the two are read together: this says
-    how wrong the barrier shape is where the model sees a barrier at all. Each
+    Over the saddles where the model has the reaction mode. How many those are
+    is ``Reaction modes present``, so the two are read together: this says how
+    wrong the barrier shape is where the model sees the barrier at all. Each
     ratio is folded by ``ratio_agreement`` before the median; the violin plot
     keeps the raw ratios, which show whether a model errs sharp or flat.
 
@@ -1118,13 +1119,12 @@ def get_reaction_modes_present(
     """
     Get the fraction of reference saddles where the model has a reaction mode.
 
-    That is, negative curvature at the DFT geometry along the mode matched to
-    DFT's reaction mode: the saddles the two reaction mode metrics are taken
-    over, so this says how many they describe. It is a snapshot, unlike
-    ``Saddles converged``, which counts searches that walk from the DFT
-    geometry to a saddle of the model's own, and the two can differ widely: on
-    the reference runs mace-mp-0a has a reaction mode at every reference saddle
-    but converges about two thirds of them.
+    As ``has_reaction_mode`` defines it: the saddles the two reaction mode
+    metrics are taken over, so this says how many they describe. It is a
+    snapshot, unlike ``Saddles converged``, which counts searches that walk
+    from the DFT geometry to a saddle of the model's own, and the two can
+    differ widely: on the reference runs mace-mp-0a converges 40 of the 67
+    saddles but has the reaction mode at 3.
 
     Parameters
     ----------
@@ -1212,12 +1212,14 @@ def get_reaction_coordinate_overlap(
     """
     Get the median agreement with the DFT reaction coordinates.
 
-    Over the transition states only, since minima have no imaginary mode.
+    Over the saddles where the model has the reaction mode, the ones counted by
+    ``Reaction modes present``.
 
     Parameters
     ----------
     reaction_coordinate_overlaps
-        Per-structure imaginary mode overlap, NaN at minima.
+        Per-structure reaction mode overlap, NaN at minima and where the model
+        does not have the reaction mode.
     failed_hessians
         Whether each model's Hessian failed on any structure.
 

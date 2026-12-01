@@ -121,10 +121,13 @@ vivace = [
     "cuequivariance ==0.8.1; sys_platform != 'linux'",
     "cuequivariance-torch ==0.8.1; sys_platform != 'linux'",
 ]
-# Landscape exploration, for the `landscapes` benchmarks. This fork is not on
-# PyPI, so it is pinned to a tag rather than a version; the benchmarks skip via
-# importorskip if it is absent, so this extra is only needed to run them.
+# Landscape exploration and saddle search, for the `landscapes` benchmarks.
+# The topsearch fork is not on PyPI, so it is pinned to a tag rather than a
+# version, and Sella is pinned exactly, as its steps decide which saddles are
+# found. The benchmarks skip via importorskip if either is absent, so this
+# extra is only needed to run them.
 topsearch = [
+    "sella==2.6.0",
     "topsearch @ git+https://github.com/VladCarare/topography-searcher@v0.1.8",
 ]
 

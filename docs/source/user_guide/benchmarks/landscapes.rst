@@ -12,12 +12,16 @@ heavily on aspirin: aspirin alone is 37 of the 67 transition states and 6,944
 of the 11,173 path frames.
 
 Every benchmark here asks for the model in float64. That matters rather than being a
-preference: eigenvector following takes its curvature from finite differences of
-forces, which in float32 is noise-dominated, and the search wanders. Some backends
-cannot run in float64 and ignore the request, so their results here are in float32.
+preference: the saddle search takes its curvature from finite differences of
+forces, which in float32 are dominated by noise. Some backends cannot run in float64
+and ignore the request, so their results here are in float32.
 
-Every benchmark here needs topsearch, from the ``topsearch`` extra
-(``uv sync --extra topsearch``), and is skipped without it.
+Every benchmark here needs topsearch and Sella, both in the ``topsearch`` extra
+(``uv sync --extra topsearch``), and is skipped without them. Sella is imported
+only once a saddle search starts, because importing it reconfigures JAX for the
+whole process: float64, the CPU unless ``JAX_PLATFORMS`` is set, and a
+persistent compilation cache under ``~/.cache/sella`` unless
+``JAX_COMPILATION_CACHE_DIR`` is set.
 
 .. _stationary-points:
 
@@ -61,22 +65,21 @@ Metrics
 3. RMSD on reconvergence
 
    Each reference minimum is relaxed under the model and each transition state
-   refined by eigenvector following. A good model leaves the structure where it
-   is; the distance it travels is the metric. Saddles are the harder case,
-   having one direction of negative curvature, and a model may have no saddle
-   nearby at all. Saddles converged is the fraction of the 67 for which
-   eigenvector following reaches a saddle within its step budget, and the
-   saddle distances are taken over those alone.
+   refined with Sella. A good model leaves the structure where it is; the
+   distance it travels is the metric. Saddles are the harder case, having one
+   direction of negative curvature, and a model may have no saddle nearby at
+   all. Saddles converged is the fraction of the 67 for which Sella reaches a
+   first-order saddle within its step budget, and the saddle distances are
+   taken over those alone.
 
 4. Connectivity preserved
 
    The fraction of all 67 reference transition states whose reconverged saddle
    still joins the same two minima as in DFT, so a saddle that fails to
    reconverge counts against it. This is reported with the saddle
-   reconvergence rather than as a test of its own, because eigenvector
-   following already returns the minima its steepest-descent paths reach;
-   separating them would mean running the whole search twice for a result
-   already in hand.
+   reconvergence rather than as a test of its own, because the search already
+   descends from each saddle to the minima it joins; separating them would
+   mean running the whole search twice for a result already in hand.
 
 5. Hessian comparison
 
@@ -89,9 +92,14 @@ Metrics
    correction and the transition state theory prefactor. That ratio is scored as
    ``min(r, 1/r)``, so a barrier top too sharp counts against a model as much
    as one too flat by the same factor. Reaction modes present is the fraction of
-   the 67 saddles where the model, at the DFT geometry, has negative curvature
-   along the mode matched to DFT's reaction mode; the reaction mode overlap and
-   curvature are taken over those saddles alone. It is a snapshot at the DFT
+   the 67 saddles where the model, at the DFT geometry, curves like a
+   first-order saddle along DFT's reaction: downhill along the mode matched to
+   DFT's reaction mode, and along no other direction more than a hundredth as
+   steep. DFT's own second downhill directions are at least 393 times flatter
+   than its reaction modes, so it passes at all 67. A surface that curves
+   downhill in several directions is downhill along the matched mode too, so
+   that alone is not enough. The reaction mode overlap and curvature are taken
+   over those saddles alone. It is a snapshot at the DFT
    geometry, unlike Saddles converged, which counts searches that walk to a
    saddle of the model's own, and the two can differ widely.
 
@@ -141,11 +149,17 @@ The thresholds come from the reference wherever it supplies one:
 * **Reaction modes present** (unscored). The thresholds of Saddles converged:
   DFT has a reaction mode at all 67 saddles, so a perfect model scores 1, and
   one with none scores 0.
-* **Mode overlaps.** 0.99 and 0.8, an 8° and a 37° misalignment, well above the
-  0.32 that randomly oriented modes score.
+* **Mode overlaps.** *Good* is 0.99, an 8° misalignment. *Bad* is 0.33, what a
+  model that knows nothing scores: the reference eigenvalues on modes pointing
+  in random directions, through the same projection and matching, give 0.33 on
+  both overlaps, a 71° misalignment.
 * **Stiffness.** 2% and 20%. An error that scales the whole Hessian scales every
   frequency by its square root, so these are about 1% and 10% in frequency;
-  10% is the error of uncorrected Hartree-Fock frequencies.
+  10% is the error of uncorrected Hartree-Fock frequencies. A know-nothing
+  score cannot serve here, as the metric measures overall scale only: modes in
+  random directions, or the reference's mean curvature on every mode, score
+  58%, but one well-chosen curvature on every mode (94 eV/Å²) scores 1.5%. The
+  other Hessian metrics catch such a model.
 * **Soft mode curvature.** 0.02 and 0.2 eV/Å², about 1% and 7% of the median
   curvature of the softest third of the reference modes, 2.7 eV/Å².
 * **Reaction mode curvature.** *Good* is 1. *Bad* is 0.44, what a single
@@ -167,15 +181,22 @@ The settings are fixed in ``calc_stationary_points.py``:
   3e-5 eV/Å. A relaxation that scipy does not report as converged, or whose
   end point topsearch's curvature check does not accept as a minimum, has
   not arrived, and contributes NaN.
-* Transition states are refined by hybrid eigenvector following (topsearch)
-  within 150 steps, with a gradient criterion of 1e-2 eV/Å. Each endpoint of
-  its steepest-descent paths is relaxed as the minima are, and has reached a
-  minimum when no atom has more than 1e-2 eV/Å of force left and topsearch's
-  curvature check accepts it as one; it is identified with the nearest
-  reference minimum within 0.3 Å, and connectivity is credited only when both
-  endpoints reach minima. A saddle not reached within the budget counts against
-  Saddles converged and Connectivity preserved; some reference saddles never
-  converge even given 3000 steps.
+* Transition states are refined by Sella (first order, internal coordinates)
+  within 150 steps, until no atom has more than 1e-2 eV/Å of force left,
+  starting from the model's Hessian (central differences, 1e-3 Å steps). The
+  result counts only if the model's Hessian there makes it a first-order
+  saddle: with translations and rotations projected out, its lowest curvature
+  is below −1e-3 eV/Å², and any second negative one is at most a tenth of it.
+  A search is stopped if it brings two atoms within 0.7 Å of each other, or
+  would need more than 20 Hessians.
+* From each saddle, topsearch's steepest descent pushes off along the reaction
+  mode both ways and minimises to 1e-3 eV/Å. Each endpoint is then relaxed as
+  the minima are, and has reached a minimum when no atom has more than
+  1e-2 eV/Å of force left and topsearch's curvature check accepts it as one;
+  it is identified with the nearest reference minimum within 0.3 Å, and
+  connectivity is credited only when both endpoints reach minima. A saddle not
+  reached within the budget, or not first order, counts against Saddles
+  converged and Connectivity preserved.
 * Every structure is a neutral singlet.
 * No dispersion correction is added, as the reference, ωB97X/6-31G(d), has
   none.
