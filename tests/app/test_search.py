@@ -178,6 +178,42 @@ def test_search_matches_metric_tooltip(ready_page: Page) -> None:
     ).to_be_visible(timeout=TIMEOUT)
 
 
+def test_search_hint_follows_focus_and_query(ready_page: Page) -> None:
+    """The syntax hint shows once the box is in use, and not before.
+
+    Its CSS has to reach inside the wrapper ``dcc.Input`` renders to tell an
+    empty box from a filled one, which is easy to get subtly wrong: a selector
+    matching the wrapper itself leaves the hint permanently visible.
+    """
+    page = ready_page
+    hint = page.locator(".mlpeg-search-hint")
+    elsewhere = page.locator("h1").first
+
+    expect(hint).to_be_hidden(timeout=TIMEOUT)
+
+    page.locator("#sidebar-search").focus()
+    expect(hint).to_be_visible(timeout=TIMEOUT)
+
+    # A query keeps it up, so clicking away does not shift the results list
+    page.locator("#sidebar-search").fill("oxid")
+    elsewhere.click()
+    expect(hint).to_be_visible(timeout=TIMEOUT)
+
+    page.locator("#sidebar-search").fill("")
+    elsewhere.click()
+    expect(hint).to_be_hidden(timeout=TIMEOUT)
+
+
+def test_search_badges_name_the_level_of_theory(ready_page: Page) -> None:
+    """A summarised theory badge keeps the exact level as hover text."""
+    page = ready_page
+    page.locator("#sidebar-search").fill("ionpi")
+
+    badge = page.locator(".mlpeg-search-badge", has_text="Coupled cluster").first
+    expect(badge).to_be_visible(timeout=TIMEOUT)
+    expect(badge).to_have_attribute("title", "CCSD(T)")
+
+
 def test_search_target_direct_link(ready_page: Page) -> None:
     """A bookmarked hash opens its card on initial page load too."""
     url = urlsplit(ready_page.url)

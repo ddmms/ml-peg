@@ -1631,8 +1631,11 @@ input[type="number"] {
 }
 .mlpeg-search:focus-within .mlpeg-search-hint,
 /* Kept while a query stands, so clicking away does not collapse the hint and
-   jump the results up the sidebar. */
-.mlpeg-search-input:not(:placeholder-shown) ~ .mlpeg-search-hint {
+   jump the results up the sidebar. `dcc.Input` puts our class on a wrapper
+   div around the real input, which is never `:placeholder-shown`, so the
+   empty check has to reach inside. */
+.mlpeg-search-input:has(#sidebar-search:not(:placeholder-shown))
+  ~ .mlpeg-search-hint {
   display: block;
 }
 .mlpeg-search-results {
