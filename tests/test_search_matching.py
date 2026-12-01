@@ -12,6 +12,7 @@ from ml_peg.app.utils.search import (
     metric_metadata,
     parse_query,
 )
+from ml_peg.app.utils.speed import SPEED_LEVELS
 from ml_peg.app.utils.theory import summarise_theory, theory_families
 
 
@@ -158,7 +159,7 @@ def test_metric_metadata_feeds_search_entries() -> None:
     assert "dft" in benchmark["fields"]["theory"]
     assert benchmark["badges"] == [
         {"text": "DFT", "title": "PBE"},
-        {"text": "Fast", "title": "Tests run in seconds to minutes on GPU"},
+        {"text": "Fast", "title": SPEED_LEVELS["fast"]["tooltip"]},
     ]
 
 
@@ -386,4 +387,4 @@ def test_theory_badges_name_their_levels(entries: list[dict[str, object]]) -> No
         "text": "Coupled cluster",
         "title": "DLPNO-CCSD(T)/CBS",
     }
-    assert badges["LNCI16"][1]["title"] == "Tests run in hours on GPU"
+    assert badges["LNCI16"][1]["title"] == SPEED_LEVELS["slow"]["tooltip"]
