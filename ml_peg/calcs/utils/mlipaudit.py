@@ -171,11 +171,17 @@ class MlPegNVEEnergyConservationBenchmark(
 
     ``run_model`` is patched to avoid two upstream bugs: ``skip_unallowed_elements``
     raises for ASE ``Calculator`` objects, and an unguarded ``run_simulation`` lets
-    one failing system discard the systems already simulated.
+    one failing system discard the systems already simulated. It also sets the charge
+    and spin that upstream leaves unset, which models trained on molecules require.
     """
 
     def run_model(self) -> None:
         """Run the benchmark, tolerating per-system simulation failures."""
+        # All four systems are neutral singlets, including the counter-ion one
+        for atoms in self._systems.values():
+            atoms.info.setdefault("charge", 0)
+            atoms.info.setdefault("spin", 1)
+
         with (
             patch.object(
                 nve_energy_conservation,
