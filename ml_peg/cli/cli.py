@@ -535,7 +535,9 @@ def format_timestamp(timestamp: str | None) -> str:
         return timestamp
 
 
-def describe_run(run: dict | None) -> tuple[str, str]:
+def describe_run(
+    run: dict | None, models_file: Path | str | None = None
+) -> tuple[str, str]:
     """
     Describe the state of a run, and why it is in that state.
 
@@ -543,6 +545,9 @@ def describe_run(run: dict | None) -> tuple[str, str]:
     ----------
     run
         Most recent logged run, or `None` if the calculation has never been run.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
 
     Returns
     -------
@@ -562,7 +567,7 @@ def describe_run(run: dict | None) -> tuple[str, str]:
         error = run.get("error") or {}
         message = " ".join(str(error.get("message", "")).split())
         return "failed", f"{error.get('type', 'error')}: {message[:60]}"
-    if status == "completed" and is_stale(run):
+    if status == "completed" and is_stale(run, models_file):
         return "stale", "model definition changed since run"
     return status, ""
 
@@ -671,7 +676,7 @@ def run_status(
     table = Table(title="Calculation status")
 
     if detail or state:
-        hidden = _add_detail_rows(table, runs, wanted)
+        hidden = _add_detail_rows(table, runs, wanted, models_file)
         console.print(table)
         if hidden:
             console.print(
@@ -680,12 +685,15 @@ def run_status(
             )
         return
 
-    _add_summary_rows(table, runs)
+    _add_summary_rows(table, runs, models_file)
     console.print(table)
 
 
 def _add_detail_rows(
-    table: Table, runs: dict[str, dict[str, dict | None]], wanted: set[str]
+    table: Table,
+    runs: dict[str, dict[str, dict | None]],
+    wanted: set[str],
+    models_file: Path | str | None = None,
 ) -> int:
     """
     Add one row per model to a status table.
@@ -698,6 +706,9 @@ def _add_detail_rows(
         Most recent run of each model, keyed by benchmark then model.
     wanted
         States to report.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
 
     Returns
     -------
@@ -716,7 +727,7 @@ def _add_detail_rows(
     for benchmark, models in runs.items():
         category, _, test = benchmark.partition("/")
         for model_name, run in models.items():
-            run_state, note = describe_run(run)
+            run_state, note = describe_run(run, models_file)
             if run_state not in wanted:
                 hidden += 1
                 continue
@@ -760,7 +771,11 @@ def _count(count: int) -> str:
     return str(count) if count else "[dim]0[/]"
 
 
-def _add_summary_rows(table: Table, runs: dict[str, dict[str, dict | None]]) -> None:
+def _add_summary_rows(
+    table: Table,
+    runs: dict[str, dict[str, dict | None]],
+    models_file: Path | str | None = None,
+) -> None:
     """
     Add one row per benchmark to a status table, totalling the states of its models.
 
@@ -770,6 +785,9 @@ def _add_summary_rows(table: Table, runs: dict[str, dict[str, dict | None]]) -> 
         Rich table to add rows to.
     runs
         Most recent run of each model, keyed by benchmark then model.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
     """
     from collections import Counter
 
@@ -783,7 +801,7 @@ def _add_summary_rows(table: Table, runs: dict[str, dict[str, dict | None]]) -> 
     totals: Counter[str] = Counter()
     previous = None
     for benchmark, models in runs.items():
-        counts = Counter(describe_run(run)[0] for run in models.values())
+        counts = Counter(describe_run(run, models_file)[0] for run in models.values())
         totals.update(counts)
 
         category, _, test = benchmark.partition("/")

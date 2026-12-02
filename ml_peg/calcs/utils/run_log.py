@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import sha256
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import PackageNotFoundError, packages_distributions, version
 import json
 import os
 from pathlib import Path
@@ -204,7 +204,49 @@ def _device() -> str | None:
     return None
 
 
-def model_config(model_name: str) -> dict[str, Any]:
+@lru_cache(maxsize=1)
+def _distributions() -> dict[str, list[str]]:
+    """
+    Map each importable top-level module to the distributions providing it.
+
+    Cached, as it scans every installed distribution.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        Distribution names, keyed by top-level import name.
+    """
+    return packages_distributions()
+
+
+def _module_version(module: str) -> str | None:
+    """
+    Get the installed version of the distribution providing a module.
+
+    Parameters
+    ----------
+    module
+        Dotted path of the module a model is loaded from.
+
+    Returns
+    -------
+    str | None
+        Installed version, or `None` if the module is not provided by an installed
+        distribution.
+    """
+    top_level = module.split(".")[0]
+    if not top_level:
+        return None
+    # Import names often differ from distribution names, such as mace and mace-torch
+    for distribution in _distributions().get(top_level, (top_level,)):
+        if installed := _package_version(distribution):
+            return installed
+    return None
+
+
+def model_config(
+    model_name: str, models_file: Path | str | None = None
+) -> dict[str, Any]:
     """
     Describe the configuration a model was loaded from.
 
@@ -212,6 +254,8 @@ def model_config(model_name: str) -> dict[str, Any]:
     ----------
     model_name
         Name of the model, as defined in the models file.
+    models_file
+        Path to model definitions YAML file. Default is `None`, using models.yml.
 
     Returns
     -------
@@ -222,19 +266,19 @@ def model_config(model_name: str) -> dict[str, Any]:
     from ml_peg.models.get_models import _load_models_yaml, default_models_file
 
     try:
-        config = _load_models_yaml().get(model_name)
+        config = _load_models_yaml(models_file).get(model_name)
     except (OSError, ValueError):
         config = None
 
     if config is None:
         return {"name": model_name, "config_sha256": None}
 
-    module = str(config.get("module", "")).split(".")[0]
+    module = str(config.get("module", ""))
     return {
         "name": model_name,
-        "models_file": str(default_models_file()),
+        "models_file": str(models_file if models_file else default_models_file()),
         "module": config.get("module"),
-        "module_version": _package_version(module) if module else None,
+        "module_version": _module_version(module),
         "config_sha256": sha256(
             json.dumps(config, sort_keys=True, default=str).encode()
         ).hexdigest(),
@@ -386,7 +430,8 @@ def collect_runs(
     Read the most recent run of each model, for each matching benchmark.
 
     Models that have been run but are no longer defined are included, so results
-    left behind by a since-removed model are still visible.
+    left behind by a since-removed model are still visible, and may be selected by
+    `models`.
 
     Parameters
     ----------
@@ -409,14 +454,19 @@ def collect_runs(
     """
     from ml_peg.models.get_models import get_model_names
 
-    defined = get_model_names(models, models_file)
+    # Selection is applied here, rather than by get_model_names, so that a model
+    # that has been run but since removed can still be named
     selected = (
         {name.strip() for name in models.split(",")}
         if isinstance(models, str)
         else None
     )
+    defined = get_model_names(None, models_file)
+    if selected is not None:
+        defined = [name for name in defined if name in selected]
 
     runs: dict[str, dict[str, dict[str, Any] | None]] = {}
+    matched: set[str] = set(defined)
     for script in sorted(CALCS_ROOT.glob(f"{category}/{test}/calc_*.py")):
         benchmark = benchmark_id(script)
         if benchmark is None:
@@ -426,15 +476,22 @@ def collect_runs(
         logged = sorted(path.parent.name for path in out_path.glob(f"*/{RUN_LOG_NAME}"))
         if selected is not None:
             logged = [name for name in logged if name in selected]
+        matched.update(logged)
 
         # Defined models first, so the table reads in the order models are listed
         names = dict.fromkeys((*defined, *logged))
         runs[benchmark] = {name: latest_run(out_path, name) for name in names}
 
+    if selected is not None and (unknown := sorted(selected - matched)):
+        warnings.warn(
+            f"Model name(s) not defined, and never run: {', '.join(unknown)}",
+            stacklevel=2,
+        )
+
     return runs
 
 
-def is_stale(run: dict[str, Any]) -> bool:
+def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool:
     """
     Check whether a model's definition has changed since it was run.
 
@@ -442,6 +499,9 @@ def is_stale(run: dict[str, Any]) -> bool:
     ----------
     run
         Logged run to check.
+    models_file
+        Path to model definitions YAML file to compare against. Default is `None`,
+        using models.yml.
 
     Returns
     -------
@@ -451,7 +511,7 @@ def is_stale(run: dict[str, Any]) -> bool:
     logged = (run.get("model_config") or {}).get("config_sha256")
     if logged is None:
         return False
-    return logged != model_config(run["model"]).get("config_sha256")
+    return logged != model_config(run["model"], models_file).get("config_sha256")
 
 
 def _read_runs(path: Path) -> list[dict[str, Any]]:

@@ -9,6 +9,7 @@ import shutil
 
 import pytest
 from typer.testing import CliRunner
+import yaml
 
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
@@ -18,6 +19,7 @@ from ml_peg.calcs.utils.run_log import (
     is_stale,
     latest_run,
     log_path,
+    model_config,
     read_runs,
     start_run,
 )
@@ -180,6 +182,46 @@ def test_collect_runs_selects_models(logged_runs):
     assert list(runs[BENCHMARK_ID]) == ["model_2"]
 
 
+def test_collect_runs_selects_removed_model(logged_runs):
+    """
+    Test that a model that has been run, but since removed, can still be selected.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    runs = collect_runs(test="tmp_status_test", models="removed_model")
+    assert list(runs[BENCHMARK_ID]) == ["removed_model"]
+
+
+def test_collect_runs_strips_model_names(logged_runs):
+    """
+    Test that spaces after the commas separating model names are ignored.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    runs = collect_runs(test="tmp_status_test", models="model_2, removed_model")
+    assert list(runs[BENCHMARK_ID]) == ["model_2", "removed_model"]
+
+
+def test_collect_runs_warns_unknown_model(logged_runs):
+    """
+    Test that a model that is neither defined nor logged is reported as a mistake.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    with pytest.warns(UserWarning, match="never run: not_a_model"):
+        runs = collect_runs(test="tmp_status_test", models="model_2,not_a_model")
+    assert list(runs[BENCHMARK_ID]) == ["model_2"]
+
+
 def test_is_stale(logged_runs):
     """
     Test detecting results produced by a since-changed model definition.
@@ -194,6 +236,34 @@ def test_is_stale(logged_runs):
     assert not is_stale(run)
 
     run["model_config"]["config_sha256"] = "0" * 64
+    assert is_stale(run)
+
+
+def test_is_stale_models_file(tmp_path):
+    """
+    Test that staleness is judged against the models file passed, not the default.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    config = {
+        "module": "mace.calculators",
+        "class_name": "MACECalculator",
+        "trained_on_dispersion": False,
+    }
+    unchanged = tmp_path / "unchanged.yml"
+    unchanged.write_text(yaml.safe_dump({"model_1": config}), encoding="utf8")
+    changed = tmp_path / "changed.yml"
+    changed.write_text(
+        yaml.safe_dump({"model_1": {**config, "device": "cpu"}}), encoding="utf8"
+    )
+
+    run = {"model": "model_1", "model_config": model_config("model_1", unchanged)}
+    assert not is_stale(run, unchanged)
+    assert is_stale(run, changed)
+    # Without the file it was logged from, the model appears undefined, so changed
     assert is_stale(run)
 
 
