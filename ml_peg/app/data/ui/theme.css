@@ -1621,6 +1621,23 @@ input[type="number"] {
   border-color: var(--mlpeg-accent);
   box-shadow: 0 0 0 3px var(--mlpeg-accent-soft);
 }
+/* Syntax help for a power feature: shown once the box has focus, so it costs
+   no sidebar height the rest of the time. */
+.mlpeg-search-hint {
+  display: none;
+  margin-top: 4px;
+  color: var(--mlpeg-muted);
+  font-size: 11px;
+}
+.mlpeg-search:focus-within .mlpeg-search-hint,
+/* Kept while a query stands, so clicking away does not collapse the hint and
+   jump the results up the sidebar. `dcc.Input` puts our class on a wrapper
+   div around the real input, which is never `:placeholder-shown`, so the
+   empty check has to reach inside. */
+.mlpeg-search-input:has(#sidebar-search:not(:placeholder-shown))
+  ~ .mlpeg-search-hint {
+  display: block;
+}
 .mlpeg-search-results {
   display: flex;
   flex-direction: column;
@@ -1631,10 +1648,7 @@ input[type="number"] {
   display: none;
 }
 .mlpeg-search-result {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2);
+  display: block;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: var(--mlpeg-ink);
@@ -1643,6 +1657,32 @@ input[type="number"] {
 }
 .mlpeg-search-result:hover {
   background: var(--mlpeg-surface-2);
+}
+.mlpeg-search-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  /* Keeps a long benchmark name off the category beside it: the name
+     ellipsises rather than closing the gap. */
+  gap: var(--sp-3);
+}
+.mlpeg-search-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.mlpeg-search-badges:empty {
+  display: none;
+}
+.mlpeg-search-badge {
+  padding: 0 5px;
+  border: 1px solid var(--mlpeg-border);
+  border-radius: 999px;
+  color: var(--mlpeg-muted);
+  font-size: 10px;
+  line-height: 15px;
+  white-space: nowrap;
 }
 .mlpeg-search-label {
   min-width: 0;
@@ -1655,7 +1695,8 @@ input[type="number"] {
   color: var(--mlpeg-muted);
   font-size: 11px;
 }
-.mlpeg-search-empty {
+.mlpeg-search-empty,
+.mlpeg-search-more {
   padding: 6px 8px;
   color: var(--mlpeg-muted);
   font-size: var(--fs-sm);
