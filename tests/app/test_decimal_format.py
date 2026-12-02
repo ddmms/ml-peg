@@ -2,13 +2,49 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from dash.dash_table import DataTable
 import pytest
 
+from ml_peg.app.utils import register_callbacks
 from ml_peg.app.utils.build_components import build_summary_table
 from ml_peg.app.utils.utils import apply_column_decimals, column_decimals
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
+
+# Raw M1 values are hundreds (0 dp) and raw M2 values straddle 0.1 (3 dp), while
+# normalising maps M2 onto 0.0272 (4 dp if chosen per column) and M1 onto 0.448.
+THRESHOLDS = {
+    "M1": {"good": 0.0, "bad": 5000.0, "unit": "meV"},
+    "M2": {"good": 0.0, "bad": 1.0, "unit": "eV"},
+}
+RAW_ROWS = [
+    {"MLIP": "model-a", "M1": 2760.0, "M2": 0.9728},
+    {"MLIP": "model-b", "M1": 135.0, "M2": 0.5},
+]
+COLUMNS = [
+    {"id": "MLIP", "name": "MLIP"},
+    {"id": "M1", "name": "M1", "type": "numeric"},
+    {"id": "M2", "name": "M2", "type": "numeric"},
+    {"id": "Score", "name": "Score", "type": "numeric"},
+]
+
+
+@pytest.fixture
+def benchmark_callback(monkeypatch):
+    """Capture a benchmark table's score callback without building an app."""
+    registered = {}
+    monkeypatch.setattr(
+        register_callbacks,
+        "callback",
+        lambda *a, **k: lambda fn: registered.setdefault(fn.__name__, fn) or fn,
+    )
+    monkeypatch.setattr(register_callbacks, "clientside_callback", lambda *a, **k: None)
+    register_callbacks.register_category_table_callbacks(
+        "B1-table", use_thresholds=True
+    )
+    return registered["update_benchmark_table_scores"]
 
 
 @pytest.mark.parametrize(
@@ -99,3 +135,38 @@ def test_summary_table_columns_share_one_precision() -> None:
         "bulk Score": ".3f",
         "conformers Score": ".3f",
     }
+
+
+@pytest.mark.parametrize(
+    "trigger", ["B1-table-normalized-toggle", "B1-table-weight-store"]
+)
+def test_benchmark_columns_share_one_precision_when_normalized(
+    benchmark_callback, monkeypatch, trigger: str
+) -> None:
+    """Normalised metrics are all 3 dp; raw metrics keep their own decimals."""
+    monkeypatch.setattr(
+        register_callbacks, "ctx", SimpleNamespace(triggered_id=trigger)
+    )
+
+    def columns_for(toggle_value: list[str] | None) -> dict[str, str]:
+        result = benchmark_callback(
+            None,
+            THRESHOLDS,
+            toggle_value,
+            None,
+            None,
+            [dict(row) for row in RAW_ROWS],
+            [dict(row) for row in RAW_ROWS],
+            None,
+            [dict(column) for column in COLUMNS],
+        )
+        return {
+            column["id"]: column["format"].to_plotly_json()["specifier"]
+            for column in result[3]
+            if column.get("type") == "numeric"
+        }
+
+    # M2 normalises to 0.0272, which alone would ask for 4 dp.
+    assert columns_for(["norm"]) == {"M1": ".3f", "M2": ".3f", "Score": ".3f"}
+    # Unitful values have no shared scale, so each column still picks its own.
+    assert columns_for(None)["M1"] == ".0f"

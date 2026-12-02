@@ -413,6 +413,7 @@ def apply_column_decimals(
         DataTable column definitions. Only ``type: "numeric"`` columns change.
     rows
         Rows the table will display, used to pick each column's decimals.
+        Ignored when ``decimals`` is set.
     decimals
         Decimal places for every numeric column, for tables whose columns hold
         the same kind of quantity. Default is None, choosing them per column.
