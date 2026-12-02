@@ -907,8 +907,10 @@ def plot_density_scatter(
                     sampled_x = [float(ref_vals[idx]) for idx in sampled_indices]
                     sampled_y = [float(pred_vals[idx]) for idx in sampled_indices]
                     sampled = (sampled_x, sampled_y, sampled_density)
-                    global_min = min(global_min, ref_vals.min(), pred_vals.min())
-                    global_max = max(global_max, ref_vals.max(), pred_vals.max())
+                    # Bound the sampled points, as NaNs are dropped when sampling
+                    if sampled_x:
+                        global_min = min(global_min, min(sampled_x), min(sampled_y))
+                        global_max = max(global_max, max(sampled_x), max(sampled_y))
 
                 # Build annotation text from annotation metadata
                 summary_text = ""

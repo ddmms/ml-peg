@@ -620,6 +620,22 @@ def test_density_point_metadata(tmp_path):
     assert "%{customdata[1]}" in trace.hovertemplate
 
 
+def test_density_parity_line_ignores_nan(tmp_path):
+    """Keep finite points in view when the data also contains non-finite pairs."""
+    filename = tmp_path / "nan.json"
+
+    @plot_density_scatter(filename=filename)
+    def results():
+        return {"model1": {"ref": [100.0, np.nan], "pred": [200.0, np.nan]}}
+
+    results()
+    fig = pio.read_json(filename)
+    parity_line = next(trace for trace in fig.data if trace.name == PARITY_LINE_NAME)
+
+    assert min(parity_line.x) < 100.0
+    assert max(parity_line.x) > 200.0
+
+
 def test_density_point_metadata_length(tmp_path):
     """Reject metadata that cannot identify every input point."""
 
