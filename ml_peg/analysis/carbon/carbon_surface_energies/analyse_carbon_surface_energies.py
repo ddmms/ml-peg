@@ -111,8 +111,8 @@ def mape_or_nan(results: dict[str, list], model_name: str) -> float:
 @plot_parity(
     filename=OUT_PATH / "figure_surface_energies_as_cut.json",
     title="As-cut surface energy",
-    x_label="Predicted as-cut surface energy / J per m^2",
-    y_label="Reference as-cut surface energy / J per m^2",
+    x_label="Reference as-cut surface energy / J per m^2",
+    y_label="Predicted as-cut surface energy / J per m^2",
     hoverdata={"System": SYSTEMS},
 )
 def as_cut_surface_energy() -> dict[str, list]:
@@ -132,8 +132,8 @@ def as_cut_surface_energy() -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_surface_energies_relaxed.json",
     title="Relaxed surface energy",
-    x_label="Predicted relaxed surface energy / J per m^2",
-    y_label="Reference relaxed surface energy / J per m^2",
+    x_label="Reference relaxed surface energy / J per m^2",
+    y_label="Predicted relaxed surface energy / J per m^2",
     hoverdata={"System": RELAXED_SYSTEMS},
 )
 def relaxed_surface_energy() -> dict[str, list]:
@@ -184,7 +184,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("gap-20")
+@pytest.mark.test_suite("gap-20")
 def test_carbon_surface_energies(metrics: dict[str, dict]) -> None:
     """
     Run surface energies test.

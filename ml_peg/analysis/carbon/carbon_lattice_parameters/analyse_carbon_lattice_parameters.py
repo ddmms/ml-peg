@@ -184,8 +184,8 @@ def get_convergence_rate(model_name: str) -> float:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_parameters_lattice_parameter.json",
     title="Lattice parameters",
-    x_label="Predicted lattice parameter / Å",
-    y_label="Reference lattice parameter / Å",
+    x_label="Reference lattice parameter / Å",
+    y_label="Predicted lattice parameter / Å",
     hoverdata={
         "System": [system for system, _ in LATTICE_PARAMETER_ENTRIES],
         "Parameter": [key for _, key in LATTICE_PARAMETER_ENTRIES],
@@ -208,8 +208,8 @@ def lattice_parameter() -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_parameters_bond_length.json",
     title="Bond lengths",
-    x_label="Predicted mean bond length / Å",
-    y_label="Reference mean bond length / Å",
+    x_label="Reference mean bond length / Å",
+    y_label="Predicted mean bond length / Å",
     hoverdata={
         "System": [system for system, _ in BOND_LENGTH_ENTRIES],
         "Shell": [key for _, key in BOND_LENGTH_ENTRIES],
@@ -232,8 +232,8 @@ def bond_length() -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_parameters_energy_above_graphite.json",
     title="Energy above graphite",
-    x_label="Predicted energy above graphite / eV per atom",
-    y_label="Reference energy above graphite / eV per atom",
+    x_label="Reference energy above graphite / eV per atom",
+    y_label="Predicted energy above graphite / eV per atom",
     hoverdata={"System": SYSTEMS_NO_GRAPHITE},
 )
 def energy_above_graphite() -> dict[str, list]:
@@ -349,7 +349,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("gap-20")
+@pytest.mark.test_suite("gap-20")
 def test_carbon_lattice_parameters(metrics: dict[str, dict]) -> None:
     """
     Run lattice parameters test.

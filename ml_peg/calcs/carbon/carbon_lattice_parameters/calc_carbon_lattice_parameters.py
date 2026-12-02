@@ -170,7 +170,7 @@ def relax_system(
     return energy_per_atom
 
 
-@pytest.mark.framework("gap-20")
+@pytest.mark.test_suite("gap-20")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_carbon_lattice_parameters(mlip: tuple[str, Any]) -> None:

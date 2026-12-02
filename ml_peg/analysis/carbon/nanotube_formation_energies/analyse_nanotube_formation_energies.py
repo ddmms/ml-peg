@@ -119,8 +119,8 @@ def mae_for_chirality(
 @plot_parity(
     filename=OUT_PATH / "figure_nanotube_formation_energies.json",
     title="Nanotube strain energy",
-    x_label="Predicted strain energy / eV per atom",
-    y_label="Reference strain energy / eV per atom",
+    x_label="Reference strain energy / eV per atom",
+    y_label="Predicted strain energy / eV per atom",
     hoverdata={"Tube": SYSTEMS, "Diameter / Å": DIAMETERS},
     symbol_by=CHIRALITIES,
 )
@@ -170,7 +170,7 @@ def metrics(strain_energy: dict[str, list]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("gap-20")
+@pytest.mark.test_suite("gap-20")
 def test_nanotube_formation_energies(metrics: dict[str, dict]) -> None:
     """
     Run nanotube formation energies test.
