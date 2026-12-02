@@ -14,7 +14,7 @@ def visit(page, path, summary_table):
 
 @pytest.mark.parametrize("expanded", [False, True])
 def test_initial_expansion_preferences(ready_page, page_errors, expanded):
-    """Default and expanded preferences apply on category and framework pages."""
+    """Default and expanded preferences apply on category and test suite pages."""
     page = ready_page
     if expanded:
         page.locator(".mlpeg-settings-summary").click()
@@ -26,7 +26,7 @@ def test_initial_expansion_preferences(ready_page, page_errors, expanded):
 
     for path, table in [
         ("/category/alpha", "Alpha-summary-table"),
-        ("/framework/mace-multihead", "mace-multihead-framework-summary-table"),
+        ("/test-suite/mace-multihead", "mace-multihead-test-suite-summary-table"),
         ("/category/alpha", "Alpha-summary-table"),
     ]:
         visit(page, path, table)
@@ -51,7 +51,7 @@ def test_collapse_preference_survives_navigation(ready_page, page_errors):
 
     for path, table in [
         ("/category/beta", "Beta-summary-table"),
-        ("/framework/mace-multihead", "mace-multihead-framework-summary-table"),
+        ("/test-suite/mace-multihead", "mace-multihead-test-suite-summary-table"),
         ("/category/alpha", "Alpha-summary-table"),
     ]:
         visit(page, path, table)

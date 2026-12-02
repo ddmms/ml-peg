@@ -198,8 +198,8 @@ def test_registered_group_callback_preserves_all_models(monkeypatch):
     )
     table = DataTable(id="B1-table")
     register_callbacks.register_benchmark_to_group_callback(
-        {"category": {"B1": table}, "framework": {"B1": table}},
-        {"category": "category", "framework": "framework"},
+        {"category": {"B1": table}, "test_suite": {"B1": table}},
+        {"category": "category", "test_suite": "test_suite"},
     )
     rows = [{"MLIP": name, "B1 Score": 0.5, "Score": 0.5} for name in ("A", "B")]
     before = deepcopy(rows)
@@ -224,7 +224,7 @@ def test_registered_group_callback_preserves_all_models(monkeypatch):
     assert rows == before
 
 
-@pytest.mark.parametrize("trigger_group", ["Category title", "framework"])
+@pytest.mark.parametrize("trigger_group", ["Category title", "test_suite"])
 def test_group_weight_only_trigger_rescores_without_benchmark_changes(
     monkeypatch, trigger_group
 ):
@@ -238,7 +238,7 @@ def test_group_weight_only_trigger_rescores_without_benchmark_changes(
 
         return decorate
 
-    group_ids = {"Category title": "category-slug", "framework": "framework-slug"}
+    group_ids = {"Category title": "category-slug", "test_suite": "test-suite-slug"}
     weight_id = f"{group_ids[trigger_group]}-summary-table-weight-store"
     monkeypatch.setattr(register_callbacks, "callback", capture)
     monkeypatch.setattr(

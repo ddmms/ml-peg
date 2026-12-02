@@ -174,7 +174,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_ncia_r739x5(
     metrics: dict[str, dict],
     interaction_density: dict[str, dict],

@@ -221,7 +221,7 @@ def test_other_markers_are_ignored(tmp_path):
     """Non-speed markers do not interfere with detection."""
     calc_dir = write_calc(
         tmp_path,
-        [["framework('mace-multihead')", "medium"]],
+        [["test_suite('mace-multihead')", "medium"]],
     )
     assert get_benchmark_speed(calc_dir) == "medium"
 
@@ -303,8 +303,8 @@ def test_app_speed_keys_use_unique_test_names():
     assert _collect_benchmark_speeds(tables) == {"Iron Properties": "medium"}
 
 
-def test_speed_badge_is_below_the_framework_row(tmp_path):
-    """The app derives speed and puts its badge below the framework row."""
+def test_speed_badge_is_below_the_test_suite_row(tmp_path):
+    """The app derives speed and puts its badge below the test suite row."""
     import json
 
     from ml_peg.app.utils.build_components import build_test_layout
@@ -330,7 +330,7 @@ def test_speed_badge_is_below_the_framework_row(tmp_path):
     layout = build_test_layout(
         name="S30L",
         description="d",
-        framework_ids=[],
+        test_suite_ids=[],
         table=table,
         thresholds=table.thresholds,
         speed=table.speed,

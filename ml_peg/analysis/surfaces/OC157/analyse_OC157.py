@@ -207,7 +207,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 def test_oc157(metrics: dict[str, dict]) -> None:
     """
     Run OC157 test.

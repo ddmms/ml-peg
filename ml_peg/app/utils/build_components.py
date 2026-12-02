@@ -38,8 +38,8 @@ from ml_peg.app.utils.utils import (
     build_level_of_theory_warnings,
     build_threshold_input_style,
     calculate_column_widths,
-    get_framework_config,
     get_mlip_column_width,
+    get_test_suite_config,
     get_threshold_colours,
     is_missing_score,
     load_model_registry_configs,
@@ -72,11 +72,11 @@ def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
 
     The heavy benchmark body (table + plot + scoring controls) is mounted only
     when the card is expanded (injected by the ``toggle_benchmark`` callback), so
-    category and framework pages hydrate instantly instead of rendering every
+    category and test suite pages hydrate instantly instead of rendering every
     benchmark up front. Per-benchmark ``dcc.Store``s stay globally mounted, so
     the summary table and cross-benchmark callbacks keep working regardless.
 
-    Kept here (rather than in ``build_app``) so both category and framework pages
+    Kept here (rather than in ``build_app``) so both category and test suite pages
     can build lazy-mounted cards without a circular import.
 
     Parameters
@@ -125,7 +125,7 @@ def build_collapse_controls() -> Div:
     """
     Build the "Collapse all" button shown above benchmark cards.
 
-    Shared by category and framework pages (only one page is mounted at a time via
+    Shared by category and test suite pages (only one page is mounted at a time via
     the router, so the fixed button ids never collide).
 
     Returns
@@ -776,23 +776,23 @@ def build_weight_components(
             model_configs=model_configs,
             prefix=SUMMARY_TABLE_ID,
         )
-    elif table.id == "framework-summary-table":
+    elif table.id == "test-suite-summary-table":
         register_summary_table_callbacks(
             initial_rows=table.data,
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
-            prefix="framework-summary-table",
+            prefix="test-suite-summary-table",
         )
-    elif table.id.endswith("-framework-summary-table"):
+    elif table.id.endswith("-test-suite-summary-table"):
         register_category_table_callbacks(
             table_id=table.id,
             use_thresholds=use_thresholds,
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
-            scores_store_id="framework-summary-table-scores-store",
-            summary_suffix="-framework-summary-table",
+            scores_store_id="test-suite-summary-table-scores-store",
+            summary_suffix="-test-suite-summary-table",
         )
     else:
         register_category_table_callbacks(
@@ -1416,21 +1416,21 @@ def build_footer() -> html.Footer:
     )
 
 
-def build_framework_badge(framework_id: str) -> Component:
+def build_test_suite_badge(test_suite_id: str) -> Component:
     """
-    Build a visual framework attribution badge.
+    Build a visual test suite attribution badge.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier for the benchmark.
+    test_suite_id
+        Test suite identifier for the benchmark.
 
     Returns
     -------
     Component
-        Styled badge, wrapped as a link when framework docs URL is configured.
+        Styled badge, wrapped as a link when test suite docs URL is configured.
     """
-    config = get_framework_config(framework_id)
+    config = get_test_suite_config(test_suite_id)
     label = config["label"]
     color = config["color"]
     text_color = config["text_color"]
@@ -1758,7 +1758,7 @@ def build_disclaimer(text: str | list[str | Component]) -> Div:
 def build_test_layout(
     name: str,
     description: str,
-    framework_ids: Sequence[str],
+    test_suite_ids: Sequence[str],
     table: DataTable,
     thresholds: Thresholds,
     extra_components: list[Component] | None = None,
@@ -1780,8 +1780,8 @@ def build_test_layout(
         Name of test.
     description
         Description of test.
-    framework_ids
-        Framework identifiers used to render attribution badges.
+    test_suite_ids
+        Test suite identifiers used to render attribution badges.
     table
         Dash Table with metric results. Can include a `weights` attribute to be used by
         `build_weight_components`.
@@ -1815,8 +1815,8 @@ def build_test_layout(
             [
                 H2(name, style={"margin": "0"}),
                 *[
-                    build_framework_badge(framework_id)
-                    for framework_id in framework_ids
+                    build_test_suite_badge(test_suite_id)
+                    for test_suite_id in test_suite_ids
                 ],
             ],
             style={
@@ -1838,7 +1838,7 @@ def build_test_layout(
             *([build_disclaimer(disclaimer)] if disclaimer else []),
             build_benchmark_credit_components(
                 credits,
-                framework_ids=framework_ids,
+                test_suite_ids=test_suite_ids,
                 name=name,
             ),
         ]

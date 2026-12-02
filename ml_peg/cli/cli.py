@@ -140,23 +140,23 @@ def complete_models(ctx: Context, incomplete: str) -> list[str]:
     ]
 
 
-def get_frameworks() -> tuple[str, ...]:
+def get_test_suites() -> tuple[str, ...]:
     """
-    Get available MLIP framework ids.
+    Get available MLIP test suite ids.
 
     Returns
     -------
     tuple[str, ...]
-        Tuple of "*" followed by sorted framework ids from the framework registry.
+        Tuple of "*" followed by sorted test suite ids from the test suite registry.
     """
-    frameworks = safe_load((APP_ROOT / "utils" / "frameworks.yml").read_text())
-    return ("*",) + tuple(sorted(frameworks))
+    test_suites = safe_load((APP_ROOT / "utils" / "test_suites.yml").read_text())
+    return ("*",) + tuple(sorted(test_suites))
 
 
 AnalysisCategories = Literal[(get_categories(ANALYSIS_ROOT, "analyse"))]
 AppCategories = Literal[(get_categories(APP_ROOT, "app"))]
 CalcCategories = Literal[(get_categories(CALCS_ROOT, "calc"))]
-Frameworks = Literal[(get_frameworks())]
+TestSuites = Literal[(get_test_suites())]
 
 
 app = Typer(
@@ -277,10 +277,10 @@ def run_calcs(
             autocompletion=complete_test,
         ),
     ] = "*",
-    framework: Annotated[
-        Frameworks,
+    test_suite: Annotated[
+        TestSuites,
         Option(
-            help="MLIP framework to run calculations for. Default is all frameworks.",
+            help="MLIP test suite to run calculations for. Default is all test suites.",
             case_sensitive=False,
         ),
     ] = "*",
@@ -321,9 +321,9 @@ def run_calcs(
     test
         Test to run calculation for. Default is `*`, corresponding to all tests in the
         category.
-    framework
-        MLIP framework to run calculations for. Default is `*`, corresponding to all
-        frameworks.
+    test suite
+        MLIP test suite to run calculations for. Default is `*`, corresponding to all
+        test suites.
     run_mock
         Whether to run mock calculations. Default is `True`.
     mock_only
@@ -371,8 +371,8 @@ def run_calcs(
     if models_file:
         options.extend(["--models-file", models_file])
 
-    if framework != "*":
-        options.extend(["--framework", framework])
+    if test_suite != "*":
+        options.extend(["--test-suite", test_suite])
 
     # Parse any custom options to pytest
     options.extend(ctx.args)
@@ -412,10 +412,10 @@ def run_analysis(
             autocompletion=complete_test,
         ),
     ] = "*",
-    framework: Annotated[
-        Frameworks,
+    test_suite: Annotated[
+        TestSuites,
         Option(
-            help="MLIP framework to run analysis for. Default is all frameworks.",
+            help="MLIP test suite to run analysis for. Default is all test suites.",
             case_sensitive=False,
         ),
     ] = "*",
@@ -447,9 +447,9 @@ def run_analysis(
     test
         Test to run analysis for. Default is `*`, corresponding to all tests in the
         category.
-    framework
-        MLIP framework to run analysis for. Default is `*`, corresponding to all
-        frameworks.
+    test suite
+        MLIP test suite to run analysis for. Default is `*`, corresponding to all
+        test suites.
     update
         Whether to update saved tables and plots, preserving results for models not
         being analysed, rather than overwriting them. Default is `False`.
@@ -476,8 +476,8 @@ def run_analysis(
     if models_file:
         options.extend(["--models-file", models_file])
 
-    if framework != "*":
-        options.extend(["--framework", framework])
+    if test_suite != "*":
+        options.extend(["--test-suite", test_suite])
 
     if update:
         options.extend(["--update"])

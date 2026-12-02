@@ -127,10 +127,10 @@ any role, may be omitted or ``null``, and does not alter the exported BibTeX.
 - ``inspired_by``: work the benchmark builds on rather than is taken from.
 - ``reference_data``: the source of the reference dataset.
 - ``reference_method``: the method used to calculate the reference values.
-- ``upstream_framework``: the framework the benchmark was adapted from.
+- ``upstream_test_suite``: the test suite the benchmark was adapted from.
 
-Registered source frameworks (``type: framework``) are added automatically to a
-benchmark's references using its framework tags. An existing reference with the
+Registered source test suites (``type: test_suite``) are added automatically to a
+benchmark's references using its test suite tags. An existing reference with the
 same key, title, or DOI/URL is kept instead of adding a duplicate. Paper tags are
 not added automatically. Record their references explicitly in ``citations.yml``.
 
@@ -146,10 +146,10 @@ References without BibTeX still require ``key``, ``title``, ``authors`` and
 
 The app offers a copyable BibTeX preview and
 ``.bib`` download for each benchmark, plus downloads for categories, source
-frameworks, and the whole site. Group downloads ignore model and element filters
+test suites, and the whole site. Group downloads ignore model and element filters
 and deduplicate shared references. Missing BibTeX is listed explicitly and is
-not generated from the display metadata. Source frameworks can select their own
-record with ``bibtex_key`` in ``ml_peg/app/utils/frameworks.yml``.
+not generated from the display metadata. Source test suites can select their own
+record with ``bibtex_key`` in ``ml_peg/app/utils/test_suites.yml``.
 
 ``year``, ``doi``, and ``url`` may be ``null``. A DOI takes precedence over a URL
 when both are supplied.
@@ -700,14 +700,14 @@ but less standard plots/interactions will need setting up.
 
 For now, please contact us to help with this process.
 
-Framework credit and custom group tags
+Test suite credit and custom group tags
 ++++++++++++++++++++++++++++++++++++++
 
-If a benchmark comes from an external benchmarking framework (for example, MLIP Audit),
+If a benchmark comes from an external benchmarking test suite (for example, MLIP Audit),
 or you want to group benchmarks by a custom category (such as those involved in a
-paper), you can add a framework credit tag as follows:
+paper), you can add a test suite credit tag as follows:
 
-1. Add/update the framework entry in ``ml_peg/app/utils/frameworks.yml``.
+1. Add/update the test suite entry in ``ml_peg/app/utils/test_suites.yml``.
 
 .. code-block:: yaml
 
@@ -718,13 +718,13 @@ paper), you can add a framework credit tag as follows:
     url: "https://huggingface.co/spaces/InstaDeepAI/mlipaudit-leaderboard"
     logo: "https://raw.githubusercontent.com/instadeepai/mlipaudit/mlpeg-migration/InstaDeep_Logo.png"
 
-2. Set ``framework_ids`` in the benchmark app constructor. This accepts either a
-   single framework identifier or a sequence of them, so a benchmark can belong to
-   multiple frameworks at once.
+2. Set ``test_suite_ids`` in the benchmark app constructor. This accepts either a
+   single test suite identifier or a sequence of them, so a benchmark can belong to
+   multiple test suites at once.
 
    The app constructor also provides a ``include_ml_peg`` parameter. This is ``True``
    by default, which automatically adds the built-in ``ml_peg`` tag to benchmarks, so
-   ``framework_ids`` only needs to list *additional* or *alternative* frameworks. If
+   ``test_suite_ids`` only needs to list *additional* or *alternative* test suites. If
    you want to omit this tag, set ``include_ml_peg=False``.
 
    For example:
@@ -735,7 +735,7 @@ paper), you can add a framework credit tag as follows:
     return SomeBenchmarkApp(
         name="SomeBenchmark",
         ...,
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         include_ml_peg=False,
     )
 
@@ -744,7 +744,7 @@ paper), you can add a framework credit tag as follows:
     return SomeBenchmarkApp(
         name="SomeBenchmark",
         ...,
-        framework_ids=["mlip_audit", "mace-multihead"],
+        test_suite_ids=["mlip_audit", "mace-multihead"],
         include_ml_peg=False,
     )
 
@@ -752,19 +752,19 @@ paper), you can add a framework credit tag as follows:
     return SomeBenchmarkApp(
         name="SomeBenchmark",
         ...,
-        framework_ids="mace-multihead",
+        test_suite_ids="mace-multihead",
     )
 
-That is all that is required. The benchmark header shows one badge per framework,
-and the additional framework pages for non-default frameworks are populated
+That is all that is required. The benchmark header shows one badge per test suite,
+and the additional test suite pages for non-default test suites are populated
 automatically from this metadata.
 
-Framework sections group matching benchmarks by category, omit the category
+Test suite sections group matching benchmarks by category, omit the category
 summary table, and reuse the same benchmark tables and controls. Updating
 weights or thresholds there therefore updates the same benchmark views shown in
 the category pages.
 
 The ``logo`` field is optional. It can point to a remote image URL or a local
-Dash asset path such as ``/assets/frameworks/my_framework_logo.png``. Use a
+Dash asset path such as ``/assets/test_suites/my_test_suite_logo.png``. Use a
 browser-supported image format such as ``.svg``, ``.png``, or ``.jpg``/``.jpeg``.
 ``.pdf`` is not supported. For best results, use a square logo image.

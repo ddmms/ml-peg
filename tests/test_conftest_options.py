@@ -143,7 +143,7 @@ def test_very_slow():
 """
 
 
-FRAMEWORK_TESTS = """
+TEST_SUITE_TESTS = """
 import pytest
 
 
@@ -151,12 +151,12 @@ def test_unmarked():
     pass
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_polar():
     pass
 
 
-@pytest.mark.framework("mlip_arena")
+@pytest.mark.test_suite("mlip_arena")
 def test_arena():
     pass
 """
@@ -361,15 +361,15 @@ def test_models_file_default(tmp_path):
     "options, selected",
     (
         ((), ("test_unmarked", "test_polar", "test_arena")),
-        (("--framework", "mace-polar-1"), ("test_polar",)),
-        (("--framework", "mace-polar-1,mlip_arena"), ("test_polar", "test_arena")),
+        (("--test-suite", "mace-polar-1"), ("test_polar",)),
+        (("--test-suite", "mace-polar-1,mlip_arena"), ("test_polar", "test_arena")),
         # Whitespace and empty entries in the list are ignored
-        (("--framework", " mlip_arena, "), ("test_arena",)),
+        (("--test-suite", " mlip_arena, "), ("test_arena",)),
     ),
 )
-def test_framework_option(tmp_path, options, selected):
+def test_suite_option(tmp_path, options, selected):
     """
-    Test --framework only runs tests marked with the requested framework(s).
+    Test --test-suite only runs tests marked with the requested test suite(s).
 
     Parameters
     ----------
@@ -380,7 +380,7 @@ def test_framework_option(tmp_path, options, selected):
     selected
         Tests expected to be selected. All other tests must be deselected.
     """
-    result = run_pytest(tmp_path, FRAMEWORK_TESTS, *options)
+    result = run_pytest(tmp_path, TEST_SUITE_TESTS, *options)
 
     assert outcomes(result) == dict.fromkeys(selected, "PASSED")
     deselected = 3 - len(selected)
@@ -451,7 +451,7 @@ def test_cli_model_options(pytest_args, command, tmp_path):
             "mace-mp-0a,mace-mpa-0",
             "--models-file",
             str(models_file),
-            "--framework",
+            "--test-suite",
             "mace-polar-1",
         ],
     )
@@ -459,7 +459,7 @@ def test_cli_model_options(pytest_args, command, tmp_path):
 
     assert pytest_args[pytest_args.index("--models") + 1] == "mace-mp-0a,mace-mpa-0"
     assert pytest_args[pytest_args.index("--models-file") + 1] == str(models_file)
-    assert pytest_args[pytest_args.index("--framework") + 1] == "mace-polar-1"
+    assert pytest_args[pytest_args.index("--test-suite") + 1] == "mace-polar-1"
 
 
 @pytest.mark.parametrize("command", ("calc", "analyse"))
@@ -477,7 +477,7 @@ def test_cli_model_option_defaults(pytest_args, command):
     result = runner.invoke(app, [command])
     assert result.exit_code == 0, result.output
 
-    for option in ("--models", "--models-file", "--framework"):
+    for option in ("--models", "--models-file", "--test-suite"):
         assert option not in pytest_args
 
 

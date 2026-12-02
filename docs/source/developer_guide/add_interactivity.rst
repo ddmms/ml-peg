@@ -3,7 +3,7 @@ Adding new interactivity
 ========================
 
 When changing app controls or callbacks, add regression tests for the affected
-behaviour. Check exact benchmark, category, framework and overall scores, not
+behaviour. Check exact benchmark, category, test suite and overall scores, not
 just whether a value changes. Check that edits survive navigation and interact
 correctly with model and element filters.
 

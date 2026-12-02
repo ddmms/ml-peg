@@ -171,7 +171,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_water_density(metrics: dict[str, dict]) -> None:
     """
     Run water density test.
