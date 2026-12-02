@@ -14,7 +14,7 @@ from .test_propagation import A, B, edit, score, visit
 
 
 def set_model_visible(page, model, visible):
-    """Toggle one of the three fixture models through the real dropdown."""
+    """Toggle one of the fixture models through the real dropdown."""
     if not page.locator("#model-filter-checklist").is_visible():
         page.get_by_text("Visible models", exact=True).click()
     select_model(page, model, visible)
@@ -101,9 +101,10 @@ def test_order_filter_sort_and_navigation(ready_page, page_errors):
     wait_order(page, table, order)
     # Column sorting overrides the random base order and survives model filtering.
     sorter = page.locator(f'#{table} th[data-dash-column="Score"] .column-header--sort')
+    before_sort = rows(page, table)
     sorter.click()
-    valid = [r for r in baseline if not math.isnan(float(r["Score"]))]
-    missing = [r for r in baseline if math.isnan(float(r["Score"]))]
+    valid = [r for r in before_sort if not math.isnan(float(r["Score"]))]
+    missing = [r for r in before_sort if math.isnan(float(r["Score"]))]
     ascending = sorted(valid, key=lambda row: float(row["Score"])) + missing
     wait_order(page, table, [row["MLIP"] for row in ascending])
     set_model_visible(page, B, False)
@@ -130,7 +131,11 @@ def test_order_filter_sort_and_navigation(ready_page, page_errors):
     order = random_names(page, baseline)
     visit(page, "/category/alpha")
     wait_order(page, "B1-table", order)
-    wait_order(page, "Alpha-summary-table", [name for name in order if name in (A, B)])
+    wait_order(
+        page,
+        "Alpha-summary-table",
+        [name for name in order if name in (A, B, "mace-omat-0")],
+    )
     raw = {row["MLIP"]: row for row in rows(page, "B1-table")}
     edit(page, "B1-table-M1-input", 3)
     score(page, "B1-table", 0.65)
@@ -149,31 +154,34 @@ def test_metric_sort_reset_empty_selection_and_tooltips(ready_page, page_errors)
     page = ready_page
     visit(page, "/category/alpha")
     table = "B1-table"
-    wait_order(page, table, [A, B, "mace-mpa-0"])
+    wait_order(page, table, [A, B, "mace-mpa-0", "mace-omat-0"])
     baseline = rows(page, table)
     expected = {row["MLIP"]: row for row in baseline}
     metric_sort = page.locator(
         f'#{table} th[data-dash-column="M2"] .column-header--sort'
     )
     metric_sort.click()
-    wait_order(page, table, [B, A, "mace-mpa-0"])
+    wait_order(page, table, [B, A, "mace-omat-0", "mace-mpa-0"])
     assert {row["MLIP"]: row for row in rows(page, table)} == expected
     # Reset A–Z works even when the radio selection was already alphabetical.
     page.locator("#model-order-reshuffle").click()
-    wait_order(page, table, [A, B, "mace-mpa-0"])
+    wait_order(page, table, [A, B, "mace-mpa-0", "mace-omat-0"])
     page.locator('#model-order-mode input[value="random"]').check()
     page.wait_for_function(
         "JSON.parse(sessionStorage.getItem('model-order-store'))?.mode === 'random'"
     )
-    wait_order(page, table, random_names(page, baseline))
+    random_order = random_names(page, baseline)
+    wait_order(page, table, random_order)
+    tied = [name for name in random_order if name in (A, "mace-omat-0")]
     metric_sort.click()
-    wait_order(page, table, [B, A, "mace-mpa-0"])
+    wait_order(page, table, [B, *tied, "mace-mpa-0"])
     metric_sort.click()
-    wait_order(page, table, [A, B, "mace-mpa-0"])
+    descending = [*tied, B, "mace-mpa-0"]
+    wait_order(page, table, descending)
     set_model_visible(page, A, False)
-    wait_order(page, table, [B, "mace-mpa-0"])
+    wait_order(page, table, [name for name in descending if name != A])
     set_model_visible(page, A, True)
-    wait_order(page, table, [A, B, "mace-mpa-0"])
+    wait_order(page, table, descending)
     seed = page.evaluate("sessionStorage.getItem('model-order-store')")
     page.locator("#model-order-reshuffle").click()
     page.wait_for_function(
