@@ -14,6 +14,7 @@ import pytest
 
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
+    DISABLE_ENV_VAR,
     MAX_UNIQUE_WARNINGS,
     SCHEMA_VERSION,
     _module_version,
@@ -21,6 +22,7 @@ from ml_peg.calcs.utils.run_log import (
     end_run,
     log_path,
     log_run,
+    logging_disabled,
     start_run,
     summarise_warnings,
 )
@@ -332,3 +334,99 @@ def test_plugin_disabled(benchmark):
     """
     run_benchmark(TEMPORARY_SCRIPT, "--no-run-log")
     assert not benchmark.exists()
+
+
+#: Benchmark logging itself via log_run, as mlipx benchmarks do from a dvc subprocess.
+LOG_RUN_SCRIPT = '''
+"""Temporary benchmark logging itself, rather than through the plugin."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ml_peg.calcs.utils.run_log import log_run
+
+OUT_PATH = Path(r"{out_path}")
+
+
+def test_tmp_log_run():
+    """Run a fake calculation that logs itself."""
+    with log_run(OUT_PATH, "node", "tmp_run_log_category/tmp_run_log_test"):
+        pass
+'''
+
+
+@pytest.fixture
+def log_run_benchmark(tmp_path):
+    """
+    Write a temporary benchmark that logs itself, rather than through the plugin.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+
+    Yields
+    ------
+    Path
+        Output directory the temporary benchmark writes its logs to.
+    """
+    out_path = tmp_path / "outputs"
+    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    TEMPORARY_SCRIPT.write_text(
+        LOG_RUN_SCRIPT.format(out_path=out_path), encoding="utf8"
+    )
+    try:
+        yield out_path
+    finally:
+        shutil.rmtree(TEMPORARY_BENCHMARK.parent)
+
+
+def test_log_run_disabled_by_option(log_run_benchmark):
+    """
+    Test that --no-run-log turns off logging that benchmarks do themselves.
+
+    The plugin is not loaded into the subprocess dvc runs mlipx benchmarks in, so
+    the option has to reach `log_run` rather than only the plugin.
+
+    Parameters
+    ----------
+    log_run_benchmark
+        Output directory of the temporary benchmark.
+    """
+    assert run_benchmark(TEMPORARY_SCRIPT).returncode == 0
+    assert log_path(log_run_benchmark, "node").exists()
+
+    shutil.rmtree(log_run_benchmark)
+    assert run_benchmark(TEMPORARY_SCRIPT, "--no-run-log").returncode == 0
+    assert not log_run_benchmark.exists()
+
+
+def test_log_run_disabled_by_environment(tmp_path, monkeypatch):
+    """
+    Test that logging can be turned off for a process that pytest does not run.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    monkeypatch.setenv(DISABLE_ENV_VAR, "1")
+    assert logging_disabled()
+    with log_run(tmp_path, "model", "category/test"):
+        pass
+    assert not log_path(tmp_path, "model").exists()
+
+    # Warnings and exceptions are still left to propagate untouched
+    with pytest.warns(UserWarning, match="still warned"):
+        with log_run(tmp_path, "model", "category/test"):
+            warn("still warned", stacklevel=2)
+    with pytest.raises(RuntimeError, match="still raised"):
+        with log_run(tmp_path, "model", "category/test"):
+            raise RuntimeError("still raised")
+    assert not log_path(tmp_path, "model").exists()
+
+    monkeypatch.setenv(DISABLE_ENV_VAR, "0")
+    assert not logging_disabled()

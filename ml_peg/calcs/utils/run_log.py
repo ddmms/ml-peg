@@ -44,6 +44,23 @@ MAX_TRACEBACK_CHARS = 4000
 #: Packages whose installed versions affect results for every model.
 CORE_PACKAGES = ("ase", "numpy", "torch")
 
+#: Environment variable disabling run logging. Set by the ``--no-run-log`` option,
+#: as benchmarks built on mlipx are run by dvc in a subprocess, which no pytest
+#: option can reach.
+DISABLE_ENV_VAR = "ML_PEG_NO_RUN_LOG"
+
+
+def logging_disabled() -> bool:
+    """
+    Check whether run logging has been turned off.
+
+    Returns
+    -------
+    bool
+        Whether `DISABLE_ENV_VAR` is set to anything but "0" or the empty string.
+    """
+    return os.environ.get(DISABLE_ENV_VAR, "") not in ("", "0")
+
 
 def benchmark_id(path: Path) -> str | None:
     """
@@ -668,7 +685,9 @@ def log_run(
     """
     Log a calculation that pytest does not run directly, such as a zntrack node.
 
-    Warnings raised within the block are captured alongside the outcome.
+    Warnings raised within the block are captured alongside the outcome. Does
+    nothing if logging has been turned off, as these calculations run in a
+    subprocess that the pytest plugin is not loaded into.
 
     Parameters
     ----------
@@ -688,6 +707,10 @@ def log_run(
         Yielded while the calculation runs.
     """
     import traceback as traceback_module
+
+    if logging_disabled():
+        yield
+        return
 
     path = start_run(out_path, model_name, benchmark, params)
     counts: Counter[tuple[str, str]] = Counter()

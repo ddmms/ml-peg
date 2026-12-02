@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterator
+from os import environ
 from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
@@ -13,11 +14,13 @@ from pytest import Config, Item, Parser, fixture, hookimpl, mark
 
 from ml_peg import models
 from ml_peg.calcs.utils.run_log import (
+    DISABLE_ENV_VAR,
     Status,
     benchmark_id,
     end_run,
     format_error,
     format_warning,
+    logging_disabled,
     start_run,
 )
 
@@ -93,7 +96,10 @@ def pytest_addoption(parser: Parser) -> None:
         "--no-run-log",
         action="store_true",
         default=False,
-        help="Do not record run logs in benchmark output directories",
+        help=(
+            "Do not record run logs in benchmark output directories. May also be "
+            "set by exporting ML_PEG_NO_RUN_LOG=1."
+        ),
     )
 
 
@@ -323,7 +329,12 @@ def pytest_configure(config: Config) -> None:
     models.run_mock = config.getoption("--run-mock")
     models.mock_only = config.getoption("--mock-only")
 
-    if not config.getoption("--no-run-log"):
+    # Set in the environment, not just read from the option, so that it reaches
+    # benchmarks that dvc runs in a subprocess, which log themselves via log_run
+    if config.getoption("--no-run-log"):
+        environ[DISABLE_ENV_VAR] = "1"
+
+    if not logging_disabled():
         config.pluginmanager.register(RunLogger())
 
 
