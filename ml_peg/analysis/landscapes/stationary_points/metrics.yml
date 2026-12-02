@@ -143,20 +143,30 @@ metrics:
   # Judgement calls against the scale of the modes measured: the softest third of
   # the reference modes has a median curvature of 2.7 eV/Å² (what a model with zero
   # curvature there would score), so 0.02 and 0.2 eV/Å² are about 1% and 7% of it.
+  # Not scored until the reference Hessians are at the OMol25 level, so good and bad
+  # only colour the column: wB97M-V/def2-TZVPD, the OMol25 level of theory, itself
+  # scores 0.076 eV/Å² against these ωB97X/6-31G(d) Hessians, where the best models
+  # sit, so for now this mostly measures the gap between the two levels.
   Soft mode curvature error:
     good: 0.02
     bad: 0.2
     unit: eV/Å²
-    tooltip: "Absolute eigenvalue error over the softest third of the modes, where a landscape lives. Absolute rather than relative because these eigenvalues approach zero."
+    weight: 0
+    tooltip: "Absolute eigenvalue error over the softest third of the modes, where a landscape lives. Absolute rather than relative because these eigenvalues approach zero. Not scored for now: ωB97M-V/def2-TZVPD, the OMol25 level of theory, itself scores 0.076 eV/Å² against these ωB97X/6-31G(d) Hessians, so this mostly measures the gap between the two levels."
     level_of_theory: ωB97X/6-31G(d)
   # good: 1, agreement. bad: 0.44, what a model that knows nothing scores: the
   # best single imaginary eigenvalue predicted for every saddle. The reference
   # values span three orders of magnitude (-0.003 to -9.2 eV/Å², median -0.16),
   # and the best constant (-0.10) is typically a factor of 2 off. A model scoring
-  # below it has no skill here.
+  # below it has no skill here. Not scored until the reference Hessians are at the
+  # OMol25 level, so good and bad only colour the column: wB97M-V/def2-TZVPD itself
+  # scores 0.44 against these, its barrier tops flatter at all 41 saddles where it
+  # has the reaction mode (median factor 2.3), so a perfect model of the OMol25 level
+  # would show no skill here either.
   Reaction mode curvature:
     good: 1.0
     bad: 0.44
     unit: ratio
-    tooltip: "The model's imaginary eigenvalue over DFT's, folded as min(r, 1/r) at each transition state where the model has the reaction mode (see Reaction modes present), so a barrier top twice too sharp or twice too flat both read 0.5. Click for the unfolded ratios: above 1 is too sharp, below 1 too flat. The curvature along the reaction coordinate, a proxy for the imaginary frequency that enters the tunnelling correction and the TST prefactor (these Hessians are Cartesian, not mass-weighted). A single constant predicted for every saddle scores 0.44, so a model at or below that shows no skill here."
+    weight: 0
+    tooltip: "The model's imaginary eigenvalue over DFT's, folded as min(r, 1/r) at each transition state where the model has the reaction mode (see Reaction modes present), so a barrier top twice too sharp or twice too flat both read 0.5. Click for the unfolded ratios: above 1 is too sharp, below 1 too flat. The curvature along the reaction coordinate, a proxy for the imaginary frequency that enters the tunnelling correction and the TST prefactor (these Hessians are Cartesian, not mass-weighted). A single constant predicted for every saddle scores 0.44, so a model at or below that shows no skill here. Not scored for now: ωB97M-V/def2-TZVPD, the OMol25 level of theory, itself scores 0.44 against these ωB97X/6-31G(d) Hessians, so this mostly measures the gap between the two levels."
     level_of_theory: ωB97X/6-31G(d)
