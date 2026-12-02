@@ -1140,7 +1140,6 @@ def get_struct_info(
     include_filenames: bool = False,
     include_dirs: bool = False,
     per_file_info: dict[str, Callable[[list[Atoms]], Any]] | None = None,
-    unreadable_info: Callable[[Path], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Get info from structure files and optionally write out info structures.
@@ -1182,9 +1181,6 @@ def get_struct_info(
     per_file_info
         Per-file info extractors. Each callable receives all frames from the file
         and should return one value to append. Default is None.
-    unreadable_info
-        Optional metadata for a single selected frame when its file cannot be read.
-        Missing keys receive None and unknown elements receive an empty list.
 
     Returns
     -------
@@ -1230,25 +1226,11 @@ def get_struct_info(
         if include_dirs:
             info["dirs"].append(file.parent.name)
 
-        try:
-            structs = read(file, index=index)
-            if isinstance(structs, Atoms):
-                structs = [structs]
-            if per_file_info:
-                all_structs = structs if index == ":" else read(file, index=":")
-        except Exception as exc:
-            if unreadable_info is None or not isinstance(index, int):
-                raise
-            fallback = unreadable_info(file)
-            warn(f"Could not read {file}: {exc}", stacklevel=2)
-            for key in info_keys:
-                info[key].append(fallback.get(key))
-            info["elements"].append(fallback.get("elements", []))
-            for key in per_file_info:
-                info[key].append(None)
-            continue
-
+        structs = read(file, index=index)
+        if isinstance(structs, Atoms):
+            structs = [structs]
         if per_file_info:
+            all_structs = structs if index == ":" else read(file, index=":")
             if isinstance(all_structs, Atoms):
                 all_structs = [all_structs]
             for key, extractor in per_file_info.items():

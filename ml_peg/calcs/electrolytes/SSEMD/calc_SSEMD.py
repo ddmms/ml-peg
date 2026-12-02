@@ -99,6 +99,47 @@ def get_systems(data_dir: Path) -> Generator[tuple[Path, float, str], None, None
         yield temp_dir, temperature, system_name
 
 
+def ssemd_input_dir() -> Path:
+    """
+    Get the cached SSEMD reference dataset.
+
+    Returns
+    -------
+    Path
+        Extracted dataset directory.
+    """
+    return (
+        download_s3_data(
+            key="inputs/electrolytes/SSEMD/SSEMD.zip", filename="SSEMD.zip"
+        )
+        / "SSEMD"
+    )
+
+
+def system_info(systems) -> dict[str, list]:
+    """
+    Read the system labels and elements from the reference POSCARs.
+
+    Parameters
+    ----------
+    systems
+        Reference systems in calculation order.
+
+    Returns
+    -------
+    dict[str, list]
+        Aligned system names and element lists for the app.
+    """
+    names, elements = [], []
+    for directory, _, name in systems:
+        atoms = io.read(directory / "POSCAR", format="vasp")
+        names.append(name)
+        elements.append(sorted(set(atoms.get_chemical_symbols())))
+    if len(names) != N_SYSTEMS or len(set(names)) != N_SYSTEMS:
+        raise ValueError(f"Expected {N_SYSTEMS} distinct SSEMD reference systems")
+    return {"system": names, "elements": elements}
+
+
 def system_output_dir(root: Path, model: str, system: str) -> Path:
     """
     Organise a system's outputs before starting or resuming its calculation.
@@ -152,15 +193,15 @@ def test_ssemd_benchmark(mlip: tuple[str, Any], system_id: int) -> None:
     timestep: float = DELTA_T_FS * units.fs
     tdamp: float = 100 * timestep
 
-    data_dir = (
-        download_s3_data(
-            key="inputs/electrolytes/SSEMD/SSEMD.zip",
-            filename="SSEMD.zip",
-        )
-        / "SSEMD"
-    )
-
-    systems = list(get_systems(data_dir=data_dir))
+    systems = list(get_systems(ssemd_input_dir()))
+    info_path = OUT_PATH / "systems.json"
+    if not info_path.exists():
+        OUT_PATH.mkdir(parents=True, exist_ok=True)
+        contents = json.dumps(system_info(systems))
+        with NamedTemporaryFile(mode="w", dir=OUT_PATH, delete=False) as tmp:
+            temp_path = Path(tmp.name)
+            tmp.write(contents)
+        temp_path.replace(info_path)
 
     poscar_dir, temperature, system_name = systems[system_id]
     poscar_file: Path = poscar_dir / "POSCAR"
