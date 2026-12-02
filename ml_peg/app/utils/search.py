@@ -1,4 +1,4 @@
-"""Sidebar search box for jumping to a category, framework or benchmark."""
+"""Sidebar search box for jumping to a category, test suite or benchmark."""
 
 from __future__ import annotations
 
@@ -43,8 +43,8 @@ def build_search_box() -> Div:
 
 def build_search_entries(
     category_paths: dict[str, str],
-    framework_paths: dict[str, str],
-    framework_labels: dict[str, str],
+    test_suite_paths: dict[str, str],
+    test_suite_labels: dict[str, str],
     category_views: dict[str, dict[str, object]],
 ) -> list[dict[str, str]]:
     """
@@ -54,10 +54,10 @@ def build_search_entries(
     ----------
     category_paths
         Mapping of category title to its URL path.
-    framework_paths
-        Mapping of framework ID to its URL path.
-    framework_labels
-        Mapping of framework ID to display label.
+    test_suite_paths
+        Mapping of test suite ID to its URL path.
+    test_suite_labels
+        Mapping of test suite ID to display label.
     category_views
         Category metadata, used for the benchmarks within each category.
 
@@ -73,11 +73,11 @@ def build_search_entries(
 
     entries.extend(
         {
-            "label": framework_labels[framework_id],
-            "kind": "Framework",
-            "href": framework_path,
+            "label": test_suite_labels[test_suite_id],
+            "kind": "Test suite",
+            "href": test_suite_path,
         }
-        for framework_id, framework_path in framework_paths.items()
+        for test_suite_id, test_suite_path in test_suite_paths.items()
     )
 
     # benchmarks link to their category page with the card name in the hash

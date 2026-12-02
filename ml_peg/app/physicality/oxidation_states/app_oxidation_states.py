@@ -75,5 +75,5 @@ def get_app() -> FeOxidationStatesApp:
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
         info_path=DATA_PATH / "info.json",
-        framework_ids="mace-polar-1",
+        test_suite_ids="mace-polar-1",
     )

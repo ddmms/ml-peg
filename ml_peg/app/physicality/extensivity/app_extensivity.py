@@ -46,7 +46,7 @@ def get_app() -> ExtensivityApp:
     """
     return ExtensivityApp(
         name=BENCHMARK_NAME,
-        framework_ids="mace-multihead",
+        test_suite_ids="mace-multihead",
         description="Extensivity of slab energies, comparing two isolated slabs to the "
         "two slabs with a large separation.",
         docs_url=DOCS_URL,

@@ -175,7 +175,7 @@ def register_summary_table_callbacks(
     prefix
         Selects which top-level summary table these callbacks update, so the same
         logic serves both the overall categories summary ("summary-table") and
-        the frameworks summary ("framework-summary-table"). It is the table's id
+        the test suites summary ("test-suite-summary-table"). It is the table's id
         and the prefix of its `-scores-store`, `-weight-store`, and
         `-computed-store`. Default is "summary-table".
     """
@@ -718,7 +718,7 @@ def register_benchmark_to_group_callback(
     Parameters
     ----------
     all_tables
-        Benchmark tables grouped by group key (category title or framework id).
+        Benchmark tables grouped by group key (category title or test suite id).
     group_to_id
         Mapping of group key to the id-prefix used in its summary table id.
     table_id_suffix
@@ -736,7 +736,7 @@ def register_benchmark_to_group_callback(
             }
 
     # De-duplicate benchmark computed-store Inputs (a benchmark may be in >1 group)
-    # For frameworks, a benchmark can be tagged with several frameworks, and Dash
+    # For test suites, a benchmark can be tagged with several test suites, and Dash
     # errors if the same Input appears twice in one callback, so list each once.
     benchmark_ids: list[str] = []
     seen: set[str] = set()

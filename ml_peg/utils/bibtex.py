@@ -13,7 +13,7 @@ from pybtex.database.output.bibtex import Writer
 from yaml import safe_load
 
 from ml_peg.citations import bibliography
-from ml_peg.utils.citations import FRAMEWORKS_FILE, BenchmarkCredits
+from ml_peg.utils.citations import TEST_SUITES_FILE, BenchmarkCredits
 
 
 class _ParsedBibTeXWriter(Writer):
@@ -66,7 +66,7 @@ def _library() -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
     Returns
     -------
     tuple
-        Records by key and a DOI/URL lookup for source-framework references.
+        Records by key and a DOI/URL lookup for source-test-suite references.
     """
     try:
         data = bibliography.load_bibliography(bibliography.BIBTEX_FILE)
@@ -91,38 +91,38 @@ def _library() -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
 
 
 @lru_cache(maxsize=1)
-def _frameworks(path: Path) -> dict:
+def _test_suites(path: Path) -> dict:
     """
-    Read source-framework metadata once per app process.
+    Read source-test-suite metadata once per app process.
 
     Parameters
     ----------
     path
-        Framework registry path.
+        Test suite registry path.
 
     Returns
     -------
     dict
-        Registered framework and paper metadata.
+        Registered test suite and paper metadata.
     """
     return safe_load(path.read_text()) or {}
 
 
 def collect_bibtex(
     credits: BenchmarkCredits | None,
-    framework_ids: Iterable[str] = (),
+    test_suite_ids: Iterable[str] = (),
     *,
     label: str = "Benchmark",
 ) -> BibTeXExport:
     """
-    Collect supplied benchmark and source-framework records without inventing entries.
+    Collect supplied benchmark and source-test-suite records without inventing entries.
 
     Parameters
     ----------
     credits
-        Raw benchmark metadata before source-framework augmentation, if available.
-    framework_ids
-        Associated tags. Only source frameworks are added automatically.
+        Raw benchmark metadata before source-test-suite augmentation, if available.
+    test_suite_ids
+        Associated tags. Only source test suites are added automatically.
         Paper tags and ML-PEG itself are excluded.
     label
         Benchmark label used when reference metadata is missing.
@@ -134,11 +134,11 @@ def collect_bibtex(
     """
     records, links = _library()
     result = BibTeXExport()
-    registry = _frameworks(FRAMEWORKS_FILE)
+    registry = _test_suites(TEST_SUITES_FILE)
     for citation in credits.citations if credits else ():
         config = (
             registry.get(citation.key, {})
-            if citation.role == "upstream_framework"
+            if citation.role == "upstream_test_suite"
             else {}
         )
         key = (
@@ -154,9 +154,9 @@ def collect_bibtex(
             result.entries[canonical] = text
         else:
             result.missing.add(citation.title)
-    for framework_id in set(framework_ids) - {"ml_peg"}:
-        config = registry.get(framework_id, {})
-        if config.get("type") != "framework":
+    for test_suite_id in set(test_suite_ids) - {"ml_peg"}:
+        config = registry.get(test_suite_id, {})
+        if config.get("type") != "test_suite":
             continue
         url = config.get("paper_url", "")
         key = (
@@ -170,10 +170,10 @@ def collect_bibtex(
         elif url:
             result.missing.add(
                 config.get("citation", {}).get("title")
-                or config.get("label", framework_id)
+                or config.get("label", test_suite_id)
             )
     # A source paper cannot establish completeness when the metadata file failed
-    # to load. An existing empty list may legitimately rely on a framework alone.
+    # to load. An existing empty list may legitimately rely on a test suite alone.
     if credits is None or (
         not credits.citations and not result.entries and not result.missing
     ):

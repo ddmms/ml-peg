@@ -1,6 +1,6 @@
 ml_peg:
   label: ML-PEG
-  type: framework
+  type: test_suite
   color: "#334155"
   text_color: "#ffffff"
   url: "https://github.com/ddmms/ml-peg"
@@ -10,7 +10,7 @@ ml_peg:
 mlip_arena:
   bibtex_key: chiang-2025-mlip-arena
   label: MLIP Arena
-  type: framework
+  type: test_suite
   color: "#0f766e"
   text_color: "#ecfeff"
   url: "https://huggingface.co/spaces/atomind/mlip-arena"
@@ -41,7 +41,7 @@ mlip_arena:
 mlip_audit:
   bibtex_key: wehrhan2025mlipaudit
   label: MLIP Audit
-  type: framework
+  type: test_suite
   color: "#1d4ed8"
   text_color: "#ffffff"
   url: "https://github.com/instadeepai/mlipaudit"
@@ -65,7 +65,7 @@ mlip_audit:
 matbench-discovery:
   bibtex_key: matbench-discovery
   label: Matbench Discovery
-  type: framework
+  type: test_suite
   color: "#061e25"
   text_color: "#ffffff"
   url: "https://matbench-discovery.materialsproject.org"

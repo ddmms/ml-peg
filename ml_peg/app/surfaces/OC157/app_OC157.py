@@ -65,7 +65,7 @@ def get_app() -> OC157App:
     """
     return OC157App(
         name=BENCHMARK_NAME,
-        framework_ids=["mace-multihead", "mace-mp"],
+        test_suite_ids=["mace-multihead", "mace-mp"],
         description=(
             "Performance in predicting relative energies between 3 structures for 157 "
             "molecule-surface combinations."

@@ -53,7 +53,7 @@ def make_slab(
     return slab
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_extensivity(mlip: tuple[str, Any]) -> None:

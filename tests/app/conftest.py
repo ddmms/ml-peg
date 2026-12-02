@@ -46,7 +46,7 @@ FIXTURE_ARCHIVE = BENCHMARK_DATA_DIR / f"ui-fixture-{FIXTURE_VERSION}.zip"
 #                    benchmark every interaction test targets by id.
 #   extensivity      physicality category (weight 1, so the overall score is a
 #                    real weighted mean) and the only mace-multihead benchmark
-#                    here, so /framework/mace-multihead exists.
+#                    here, so /test-suite/mace-multihead exists.
 #   oxidation_states three metrics with experimental levels of theory, and the
 #                    per-cell plot dispatch rather than IONPI19's per-column one.
 #   iron_properties  twelve metric columns and dropdown-driven figures, i.e. the

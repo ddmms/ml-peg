@@ -48,7 +48,7 @@ def default_weight_store_data(table: DataTable) -> dict[str, float]:
 
     Missing values are filled with ``1.0``. The category and overall summary
     weight stores are mounted at the top level of the app, rather than inside an
-    individual page, so a weight changed from one page (such as a framework
+    individual page, so a weight changed from one page (such as a test suite
     page) must still find a complete set for a category page that is not open.
 
     This sets the store's initial data only. A persisted session store replaces
@@ -219,8 +219,8 @@ def weight_input_style() -> dict[str, str]:
     }
 
 
-class _FrameworkEntryRequired(TypedDict):
-    """Keys always present in a framework attribution badge entry."""
+class _TestSuiteEntryRequired(TypedDict):
+    """Keys always present in a test suite attribution badge entry."""
 
     label: str
     type: str
@@ -228,12 +228,12 @@ class _FrameworkEntryRequired(TypedDict):
     text_color: str
 
 
-class FrameworkEntry(_FrameworkEntryRequired, total=False):
+class TestSuiteEntry(_TestSuiteEntryRequired, total=False):
     """
-    Style and link metadata for benchmark framework attribution badges.
+    Style and link metadata for benchmark test suite attribution badges.
 
     Inherits the required style keys and adds the optional link, hover and
-    description metadata, which individual frameworks may omit.
+    description metadata, which individual test suites may omit.
     """
 
     url: str
@@ -1310,53 +1310,53 @@ def load_model_registry_configs() -> dict[str, Any]:
     return {}
 
 
-def normalize_framework_id(framework_id: str) -> str:
+def normalize_test_suite_id(test_suite_id: str) -> str:
     """
-    Normalize framework identifiers.
+    Normalize test suite identifiers.
 
     Parameters
     ----------
-    framework_id
-        Raw framework identifier from app metadata.
+    test_suite_id
+        Raw test suite identifier from app metadata.
 
     Returns
     -------
     str
-        Normalized framework identifier.
+        Normalized test suite identifier.
 
     Raises
     ------
     ValueError
-        If ``framework_id`` is not a non-empty string.
+        If ``test_suite_id`` is not a non-empty string.
     """
-    if not isinstance(framework_id, str) or not (cleaned := framework_id.strip()):
-        raise ValueError("Framework identifiers must be non-empty strings.")
+    if not isinstance(test_suite_id, str) or not (cleaned := test_suite_id.strip()):
+        raise ValueError("Test suite identifiers must be non-empty strings.")
     return cleaned
 
 
 @lru_cache(maxsize=1)
-def load_framework_registry() -> dict[str, FrameworkEntry]:
+def load_test_suite_registry() -> dict[str, TestSuiteEntry]:
     """
-    Load framework badge metadata from ``frameworks.yml``.
+    Load test suite badge metadata from ``test_suites.yml``.
 
     Returns
     -------
-    dict[str, FrameworkEntry]
-        Mapping of framework IDs to display configuration.
+    dict[str, TestSuiteEntry]
+        Mapping of test suite IDs to display configuration.
     """
-    registry: dict[str, FrameworkEntry] = {}
-    config_path = Path(__file__).with_name("frameworks.yml")
+    registry: dict[str, TestSuiteEntry] = {}
+    config_path = Path(__file__).with_name("test_suites.yml")
     with config_path.open(encoding="utf8") as handle:
         loaded = yaml.safe_load(handle)
 
     if not isinstance(loaded, dict):
-        raise ValueError("frameworks.yml must map framework IDs to config entries.")
+        raise ValueError("test_suites.yml must map test suite IDs to config entries.")
 
-    for framework_id, raw_entry in loaded.items():
-        normalized_id = normalize_framework_id(framework_id)
+    for test_suite_id, raw_entry in loaded.items():
+        normalized_id = normalize_test_suite_id(test_suite_id)
         if not isinstance(raw_entry, dict):
             raise ValueError(
-                f"frameworks.yml entry for '{normalized_id}' must be a dictionary."
+                f"test_suites.yml entry for '{normalized_id}' must be a dictionary."
             )
         try:
             label = raw_entry["label"].strip()
@@ -1364,12 +1364,12 @@ def load_framework_registry() -> dict[str, FrameworkEntry]:
             text_color = raw_entry["text_color"].strip()
         except (KeyError, AttributeError) as exc:
             raise ValueError(
-                f"frameworks.yml entry for '{normalized_id}' must include string "
+                f"test_suites.yml entry for '{normalized_id}' must include string "
                 "'label', 'color', and 'text_color' fields."
             ) from exc
         if not label or not color or not text_color:
             raise ValueError(
-                f"frameworks.yml entry for '{normalized_id}' contains empty "
+                f"test_suites.yml entry for '{normalized_id}' contains empty "
                 "'label', 'color', or 'text_color' values."
             )
 
@@ -1377,10 +1377,10 @@ def load_framework_registry() -> dict[str, FrameworkEntry]:
         entry_type = (
             entry_type.strip()
             if isinstance(entry_type, str) and entry_type.strip()
-            else "framework"
+            else "test_suite"
         )
 
-        registry_entry: FrameworkEntry = {
+        registry_entry: TestSuiteEntry = {
             "label": label,
             "type": entry_type,
             "color": color,
@@ -1409,51 +1409,51 @@ def load_framework_registry() -> dict[str, FrameworkEntry]:
     return registry
 
 
-def get_framework_config(framework_id: str) -> FrameworkEntry:
+def get_test_suite_config(test_suite_id: str) -> TestSuiteEntry:
     """
-    Resolve framework metadata for badge and filter rendering.
+    Resolve test suite metadata for badge and filter rendering.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier from benchmark app metadata.
+    test_suite_id
+        Test suite identifier from benchmark app metadata.
 
     Returns
     -------
-    FrameworkEntry
-        Style, label, and optional URL metadata for the framework.
+    TestSuiteEntry
+        Style, label, and optional URL metadata for the test suite.
 
     Raises
     ------
     ValueError
-        If ``framework_id`` is empty or is not present in ``frameworks.yml``.
+        If ``test_suite_id`` is empty or is not present in ``test_suites.yml``.
     """
-    normalized_id = normalize_framework_id(framework_id)
-    registry = load_framework_registry()
+    normalized_id = normalize_test_suite_id(test_suite_id)
+    registry = load_test_suite_registry()
     try:
         return deepcopy(registry[normalized_id])
     except KeyError as exc:
         known_ids = ", ".join(sorted(registry))
         raise ValueError(
-            f"Unknown framework identifier '{normalized_id}'. "
-            f"Known framework IDs: {known_ids}."
+            f"Unknown test suite identifier '{normalized_id}'. "
+            f"Known test suite IDs: {known_ids}."
         ) from exc
 
 
-def framework_sort_key(framework_id: str) -> tuple[int, str]:
+def test_suite_sort_key(test_suite_id: str) -> tuple[int, str]:
     """
-    Sort key ordering frameworks before papers, alphabetically by label within each.
+    Sort key ordering test suites before papers, alphabetically by label within each.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier from benchmark app metadata.
+    test_suite_id
+        Test suite identifier from benchmark app metadata.
 
     Returns
     -------
     tuple[int, str]
-        Group rank (0 for frameworks, 1 for papers) and lowercased label.
+        Group rank (0 for test suites, 1 for papers) and lowercased label.
     """
-    config = get_framework_config(framework_id)
+    config = get_test_suite_config(test_suite_id)
     is_paper = config.get("type") == "paper"
     return (1 if is_paper else 0, config["label"].casefold())
