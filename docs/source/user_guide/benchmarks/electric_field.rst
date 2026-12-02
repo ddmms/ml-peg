@@ -70,13 +70,13 @@ single absolute threshold is meaningful for both:
       - ``bad`` / eV
     * - ``Alkanes MAE``
       - 0
-      - 0.0049783
+      - 0.0049
     * - ``Cumulenes MAE``
       - 0
-      - 0.0873156
+      - 0.0873
     * - ``Total MAE``
       - 0
-      - 0.0461469
+      - 0.0461
 
 A model predicting no response therefore lands just outside ``bad``, and scores
 exactly 0.
