@@ -37,10 +37,9 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.mathjax",
     "sphinx.ext.viewcode",
-    "sphinxcontrib.contentui",
-    "sphinxcontrib.details.directive",
     "sphinx_copybutton",
     "sphinx_autodoc_typehints",
+    "details",
     "model_registry",
 ]
 
