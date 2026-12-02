@@ -1,9 +1,9 @@
 /* Keep a parity plot's y=x guide inside the visible data.
 
-The guide is written into the figure at analysis time spanning every model, so
-on its own it holds the axes at the full range and hiding a model with the
-legend changes nothing. Shrinking it to the models still shown lets Plotly
-autorange to the current selection. */
+The guide is written into the figure at analysis time spanning every model, and
+both axes are clipped to the span it covers, so on their own they hold the axes
+at the full range and hiding a model with the legend changes nothing. Moving the
+guide and the clip together lets Plotly autorange to the current selection. */
 (function () {
   "use strict";
 
@@ -83,6 +83,14 @@ autorange to the current selection. */
     const guide = traces[guideIndex];
     if (guide.x[0] === ends[0] && guide.x[1] === ends[1]) return;
     window.Plotly.restyle(plotNode, {x: [ends], y: [ends]}, [guideIndex]);
+    // Plotly sizes its autorange padding in pixels, so the clip, rather than the
+    // guide, is what keeps the guide reaching the corners of the plot.
+    window.Plotly.relayout(plotNode, {
+      "xaxis.autorangeoptions.clipmin": ends[0],
+      "xaxis.autorangeoptions.clipmax": ends[1],
+      "yaxis.autorangeoptions.clipmin": ends[0],
+      "yaxis.autorangeoptions.clipmax": ends[1],
+    });
   }
 
   // Pages are rebuilt as the user navigates, so plots are bound on first

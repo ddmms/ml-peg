@@ -555,8 +555,8 @@ refer to :doc:`element filtering </developer_guide/filter>` for more details.
     @plot_parity(
         filename=OUT_PATH / "figure_energies.json",
         title="Relative energies",
-        x_label="Predicted energy / eV",
-        y_label="Reference energy / eV",
+        x_label="Reference energy / eV",
+        y_label="Predicted energy / eV",
         hoverdata={
             "Labels": INFO["label"],
         },

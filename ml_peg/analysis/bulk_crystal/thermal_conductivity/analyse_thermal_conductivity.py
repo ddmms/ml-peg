@@ -442,8 +442,8 @@ def kappa_stats() -> dict[str, pd.DataFrame]:
 @plot_parity(
     filename=OUT_PATH / "figure_thermal_conductivity.json",
     title="Thermal Conductivity Parity Plot",
-    x_label="log Predicted κ (W/mK)",
-    y_label="log Reference κ (W/mK)",
+    x_label="log Reference κ (W/mK)",
+    y_label="log Predicted κ (W/mK)",
     hoverdata={
         "System": SYSTEM_NAMES,
         "System ID": SYSTEM_IDS,
@@ -486,8 +486,8 @@ def conductivity(kappa_stats: dict[str, pd.DataFrame]) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_fast_thermal_conductivity.json",
     title="Fast Thermal Conductivity Parity Plot",
-    x_label="log Predicted κ (W/mK)",
-    y_label="log Reference κ (W/mK)",
+    x_label="log Reference κ (W/mK)",
+    y_label="log Predicted κ (W/mK)",
     hoverdata={
         "System": SYSTEM_NAMES,
         "System ID": SYSTEM_IDS,

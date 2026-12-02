@@ -147,8 +147,8 @@ def write_neb_profiles(model_name: str, states: list, references: list) -> None:
     ]
 
     @plot_parity(
-        x_label="MLIP forward barrier / kcal/mol",
-        y_label="DFT forward barrier / kcal/mol",
+        x_label="DFT forward barrier / kcal/mol",
+        y_label="MLIP forward barrier / kcal/mol",
         hoverdata={"Convergence": statuses, "Reaction": reactions},
         symbol_by=statuses,
         group_colors={

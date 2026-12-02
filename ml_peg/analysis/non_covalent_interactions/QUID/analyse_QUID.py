@@ -62,8 +62,8 @@ DISSOCIATION_LABELS = [f for f in INFO["filenames"] if "_" in f]
 @plot_parity(
     filename=OUT_PATH / "figure_quid.json",
     title="Interaction energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={"Labels": INFO["filenames"]},
 )
 def interaction_energies() -> dict[str, list]:

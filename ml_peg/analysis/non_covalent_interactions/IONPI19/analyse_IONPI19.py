@@ -101,8 +101,8 @@ REF_ENERGIES = [
 @plot_parity(
     filename=OUT_PATH / "figure_ionpi19.json",
     title="Energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={
         "Labels": LABELS,
     },

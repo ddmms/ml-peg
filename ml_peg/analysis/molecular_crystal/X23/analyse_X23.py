@@ -49,8 +49,8 @@ INFO = get_struct_info(
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_energies.json",
     title="X23 Lattice Energies",
-    x_label="Predicted lattice energy / kJ/mol",
-    y_label="Reference lattice energy / kJ/mol",
+    x_label="Reference lattice energy / kJ/mol",
+    y_label="Predicted lattice energy / kJ/mol",
     hoverdata={
         "System": INFO["system"],
     },

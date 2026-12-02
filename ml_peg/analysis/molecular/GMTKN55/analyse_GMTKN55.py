@@ -86,8 +86,8 @@ _CATEGORY_LABELS = {
 @plot_parity(
     filename=OUT_PATH / "figure_rel_energies.json",
     title="Relative energies",
-    x_label="Predicted relative energy / kcal/mol",
-    y_label="Reference relative energy / kcal/mol",
+    x_label="Reference relative energy / kcal/mol",
+    y_label="Predicted relative energy / kcal/mol",
     hoverdata={
         "Subset": INFO["subsets"],
         "Category": INFO["categories"],

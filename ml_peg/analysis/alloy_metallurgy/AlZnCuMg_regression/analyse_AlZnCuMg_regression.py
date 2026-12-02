@@ -696,9 +696,9 @@ def write_parity_plot(
     title
         Plot title.
     x_label
-        Predicted-value axis label.
-    y_label
         Reference-value axis label.
+    y_label
+        Predicted-value axis label.
     hoverdata
         Hover labels for the plot points.
     """
@@ -1439,8 +1439,8 @@ def fault_surface_metrics() -> dict[str, dict[str, float]]:
             surface_values,
             filename=OUT_PATH / "figure_surface_energies.json",
             title="Surface energies",
-            x_label="Predicted surface energy / mJ m^-2",
-            y_label="DFT surface energy / mJ m^-2",
+            x_label="DFT surface energy / mJ m^-2",
+            y_label="Predicted surface energy / mJ m^-2",
             hoverdata={"Surface": surface_labels},
         )
         metrics["Surface Energy MAE"] = errors_from_values(surface_values)
@@ -1455,8 +1455,8 @@ def fault_surface_metrics() -> dict[str, dict[str, float]]:
             stacking_values,
             filename=OUT_PATH / "figure_stacking_fault_energies.json",
             title="Stacking-fault energies",
-            x_label="Predicted stacking-fault energy / mJ m^-2",
-            y_label="DFT stacking-fault energy / mJ m^-2",
+            x_label="DFT stacking-fault energy / mJ m^-2",
+            y_label="Predicted stacking-fault energy / mJ m^-2",
             hoverdata={"Fault": stacking_labels},
         )
         metrics["Stacking Fault Energy MAE"] = errors_from_values(stacking_values)
@@ -1500,15 +1500,15 @@ def elastic_metrics() -> dict[str, dict[str, float]]:
             "Bulk Modulus MAE",
             OUT_PATH / "figure_bulk_modulus.json",
             "Bulk moduli",
-            "Predicted bulk modulus / GPa",
             "DFT bulk modulus / GPa",
+            "Predicted bulk modulus / GPa",
         ),
         "g_voigt": (
             "Shear Modulus MAE",
             OUT_PATH / "figure_shear_modulus.json",
             "Shear moduli",
-            "Predicted shear modulus / GPa",
             "DFT shear modulus / GPa",
+            "Predicted shear modulus / GPa",
         ),
     }
     for property_name, plot_spec in plot_specs.items():
@@ -1535,8 +1535,8 @@ def elastic_metrics() -> dict[str, dict[str, float]]:
             elastic_constant_values,
             filename=OUT_PATH / "figure_elastic_constants.json",
             title="Elastic constants",
-            x_label="Predicted elastic constant / GPa",
-            y_label="DFT elastic constant / GPa",
+            x_label="DFT elastic constant / GPa",
+            y_label="Predicted elastic constant / GPa",
             hoverdata={
                 "Elastic constant": multi_property_labels_from_records(
                     records_by_model,
@@ -1558,8 +1558,8 @@ BETA_STRUCTURE_IDS = get_property_structure_ids("angle_beta")
 @plot_parity(
     filename=OUT_PATH / "figure_solute_formation_energy.json",
     title="Solute-referenced formation energies",
-    x_label="Predicted solute-referenced formation energy / eV atom^-1",
-    y_label="DFT solute-referenced formation energy / eV atom^-1",
+    x_label="DFT solute-referenced formation energy / eV atom^-1",
+    y_label="Predicted solute-referenced formation energy / eV atom^-1",
     hoverdata={"OQMD ID": STRUCTURE_IDS},
 )
 def solute_formation_energies() -> dict[str, list[float]]:
@@ -1578,8 +1578,8 @@ def solute_formation_energies() -> dict[str, list[float]]:
 @plot_parity(
     filename=OUT_PATH / "figure_volume_peratom.json",
     title="Volumes per atom",
-    x_label="Predicted volume / Angstrom^3 atom^-1",
-    y_label="DFT volume / Angstrom^3 atom^-1",
+    x_label="DFT volume / Angstrom^3 atom^-1",
+    y_label="Predicted volume / Angstrom^3 atom^-1",
     hoverdata={"OQMD ID": STRUCTURE_IDS},
 )
 def volumes_per_atom() -> dict[str, list[float]]:
@@ -1598,8 +1598,8 @@ def volumes_per_atom() -> dict[str, list[float]]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_constants.json",
     title="Lattice constants",
-    x_label="Predicted lattice constant / Angstrom",
-    y_label="DFT lattice constant / Angstrom",
+    x_label="DFT lattice constant / Angstrom",
+    y_label="Predicted lattice constant / Angstrom",
     hoverdata={"Structure axis": LATTICE_COMPONENT_LABELS},
 )
 def lattice_constants() -> dict[str, list[float]]:
@@ -1618,8 +1618,8 @@ def lattice_constants() -> dict[str, list[float]]:
 @plot_parity(
     filename=OUT_PATH / "figure_beta_angle.json",
     title="Beta angles",
-    x_label="Predicted beta angle / degrees",
-    y_label="DFT beta angle / degrees",
+    x_label="DFT beta angle / degrees",
+    y_label="Predicted beta angle / degrees",
     hoverdata={"OQMD ID": BETA_STRUCTURE_IDS},
 )
 def beta_angles() -> dict[str, list[float]]:

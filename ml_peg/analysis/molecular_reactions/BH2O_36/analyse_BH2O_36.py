@@ -53,8 +53,8 @@ SYSTEM_NAMES = [name.replace("_ts", "") for name in INFO["filenames"]]
 @plot_parity(
     filename=OUT_PATH / "figure_bh2o_36_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "System": [n for n in SYSTEM_NAMES for _ in range(2)],
         "Barrier Type": [

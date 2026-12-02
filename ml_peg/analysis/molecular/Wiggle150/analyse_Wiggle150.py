@@ -60,8 +60,8 @@ INFO = get_struct_info(
 @plot_parity(
     filename=OUT_PATH / "figure_relative_energies.json",
     title="Wiggle150 Relative Energies",
-    x_label="Predicted relative energy / kcal/mol",
-    y_label="Reference relative energy / kcal/mol",
+    x_label="Reference relative energy / kcal/mol",
+    y_label="Predicted relative energy / kcal/mol",
     hoverdata={
         "Structure": INFO["structure"],
         "Molecule": INFO["molecule"],

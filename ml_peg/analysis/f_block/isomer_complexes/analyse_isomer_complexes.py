@@ -63,8 +63,8 @@ def build_hoverdata() -> dict[str, list[str]]:
 @plot_parity(
     filename=OUT_PATH / "figure_isomer_complexes.json",
     title="Lanthanide isomer relative energies",
-    x_label="Model Delta E (kcal/mol)",
-    y_label="r2SCAN-3c Delta E (kcal/mol)",
+    x_label="r2SCAN-3c Delta E (kcal/mol)",
+    y_label="Model Delta E (kcal/mol)",
     hoverdata=build_hoverdata(),
 )
 def isomer_relative_energies() -> dict[str, list]:

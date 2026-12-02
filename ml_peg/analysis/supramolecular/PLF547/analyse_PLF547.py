@@ -59,8 +59,8 @@ CHARGED = INFO["charged"]
 @plot_parity(
     filename=OUT_PATH / "figure_plf547.json",
     title="Interaction energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={
         "Labels": INFO["filenames"],
         "Charged": CHARGED,

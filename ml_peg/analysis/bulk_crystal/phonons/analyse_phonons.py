@@ -613,8 +613,8 @@ def metrics(
 @pytest.fixture
 @cell_to_scatter(
     filename=SCATTER_FILENAME,
-    x_label="Predicted",
-    y_label="Reference",
+    x_label="Reference",
+    y_label="Predicted",
 )
 def interactive_dataset(phonon_stats: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """

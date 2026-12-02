@@ -23,7 +23,7 @@ from ml_peg.analysis.utils.decorators import (
     plot_scatter,
     plot_violin,
 )
-from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
+from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME, PARITY_PAD_FRACTION
 
 pytestmark = pytest.mark.usefixtures("fake_models")
 
@@ -235,6 +235,24 @@ def test_update_density_non_finite(tmp_path, update_model_2):
     assert np.isfinite(parity_line.x).all()
 
 
+def padded_log_limits(low: float, high: float) -> list[float]:
+    """
+    Get the limits a log parity line spans for data between `low` and `high`.
+
+    Parameters
+    ----------
+    low, high
+        Smallest and largest positive value plotted.
+
+    Returns
+    -------
+    list[float]
+        Data limits, padded by `PARITY_PAD_FRACTION` of their span in decades.
+    """
+    pad = PARITY_PAD_FRACTION * (np.log10(high) - np.log10(low))
+    return [10 ** (np.log10(low) - pad), 10 ** (np.log10(high) + pad)]
+
+
 @pytest.mark.parametrize("update", [False, True])
 def test_log_parity_limits_include_preserved_traces(tmp_path, monkeypatch, update):
     """Log parity limits include saved model coordinates only in update mode."""
@@ -254,7 +272,7 @@ def test_log_parity_limits_include_preserved_traces(tmp_path, monkeypatch, updat
 
     figure = pio.read_json(filename)
     line = next(trace for trace in figure.data if trace.name == PARITY_LINE_NAME)
-    expected = [1e-4, 1e4] if update else [1.0, 2.0]
+    expected = padded_log_limits(*([1e-4, 1e4] if update else [1.0, 2.0]))
     assert list(line.x) == pytest.approx(expected)
     assert list(line.y) == pytest.approx(expected)
     assert get_trace_names(filename) == (

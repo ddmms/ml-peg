@@ -54,8 +54,8 @@ REF_ENERGIES = [energy * EV_TO_KCAL for energy in INFO["ref_energy"]]
 @plot_parity(
     filename=OUT_PATH / "figure_dipconfs.json",
     title="Energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={
         "Labels": INFO["filenames"],
     },
