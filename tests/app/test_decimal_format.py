@@ -52,3 +52,23 @@ def test_apply_column_decimals_sets_fixed_format_on_numeric_columns() -> None:
     }
     assert specifiers == {"MAE": ".3f", "Score": ".4f"}
     assert "format" not in columns[1], "input columns were mutated"
+
+
+def test_apply_column_decimals_override_applies_to_every_column() -> None:
+    """An explicit decimal count overrides the per-column choice."""
+    columns = [
+        {"id": "MLIP", "name": "MLIP"},
+        {"id": "Bulk Crystals Score", "name": "Bulk Crystals Score", "type": "numeric"},
+        {"id": "Conformers Score", "name": "Conformers Score", "type": "numeric"},
+    ]
+    rows = [
+        {"MLIP": "a", "Bulk Crystals Score": 0.6824, "Conformers Score": 0.77},
+        {"MLIP": "b", "Bulk Crystals Score": 0.0272, "Conformers Score": 0.65},
+    ]
+
+    result = apply_column_decimals(columns, rows, decimals=3)
+
+    specifiers = {
+        col["id"]: col["format"].to_plotly_json()["specifier"] for col in result[1:]
+    }
+    assert specifiers == {"Bulk Crystals Score": ".3f", "Conformers Score": ".3f"}

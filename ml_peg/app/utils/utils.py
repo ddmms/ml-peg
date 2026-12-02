@@ -362,6 +362,9 @@ TABLE_SIG_FIGS = 3
 MAX_TABLE_DECIMALS = 4
 DEFAULT_TABLE_DECIMALS = 2
 
+# Fixed decimals for tables whose columns are all 0-1 scores.
+SCORE_TABLE_DECIMALS = 3
+
 
 def column_decimals(values: Sequence[object]) -> int:
     """
@@ -399,6 +402,7 @@ def column_decimals(values: Sequence[object]) -> int:
 def apply_column_decimals(
     columns: Sequence[Mapping[str, object]],
     rows: Sequence[Mapping[str, object]] | None,
+    decimals: int | None = None,
 ) -> list[dict[str, object]]:
     """
     Give each numeric column a fixed decimal format based on its values.
@@ -409,6 +413,9 @@ def apply_column_decimals(
         DataTable column definitions. Only ``type: "numeric"`` columns change.
     rows
         Rows the table will display, used to pick each column's decimals.
+    decimals
+        Decimal places for every numeric column, for tables whose columns hold
+        the same kind of quantity. Default is None, choosing them per column.
 
     Returns
     -------
@@ -421,9 +428,13 @@ def apply_column_decimals(
         column_copy = dict(column)
         if column_copy.get("type") == "numeric":
             column_id = column_copy.get("id")
-            decimals = column_decimals([row.get(column_id) for row in rows])
+            column_dp = (
+                decimals
+                if decimals is not None
+                else column_decimals([row.get(column_id) for row in rows])
+            )
             column_copy["format"] = TableFormat.Format(
-                precision=decimals, scheme=TableFormat.Scheme.fixed
+                precision=column_dp, scheme=TableFormat.Scheme.fixed
             )
         updated.append(column_copy)
     return updated

@@ -33,6 +33,7 @@ from ml_peg.app.utils.speed import (
     summarise_speeds,
 )
 from ml_peg.app.utils.utils import (
+    SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     apply_column_decimals,
     build_level_of_theory_warnings,
@@ -302,7 +303,8 @@ def build_summary_table(
         column_id = column["id"]
         if column_id != "MLIP":
             column["type"] = "numeric"
-    columns = apply_column_decimals(columns, data)
+    # Every column is a 0-1 score, so all share one decimal count.
+    columns = apply_column_decimals(columns, data, decimals=SCORE_TABLE_DECIMALS)
 
     # Pass the weights so zero-weighted columns are dimmed in the first paint,
     # rather than only once the sync callback re-styles the table on mount.
