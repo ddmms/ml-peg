@@ -9,10 +9,9 @@ from docutils.parsers.rst import directives
 from sphinx.util.docutils import SphinxDirective
 
 if TYPE_CHECKING:
-    from docutils.nodes import Element, Node
+    from docutils.nodes import Element, Node, NodeVisitor
     from sphinx.application import Sphinx
     from sphinx.writers.html5 import HTML5Translator
-    from sphinx.writers.text import TextTranslator
 
 #: Label used when the directive is given no argument.
 DEFAULT_SUMMARY = "Details"
@@ -83,7 +82,7 @@ def depart_summary_html(translator: HTML5Translator, node: Element) -> None:
     translator.body.append("</summary>\n")
 
 
-def visit_passthrough(translator: TextTranslator, node: Element) -> None:
+def visit_passthrough(translator: NodeVisitor, node: Element) -> None:
     """
     Render the block's contents, for builders without a collapsed form.
 
@@ -96,7 +95,7 @@ def visit_passthrough(translator: TextTranslator, node: Element) -> None:
     """
 
 
-def depart_passthrough(translator: TextTranslator, node: Element) -> None:
+def depart_passthrough(translator: NodeVisitor, node: Element) -> None:
     """
     Finish rendering the block's contents.
 
@@ -114,7 +113,7 @@ class Details(SphinxDirective):
 
     optional_arguments = 1
     final_argument_whitespace = True
-    option_spec = {"open": directives.flag}  # noqa: RUF012
+    option_spec = {"open": directives.flag}
     has_content = True
 
     def run(self) -> list[Node]:
