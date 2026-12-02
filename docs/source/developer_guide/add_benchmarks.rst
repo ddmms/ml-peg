@@ -701,7 +701,7 @@ but less standard plots/interactions will need setting up.
 For now, please contact us to help with this process.
 
 Test suite credit and custom group tags
-++++++++++++++++++++++++++++++++++++++
++++++++++++++++++++++++++++++++++++++++
 
 If a benchmark comes from an external benchmarking test suite (for example, MLIP Audit),
 or you want to group benchmarks by a custom category (such as those involved in a

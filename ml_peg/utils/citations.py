@@ -703,8 +703,8 @@ def format_citation_summary(
         Mapping of benchmark identifiers to their citation metadata.
     missing_benchmarks
         Benchmarks which ran but do not yet provide citation metadata.
-    test suites
-        Mapping of source-test-suite label to its citation, or None where not yet
+    test_suites
+        Mapping of source test suite label to its citation, or None where not yet
         supplied.
 
     Returns

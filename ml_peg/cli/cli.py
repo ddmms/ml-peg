@@ -321,7 +321,7 @@ def run_calcs(
     test
         Test to run calculation for. Default is `*`, corresponding to all tests in the
         category.
-    test suite
+    test_suite
         MLIP test suite to run calculations for. Default is `*`, corresponding to all
         test suites.
     run_mock
@@ -447,7 +447,7 @@ def run_analysis(
     test
         Test to run analysis for. Default is `*`, corresponding to all tests in the
         category.
-    test suite
+    test_suite
         MLIP test suite to run analysis for. Default is `*`, corresponding to all
         test suites.
     update
