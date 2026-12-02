@@ -33,7 +33,7 @@ factor of 30 larger than the longest alkane.
     for every system, because the two structures of each pair differ only in their
     recorded field. This benchmark therefore discriminates only between field-aware
     models; for all other models it reports the magnitude of the reference response
-    itself, giving an ``Alkanes MAE`` of 0.005 eV, a ``Cumulenes MAE`` of 0.087 eV and
+    itself, giving an ``Alkanes MAE`` of 0.0050 eV, a ``Cumulenes MAE`` of 0.0873 eV and
     an overall ``Score`` of 0.00.
 
 Metrics
@@ -70,13 +70,16 @@ single absolute threshold is meaningful for both:
       - ``bad`` / eV
     * - ``Alkanes MAE``
       - 0
-      - 0.005
+      - 0.0049783
     * - ``Cumulenes MAE``
       - 0
-      - 0.087
+      - 0.0873156
     * - ``Total MAE``
       - 0
-      - 0.046
+      - 0.0461469
+
+A model predicting no response therefore lands just outside ``bad``, and scores
+exactly 0.
 
 A score of 0 therefore means the error is as large as the effect being predicted, and
 the score itself reads as the fraction of the reference response that the model gets

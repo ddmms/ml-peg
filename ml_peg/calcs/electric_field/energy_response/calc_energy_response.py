@@ -1,7 +1,7 @@
 """
 Calculate energy responses of linear organic molecules to external electric fields.
 
-The reference calculations were made using ORCA at the wB97M-V/def2-TZVPD level.
+The reference calculations were made using ORCA at the ωB97M-V/def2-TZVPD level.
 """
 
 from __future__ import annotations
