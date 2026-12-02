@@ -135,8 +135,8 @@ def test_metric_metadata_feeds_search_entries() -> None:
 
     entries = build_search_entries(
         category_paths={"Surfaces": "/category/surfaces"},
-        framework_paths={},
-        framework_labels={},
+        test_suite_paths={},
+        test_suite_labels={},
         category_views={
             "Surfaces": {
                 "tests": [
@@ -195,7 +195,7 @@ def entries() -> list[dict[str, object]]:
     Returns
     -------
     list[dict[str, object]]
-        Entries covering a category page, a framework page and three
+        Entries covering a category page, a test suite page and three
         benchmarks with contrasting metadata.
     """
     return build_search_entries(
@@ -203,8 +203,8 @@ def entries() -> list[dict[str, object]]:
             "Supramolecular Complexes": "/category/supramolecular-complexes",
             "Surfaces": "/category/surfaces",
         },
-        framework_paths={"mlip_arena": "/framework/mlip_arena"},
-        framework_labels={"mlip_arena": "MLIP Arena"},
+        test_suite_paths={"mlip_arena": "/test_suite/mlip_arena"},
+        test_suite_labels={"mlip_arena": "MLIP Arena"},
         category_views={
             "Supramolecular Complexes": {
                 "tests": [
@@ -298,11 +298,11 @@ def test_match_restricted_to_other_fields(entries: list[dict[str, object]]) -> N
         "Supramolecular Complexes",
         "Surfaces",
     ]
-    assert labels(match_entries(entries, "kind:framework")) == ["MLIP Arena"]
+    assert labels(match_entries(entries, "kind:suite")) == ["MLIP Arena"]
 
 
-def test_framework_searchable_by_id(entries: list[dict[str, object]]) -> None:
-    """A framework page is reachable by the id naming it in the URL."""
+def test_test_suite_searchable_by_id(entries: list[dict[str, object]]) -> None:
+    """A test suite page is reachable by the id naming it in the URL."""
     assert labels(match_entries(entries, "mlip_arena")) == ["MLIP Arena"]
     assert labels(match_entries(entries, "name:mlip_arena")) == ["MLIP Arena"]
 
@@ -328,8 +328,8 @@ def test_speed_matches_without_its_punctuation() -> None:
     """Nobody types the underscore in "multi_day" or the hyphen in "Multi-day"."""
     entries = build_search_entries(
         category_paths={"Surfaces": "/category/surfaces"},
-        framework_paths={},
-        framework_labels={},
+        test_suite_paths={},
+        test_suite_labels={},
         category_views={
             "Surfaces": {
                 "tests": [
