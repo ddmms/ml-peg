@@ -35,6 +35,7 @@ from ml_peg.analysis.utils.utils import (
 )
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     Thresholds,
     apply_column_decimals,
@@ -528,6 +529,7 @@ def register_category_table_callbacks(
                 columns = apply_column_decimals(
                     format_metric_columns(current_columns, thresholds, show_normalized),
                     filtered_rows,
+                    decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
                 )
                 tooltips = format_tooltip_headers(
                     raw_tooltips, thresholds, show_normalized
@@ -575,6 +577,7 @@ def register_category_table_callbacks(
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
                 filtered_rows,
+                decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
             )
             tooltips = format_tooltip_headers(raw_tooltips, thresholds, show_normalized)
 
@@ -1063,6 +1066,7 @@ def register_normalization_callbacks(
                     current_columns, cleaned_thresholds, normalized_active
                 ),
                 display_rows,
+                decimals=SCORE_TABLE_DECIMALS if normalized_active else None,
             )
             tooltips = format_tooltip_headers(
                 raw_tooltips, cleaned_thresholds, normalized_active

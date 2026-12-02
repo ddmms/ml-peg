@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from dash.dash_table import DataTable
 import pytest
 
+from ml_peg.app.utils.build_components import build_summary_table
 from ml_peg.app.utils.utils import apply_column_decimals, column_decimals
+from ml_peg.models import current_models
+from ml_peg.models.get_models import get_model_names
 
 
 @pytest.mark.parametrize(
@@ -72,3 +76,26 @@ def test_apply_column_decimals_override_applies_to_every_column() -> None:
         col["id"]: col["format"].to_plotly_json()["specifier"] for col in result[1:]
     }
     assert specifiers == {"Bulk Crystals Score": ".3f", "Conformers Score": ".3f"}
+
+
+def test_summary_table_columns_share_one_precision() -> None:
+    """Summary scores are all 3 dp, even beside a column of tiny scores."""
+    mlip = next(iter(get_model_names(current_models)))
+    tables = {}
+    for name, score in (("bulk", 0.6824), ("conformers", 0.0272)):
+        table = DataTable(id=f"{name}-table", data=[{"MLIP": mlip, "Score": score}])
+        table.description = f"{name} description"
+        tables[name] = table
+
+    summary = build_summary_table(tables, table_id="unit-summary-table")
+
+    specifiers = {
+        column["id"]: column["format"].to_plotly_json()["specifier"]
+        for column in summary.columns
+        if column.get("type") == "numeric"
+    }
+    assert specifiers == {
+        "Score": ".3f",
+        "bulk Score": ".3f",
+        "conformers Score": ".3f",
+    }

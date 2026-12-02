@@ -405,7 +405,7 @@ def apply_column_decimals(
     decimals: int | None = None,
 ) -> list[dict[str, object]]:
     """
-    Give each numeric column a fixed decimal format based on its values.
+    Give each numeric column a fixed decimal format.
 
     Parameters
     ----------
