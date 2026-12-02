@@ -16,6 +16,7 @@ from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
     MAX_UNIQUE_WARNINGS,
     SCHEMA_VERSION,
+    _module_version,
     benchmark_id,
     end_run,
     log_path,
@@ -305,6 +306,19 @@ def test_plugin_records_environment(benchmark):
     assert run["environment"]["packages"]["ase"]
     # Unknown models are logged without a configuration digest
     assert run["model_config"] == {"name": "passes", "config_sha256": None}
+
+
+def test_module_version():
+    """Test resolving versions for modules named differently to their packages."""
+    from importlib.metadata import version
+
+    # ase is imported and distributed under the same name
+    assert _module_version("ase.io") == version("ase")
+    # fairchem is imported from fairchem.core, but distributed as fairchem-core
+    assert _module_version("fairchem.core") == version("fairchem-core")
+
+    assert _module_version("not_an_installed_module") is None
+    assert _module_version("") is None
 
 
 def test_plugin_disabled(benchmark):
