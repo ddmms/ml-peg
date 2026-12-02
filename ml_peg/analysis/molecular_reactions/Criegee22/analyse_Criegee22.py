@@ -49,8 +49,8 @@ INFO = get_struct_info(
 @plot_parity(
     filename=OUT_PATH / "figure_criegee22_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "Labels": INFO["filenames"],
     },

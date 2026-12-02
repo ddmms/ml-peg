@@ -43,8 +43,8 @@ INFO = get_struct_info(
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_energies.json",
     title="DMC-ICE13 Lattice Energies",
-    x_label="Predicted lattice energy / meV",
-    y_label="Reference lattice energy / meV",
+    x_label="Reference lattice energy / meV",
+    y_label="Predicted lattice energy / meV",
     hoverdata={
         "Polymorph": INFO["polymorph"],
     },

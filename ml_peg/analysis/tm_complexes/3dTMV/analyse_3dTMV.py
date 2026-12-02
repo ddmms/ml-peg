@@ -91,8 +91,8 @@ REF_ENERGIES = [
 @plot_parity(
     filename=OUT_PATH / "figure_3dtmv.json",
     title="Ionization energies",
-    x_label="Predicted ionization energy / kcal/mol",
-    y_label="Reference ionization energy / kcal/mol",
+    x_label="Reference ionization energy / kcal/mol",
+    y_label="Predicted ionization energy / kcal/mol",
     hoverdata={
         "Labels": LABELS,
     },

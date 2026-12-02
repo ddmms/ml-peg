@@ -393,20 +393,20 @@ def metrics(
 @pytest.fixture
 @cell_to_scatter(
     filename=SCATTER_FILENAME,
-    x_label="Predicted ω_avg (THz)",
-    y_label="PBE ω_avg (THz)",
+    x_label="PBE ω_avg (THz)",
+    y_label="Predicted ω_avg (THz)",
     metric_axis_labels={
         OMEGA_MAX_METRIC_ID: (
-            "Predicted ω_max (THz)",
             "PBE ω_max (THz)",
+            "Predicted ω_max (THz)",
         ),
         FREE_ENERGY_0K_METRIC_ID: (
-            "Predicted F at 0 K (eV/atom)",
             "PBE F at 0 K (eV/atom)",
+            "Predicted F at 0 K (eV/atom)",
         ),
         FREE_ENERGY_2000K_METRIC_ID: (
-            "Predicted F at 2000 K (eV/atom)",
             "PBE F at 2000 K (eV/atom)",
+            "Predicted F at 2000 K (eV/atom)",
         ),
     },
 )

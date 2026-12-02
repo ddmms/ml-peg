@@ -77,8 +77,8 @@ REF_ENERGIES = [
 @plot_parity(
     filename=OUT_PATH / "figure_rel_energies.json",
     title="Relative energies",
-    x_label="Predicted relative energy / eV",
-    y_label="Reference relative energy / eV",
+    x_label="Reference relative energy / eV",
+    y_label="Predicted relative energy / eV",
     hoverdata={
         "Composition": INFO["composition"],
         "Labels": LABELS,

@@ -48,8 +48,8 @@ REF_ENERGIES = SYSTEM_INFO["PBE_adsorption_energy"]
 @plot_parity(
     filename=OUT_PATH / "figure_adsorption_energies.json",
     title="Adsorption energies",
-    x_label="Predicted adsorption energy / eV",
-    y_label="Reference adsorption energy / eV",
+    x_label="Reference adsorption energy / eV",
+    y_label="Predicted adsorption energy / eV",
     hoverdata={
         "System": SYSTEM_INFO["sys_formula"],
     },

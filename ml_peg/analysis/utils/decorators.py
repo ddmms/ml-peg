@@ -6,7 +6,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 import functools
 import json
 from json import dump
-from numbers import Real
 from pathlib import Path
 from typing import Any
 import warnings
@@ -33,7 +32,7 @@ from ml_peg.analysis.utils.utils import (
     sample_density_grid,
     symlog_transform,
 )
-from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
+from ml_peg.app.utils.plot_helpers import add_parity_line
 from ml_peg.app.utils.utils import Thresholds
 from ml_peg.models.get_models import get_model_names, load_model_configs
 
@@ -56,14 +55,16 @@ def plot_parity(
     """
     Plot parity plot of MLIP results against reference data.
 
+    Reference values are plotted on the x-axis, predictions on the y-axis.
+
     Parameters
     ----------
     title
         Graph title.
     x_label
-        Label for x-axis. Default is `None`.
+        Label for the reference (x) axis. Default is `None`.
     y_label
-        Label for y-axis. Default is `None`.
+        Label for the predicted (y) axis. Default is `None`.
     hoverdata
         Hover data dictionary. Default is `{}`.
     filename
@@ -125,7 +126,7 @@ def plot_parity(
             results = func(*args, **kwargs)
             ref = results["ref"]
 
-            hovertemplate = "<b>Pred: </b>%{x}<br>" + "<b>Ref: </b>%{y}<br>"
+            hovertemplate = "<b>Ref: </b>%{x}<br>" + "<b>Pred: </b>%{y}<br>"
 
             customdata = []
             if hoverdata:
@@ -157,8 +158,8 @@ def plot_parity(
                     continue
                 fig.add_trace(
                     go.Scatter(
-                        x=value,
-                        y=ref,
+                        x=ref,
+                        y=value,
                         name=mlip,
                         mode="markers",
                         customdata=customdata,
@@ -201,41 +202,8 @@ def plot_parity(
                             )
                         )
 
-                if log:
-                    # Include preserved models when spanning the positive data range.
-                    all_vals = [
-                        value
-                        for trace in fig.data
-                        for coords in (trace.x, trace.y)
-                        if coords is not None
-                        for value in coords
-                    ]
-                    positive = [
-                        v
-                        for v in all_vals
-                        if isinstance(v, Real) and np.isfinite(v) and v > 0
-                    ]
-                    lims = [min(positive), max(positive)] if positive else [1e-3, 1.0]
-                else:
-                    full_fig = fig.full_figure_for_development()
-                    x_range = full_fig.layout.xaxis.range
-                    y_range = full_fig.layout.yaxis.range
-
-                    lims = [
-                        np.min([x_range, y_range]),  # min of both axes
-                        np.max([x_range, y_range]),  # max of both axes
-                    ]
-
-                fig.add_trace(
-                    go.Scatter(
-                        x=lims,
-                        y=lims,
-                        mode="lines",
-                        name=PARITY_LINE_NAME,
-                        showlegend=False,
-                        hoverinfo="skip",
-                    )
-                )
+                # Limits span preserved models as well as those just analysed
+                add_parity_line(fig, log=log)
 
                 xaxis = {"title": {"text": x_label}}
                 yaxis = {"title": {"text": y_label}}
@@ -296,9 +264,9 @@ def cell_to_scatter(
     filename
         Path where JSON data with pre-made figures will be saved.
     x_label
-        Label for x-axis (typically "Predicted"). Default is None.
+        Label for the reference (x) axis. Default is None.
     y_label
-        Label for y-axis (typically "Reference"). Default is None.
+        Label for the predicted (y) axis. Default is None.
     metric_axis_labels
         Optional mapping from metric key to ``(x_label, y_label)``. This overrides
         the default labels for metrics with different quantities or units.
@@ -367,7 +335,7 @@ def cell_to_scatter(
 
                     # Build hovertemplate
                     hovertemplate = (
-                        "<b>Pred: </b>%{x}<br><b>Ref: </b>%{y}<br>"
+                        "<b>Ref: </b>%{x}<br><b>Pred: </b>%{y}<br>"
                         "<b>ID: </b>%{customdata[0]}<br>"
                     )
                     customdata = [[id_val] for id_val in ids]
@@ -376,8 +344,8 @@ def cell_to_scatter(
                     fig = go.Figure()
                     fig.add_trace(
                         go.Scatter(
-                            x=preds,
-                            y=refs,
+                            x=refs,
+                            y=preds,
                             mode="markers",
                             customdata=customdata,
                             hovertemplate=hovertemplate,
@@ -385,24 +353,7 @@ def cell_to_scatter(
                         )
                     )
 
-                    # Add parity line
-                    full_fig = fig.full_figure_for_development()
-                    x_range = full_fig.layout.xaxis.range
-                    y_range = full_fig.layout.yaxis.range
-                    lims = [
-                        np.min([x_range, y_range]),
-                        np.max([x_range, y_range]),
-                    ]
-                    fig.add_trace(
-                        go.Scatter(
-                            x=lims,
-                            y=lims,
-                            mode="lines",
-                            name=PARITY_LINE_NAME,
-                            showlegend=False,
-                            hoverinfo="skip",
-                        )
-                    )
+                    add_parity_line(fig)
 
                     # Update layout
                     metric_label = metric_labels.get(metric_key, metric_key)
@@ -956,8 +907,10 @@ def plot_density_scatter(
                     sampled_x = [float(ref_vals[idx]) for idx in sampled_indices]
                     sampled_y = [float(pred_vals[idx]) for idx in sampled_indices]
                     sampled = (sampled_x, sampled_y, sampled_density)
-                    global_min = min(global_min, ref_vals.min(), pred_vals.min())
-                    global_max = max(global_max, ref_vals.max(), pred_vals.max())
+                    # Bound the sampled points, as NaNs are dropped when sampling
+                    if sampled_x:
+                        global_min = min(global_min, min(sampled_x), min(sampled_y))
+                        global_max = max(global_max, max(sampled_x), max(sampled_y))
 
                 # Build annotation text from annotation metadata
                 summary_text = ""
@@ -1067,17 +1020,10 @@ def plot_density_scatter(
             line_start = global_min - padding
             line_end = global_max + padding
 
-            fig.add_trace(
-                go.Scatter(
-                    x=[line_start, line_end],
-                    y=[line_start, line_end],
-                    mode="lines",
-                    name=PARITY_LINE_NAME,
-                    showlegend=False,
-                    hoverinfo="skip",
-                    line={"color": "black", "dash": "dash"},
-                    visible=True,
-                )
+            add_parity_line(
+                fig,
+                lims=[line_start, line_end],
+                line={"color": "black", "dash": "dash"},
             )
 
             # Store all annotations and model order in layout meta so consumers

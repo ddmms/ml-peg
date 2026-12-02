@@ -421,13 +421,13 @@ def struct_quad_from_scatter(
         if len(frames) < len(XYZ_NAMES) * 2:
             return Div(f"Structures unavailable for {formula} ({mp_id}), {cation}.")
 
-        error = point["x"] - point["y"]
+        error = point["y"] - point["x"]
         return Div(
             [
                 P(
                     B(
                         f"Showing {formula} ({mp_id}) — {cation} vacancy — formation "
-                        f"energy {point['x']:.3f} eV vs DFT {point['y']:.3f} eV "
+                        f"energy {point['y']:.3f} eV vs DFT {point['x']:.3f} eV "
                         f"({error:+.3f} eV)"
                     ),
                     style=CAPTION_STYLE,

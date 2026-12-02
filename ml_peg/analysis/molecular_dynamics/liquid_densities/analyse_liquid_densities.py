@@ -82,8 +82,8 @@ def compute_density(fname, density_col=13):
 @plot_parity(
     filename=OUT_PATH / "figure_liquid_densities.json",
     title="Densities",
-    x_label="Predicted density / kcal/mol",
-    y_label="Reference density / kcal/mol",
+    x_label="Reference density / g/cm^3",
+    y_label="Predicted density / g/cm^3",
     hoverdata={
         "Labels": INFO["filenames"],
     },

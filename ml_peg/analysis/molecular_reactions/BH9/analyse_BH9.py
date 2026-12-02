@@ -91,8 +91,8 @@ def get_structure_numbers() -> list[int]:
 @plot_parity(
     filename=OUT_PATH / "figure_bh9_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "Reaction": get_reaction_numbers(),
         "Structure": get_structure_numbers(),

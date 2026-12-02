@@ -19,7 +19,11 @@ import pytest
 
 from ml_peg import analysis, models
 from ml_peg.analysis.utils.decorators import merge_saved_models
-from ml_peg.app.utils.plot_helpers import build_violin_distribution
+from ml_peg.app.utils.plot_helpers import (
+    add_parity_line,
+    build_violin_distribution,
+    parity_limits,
+)
 
 ROOT = Path(__file__).parents[1]
 CALC_PATH = ROOT / "ml_peg/calcs/bulk_crystal/thermal_conductivity"
@@ -59,6 +63,7 @@ def conductivity_functions(tmp_path):
         "PBE_DATA_PATH": tmp_path,
         "merge_saved_models": merge_saved_models,
         "build_violin_distribution": build_violin_distribution,
+        "add_parity_line": add_parity_line,
     }
     _load_functions(
         CALC_PATH / "thermal_conductivity.py",
@@ -209,9 +214,15 @@ def test_status_parity_excludes_nonfinite_points_and_limits(
         parse_constant=reject_nonfinite,
     )["model"]
     assert figure["data"][0]["customdata"] == expected_ids
-    expected_limits = [1.0, 5.0] if valid_point else [1e-3, 1.0]
-    assert figure["data"][-1]["x"] == expected_limits
-    assert figure["data"][-1]["y"] == expected_limits
+    # Limits span the plotted points, so the reference values of points dropped
+    # for a non-finite prediction do not stretch the axes past the data
+    expected_limits = (
+        parity_limits(go.Figure([go.Scatter(x=[4.0], y=[5.0])]), log=True)
+        if valid_point
+        else [1e-3, 1.0]
+    )
+    assert figure["data"][-1]["x"] == pytest.approx(expected_limits)
+    assert figure["data"][-1]["y"] == pytest.approx(expected_limits)
 
 
 def test_nan_mode_scores_receive_existing_failure_penalty(
