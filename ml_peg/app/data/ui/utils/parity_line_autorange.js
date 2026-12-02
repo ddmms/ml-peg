@@ -53,6 +53,11 @@ guide and the clip together lets Plotly autorange to the current selection. */
     return [low, high];
   }
 
+  function isAutoranged(plotNode, axisName) {
+    const axis = (plotNode._fullLayout || {})[axisName];
+    return !axis || Boolean(axis.autorange);
+  }
+
   function usesLogScale(plotNode) {
     const layout = plotNode.layout || {};
     return (
@@ -61,13 +66,18 @@ guide and the clip together lets Plotly autorange to the current selection. */
     );
   }
 
+  // A single distinct value has no span to scale the padding by. Matches the
+  // fallback in parity_limits, so the ends do not move on the first toggle.
   function paddedEnds(low, high, logarithmic) {
     if (logarithmic) {
-      const decades = high > low ? Math.log10(high / low) : 1;
+      const lowDecade = Math.log10(low);
+      const highDecade = Math.log10(high);
+      const decades =
+        high > low ? highDecade - lowDecade : Math.max(Math.abs(highDecade), 1);
       const factor = Math.pow(10, PAD_FRACTION * decades);
       return [low / factor, high * factor];
     }
-    const pad = PAD_FRACTION * (high > low ? high - low : 1);
+    const pad = PAD_FRACTION * (high > low ? high - low : Math.max(Math.abs(high), 1));
     return [low - pad, high + pad];
   }
 
@@ -84,7 +94,10 @@ guide and the clip together lets Plotly autorange to the current selection. */
     if (guide.x[0] === ends[0] && guide.x[1] === ends[1]) return;
     window.Plotly.restyle(plotNode, {x: [ends], y: [ends]}, [guideIndex]);
     // Plotly sizes its autorange padding in pixels, so the clip, rather than the
-    // guide, is what keeps the guide reaching the corners of the plot.
+    // guide, is what keeps the guide reaching the corners of the plot. clipmin
+    // and clipmax imply clearing the range, which would throw away a zoom, and
+    // an axis holding a range is not autoranging for the clip to bound anyway.
+    if (!isAutoranged(plotNode, "xaxis") || !isAutoranged(plotNode, "yaxis")) return;
     window.Plotly.relayout(plotNode, {
       "xaxis.autorangeoptions.clipmin": ends[0],
       "xaxis.autorangeoptions.clipmax": ends[1],
