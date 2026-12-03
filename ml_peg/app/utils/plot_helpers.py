@@ -317,6 +317,10 @@ def build_annotated_heatmap(
                 hovertemplate=missing_hovertemplate,
             )
         )
+    # Labels are names, not numbers: stop Plotly treating e.g. "1" and "01" as
+    # the same numeric position, so heatmap cells and N/A overlay stay aligned.
+    fig.update_xaxes(type="category")
+    fig.update_yaxes(type="category")
     return fig
 
 
