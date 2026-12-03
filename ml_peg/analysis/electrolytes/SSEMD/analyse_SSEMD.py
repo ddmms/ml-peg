@@ -16,7 +16,7 @@ import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.utils import (
-    get_struct_info,
+    check_dataset,
     load_metrics_config,
 )
 from ml_peg.app import APP_ROOT
@@ -26,6 +26,9 @@ from ml_peg.calcs.electrolytes.SSEMD.calc_SSEMD import (
     FRAME_FREQUENCY,
     N_EQUI_FRAMES,
     N_SYSTEMS,
+    get_systems,
+    ssemd_input_dir,
+    system_info,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
@@ -41,14 +44,17 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 
 BIN_SIZE: float = 0.05  # Angstrom
 
-# Elemental info for filtering, and system labels for hoverdata
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.traj",
-    index=0,
-    out_path=OUT_PATH,
-    info_keys=["system"],
+# Legacy calculations predate systems.json. Recover the same labels from the
+# original inputs even if some models have missing or interrupted trajectories.
+check_dataset(CALC_PATH)
+info_path = CALC_PATH / "systems.json"
+INFO = (
+    json.loads(info_path.read_text())
+    if info_path.exists()
+    else system_info(get_systems(ssemd_input_dir()))
 )
+OUT_PATH.mkdir(parents=True, exist_ok=True)
+(OUT_PATH / "info.json").write_text(json.dumps(INFO, indent=1))
 SYSTEM_NAMES: list[str] = INFO["system"]
 
 
@@ -296,7 +302,13 @@ def load_reference_rdfs() -> dict[str, dict]:
         Mapping of ``system_name -> {pair_label: (bins, rdf_values)}``.
     """
     ref_rdfs: dict[str, dict] = {}
-    for pkl_file in sorted(CALC_PATH.glob("*_rdf_aimd.pkl")):
+    # Old runs stored references at the root. Prefer the organised copy.
+    references = {
+        path.name: path
+        for directory in (CALC_PATH, CALC_PATH / "AIMD_ref")
+        for path in directory.glob("*_rdf_aimd.pkl")
+    }
+    for pkl_file in sorted(references.values()):
         system_name = pkl_file.stem.removesuffix("_rdf_aimd")
 
         with open(pkl_file, "rb") as f:
@@ -324,7 +336,7 @@ def load_status(model_name: str) -> dict[str, dict]:
         Mapping of ``system_name -> status record``.
     """
     statuses: dict[str, dict] = {}
-    for status_file in sorted((CALC_PATH / model_name).glob("*_status.json")):
+    for status_file in sorted((CALC_PATH / model_name).rglob("*_status.json")):
         system_name = status_file.stem.removesuffix(f"_{model_name}_status")
         try:
             statuses[system_name] = json.loads(status_file.read_text())
@@ -383,7 +395,7 @@ def compute_model_rdfs(model_name: str) -> dict[str, dict]:
         return {}
 
     system_rdfs: dict[str, dict] = {}
-    traj_files = sorted(model_dir.glob("*.traj"))
+    traj_files = sorted(model_dir.rglob("*.traj"))
     statuses = load_status(model_name)
 
     for traj_file in traj_files:

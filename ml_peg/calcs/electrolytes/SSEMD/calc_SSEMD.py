@@ -7,6 +7,7 @@ from copy import copy
 import json
 from pathlib import Path
 import shutil
+from tempfile import NamedTemporaryFile
 from time import perf_counter
 from typing import Any
 from warnings import warn
@@ -98,6 +99,78 @@ def get_systems(data_dir: Path) -> Generator[tuple[Path, float, str], None, None
         yield temp_dir, temperature, system_name
 
 
+def ssemd_input_dir() -> Path:
+    """
+    Get the cached SSEMD reference dataset.
+
+    Returns
+    -------
+    Path
+        Extracted dataset directory.
+    """
+    return (
+        download_s3_data(
+            key="inputs/electrolytes/SSEMD/SSEMD.zip", filename="SSEMD.zip"
+        )
+        / "SSEMD"
+    )
+
+
+def system_info(systems) -> dict[str, list]:
+    """
+    Read the system labels and elements from the reference POSCARs.
+
+    Parameters
+    ----------
+    systems
+        Reference systems in calculation order.
+
+    Returns
+    -------
+    dict[str, list]
+        Aligned system names and element lists for the app.
+    """
+    names, elements = [], []
+    for directory, _, name in systems:
+        atoms = io.read(directory / "POSCAR", format="vasp")
+        names.append(name)
+        elements.append(sorted(set(atoms.get_chemical_symbols())))
+    if len(names) != N_SYSTEMS or len(set(names)) != N_SYSTEMS:
+        raise ValueError(f"Expected {N_SYSTEMS} distinct SSEMD reference systems")
+    return {"system": names, "elements": elements}
+
+
+def system_output_dir(root: Path, model: str, system: str) -> Path:
+    """
+    Organise a system's outputs before starting or resuming its calculation.
+
+    Parameters
+    ----------
+    root
+        Benchmark output directory.
+    model
+        Model identifier.
+    system
+        Compound, composition and temperature identifier.
+
+    Returns
+    -------
+    Path
+        Directory containing this run's trajectory, log and status.
+    """
+    model_dir = root / model
+    directory = model_dir / system
+    directory.mkdir(parents=True, exist_ok=True)
+    for suffix in (".traj", ".log", "_status.json"):
+        legacy = model_dir / f"{system}_{model}{suffix}"
+        if legacy.exists():
+            target = directory / legacy.name
+            if target.exists():
+                raise FileExistsError(f"Both {legacy} and {target} exist")
+            legacy.rename(target)
+    return directory
+
+
 @pytest.mark.very_slow
 @pytest.mark.parametrize(argnames="mlip", argvalues=MODELS.items())
 def test_ssemd_benchmark(mlip: tuple[str, Any], system_id: int) -> None:
@@ -120,15 +193,15 @@ def test_ssemd_benchmark(mlip: tuple[str, Any], system_id: int) -> None:
     timestep: float = DELTA_T_FS * units.fs
     tdamp: float = 100 * timestep
 
-    data_dir = (
-        download_s3_data(
-            key="inputs/electrolytes/SSEMD/SSEMD.zip",
-            filename="SSEMD.zip",
-        )
-        / "SSEMD"
-    )
-
-    systems = list(get_systems(data_dir=data_dir))
+    systems = list(get_systems(ssemd_input_dir()))
+    info_path = OUT_PATH / "systems.json"
+    if not info_path.exists():
+        OUT_PATH.mkdir(parents=True, exist_ok=True)
+        contents = json.dumps(system_info(systems))
+        with NamedTemporaryFile(mode="w", dir=OUT_PATH, delete=False) as tmp:
+            temp_path = Path(tmp.name)
+            tmp.write(contents)
+        temp_path.replace(info_path)
 
     poscar_dir, temperature, system_name = systems[system_id]
     poscar_file: Path = poscar_dir / "POSCAR"
@@ -136,13 +209,21 @@ def test_ssemd_benchmark(mlip: tuple[str, Any], system_id: int) -> None:
     file_name = f"{system_name}_{model_name}"
 
     # Write output directory
-    write_dir: Path = OUT_PATH / model_name
-    write_dir.mkdir(parents=True, exist_ok=True)
+    write_dir = system_output_dir(OUT_PATH, model_name, system_name)
 
     # Save reference RDFs for the analysis
-    saved_ref_file: Path = OUT_PATH / f"{system_name}_rdf_aimd.pkl"
+    ref_dir = OUT_PATH / "AIMD_ref"
+    ref_dir.mkdir(parents=True, exist_ok=True)
+    saved_ref_file = ref_dir / f"{system_name}_rdf_aimd.pkl"
     if not saved_ref_file.exists():
-        shutil.copy(poscar_dir / "rdf_aimd.pkl", saved_ref_file)
+        # Publish only complete copies when multiple models start the same system.
+        with NamedTemporaryFile(dir=ref_dir, delete=False) as tmp:
+            temp_path = Path(tmp.name)
+        try:
+            shutil.copy(poscar_dir / "rdf_aimd.pkl", temp_path)
+            temp_path.replace(saved_ref_file)
+        finally:
+            temp_path.unlink(missing_ok=True)
 
     log_path: Path = write_dir / f"{file_name}.log"
     traj_path: Path = write_dir / f"{file_name}.traj"
