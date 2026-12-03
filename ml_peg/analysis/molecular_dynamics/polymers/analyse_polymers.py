@@ -193,8 +193,8 @@ def _mean_density_g_cm3(traj: ase_traj.TrajectoryReader) -> float:
 @decorators.plot_parity(
     filename=str(OUT_PATH / "figure_polymers.json"),
     title="Polymer densities",
-    x_label="Predicted density / g/cm^3",
-    y_label="Reference density / g/cm^3",
+    x_label="Reference density / g/cm^3",
+    y_label="Predicted density / g/cm^3",
     hoverdata={"Labels": labels()},
 )
 def polymer_densities() -> dict[str, list[float]]:

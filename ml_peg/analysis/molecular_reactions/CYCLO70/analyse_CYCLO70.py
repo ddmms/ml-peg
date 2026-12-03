@@ -59,8 +59,8 @@ LABELS = [filename.removesuffix("_forward") for filename in INFO["filenames"]]
 @plot_parity(
     filename=OUT_PATH / "figure_cyclo70_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "Labels": [
             f"{label}_{direction}"
@@ -159,7 +159,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     return {"MAE": get_mae}
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_cyclo70_barriers(metrics: dict[str, dict]) -> None:
     """
     Run CYCLO70 barriers test.

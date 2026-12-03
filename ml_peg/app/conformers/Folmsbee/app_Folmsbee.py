@@ -59,7 +59,7 @@ def get_app() -> FolmsbeeApp:
     """
     return FolmsbeeApp(
         name=BENCHMARK_NAME,
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in predicting relative conformer energies for "
             "drug-like molecules. "

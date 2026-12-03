@@ -67,7 +67,7 @@ def get_app() -> GMTKN55App:
     """
     return GMTKN55App(
         name=BENCHMARK_NAME,
-        framework_ids="mace-multihead",
+        test_suite_ids="mace-multihead",
         description=(
             "Performance in predicting relative energies for 55 subsets of molecules, "
             "inclding intramolecular non-covalent interactions (NCIs), intermolecular "

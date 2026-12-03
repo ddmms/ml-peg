@@ -72,8 +72,8 @@ REF_BARRIERS_KCAL = {
 @plot_parity(
     filename=OUT_PATH / "figure_reaction_barriers.json",
     title="CRBH20 Reaction Barriers",
-    x_label="Predicted Barrier (kcal/mol)",
-    y_label="Reference Barrier (kcal/mol)",
+    x_label="Reference Barrier (kcal/mol)",
+    y_label="Predicted Barrier (kcal/mol)",
     hoverdata={
         "Reaction ID": [str(rxn_id) for rxn_id in RXN_IDS],
     },

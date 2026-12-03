@@ -141,8 +141,8 @@ def struct_info() -> dict:
 @plot_parity(
     filename=OUT_PATH / "figure_tautomers.json",
     title="Tautomer reaction energies",
-    x_label="Predicted reaction energy / kcal/mol",
-    y_label="Reference reaction energy / kcal/mol",
+    x_label="Reference reaction energy / kcal/mol",
+    y_label="Predicted reaction energy / kcal/mol",
     hoverdata={
         "Labels": labels(),
     },
@@ -253,7 +253,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 def test_tautomers(metrics: dict[str, dict], struct_info: dict) -> None:
     """
     Run tautomers analysis.

@@ -283,8 +283,8 @@ def metrics(
 @pytest.fixture
 @cell_to_scatter(
     filename=SCATTER_FILENAME,
-    x_label="Predicted frequency (THz)",
-    y_label="RSCAN frequency (THz)",
+    x_label="RSCAN frequency (THz)",
+    y_label="Predicted frequency (THz)",
 )
 def interactive_dataset(diamond_stats: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """

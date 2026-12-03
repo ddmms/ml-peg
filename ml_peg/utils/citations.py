@@ -17,7 +17,7 @@ from ml_peg.citations.bibliography import citation_fields
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-FRAMEWORKS_FILE = APP_ROOT / "utils" / "frameworks.yml"
+TEST_SUITES_FILE = APP_ROOT / "utils" / "test_suites.yml"
 
 # Width of the citation guidance printed after a benchmark run
 SUMMARY_WIDTH = 79
@@ -54,14 +54,14 @@ CITATION_ROLES = {
     "inspired_by",
     "reference_data",
     "reference_method",
-    "upstream_framework",
+    "upstream_test_suite",
 }
 CITATION_ROLE_LABELS = {
     "benchmark_method": "benchmark paper",
     "inspired_by": "inspired by",
     "reference_data": "reference data",
     "reference_method": "reference method",
-    "upstream_framework": "source framework",
+    "upstream_test_suite": "source test suite",
 }
 
 
@@ -467,46 +467,46 @@ def app_citation_metadata_path(
     return benchmark_path / "citations.yml"
 
 
-def load_framework_citations(
-    framework_ids: Iterable[str],
+def load_test_suite_citations(
+    test_suite_ids: Iterable[str],
 ) -> dict[str, Citation | None]:
     """
-    Load citations for the frameworks a set of benchmarks was taken from.
+    Load citations for the test suites a set of benchmarks was taken from.
 
-    Only entries registered as ``type: framework`` in ``frameworks.yml`` are
-    included. ML-PEG itself is never a source framework.
+    Only entries registered as ``type: test_suite`` in ``test_suites.yml`` are
+    included. ML-PEG itself is never a source test suite.
 
     Parameters
     ----------
-    framework_ids
-        Framework identifiers attached to the benchmarks of a run.
+    test_suite_ids
+        Test suite identifiers attached to the benchmarks of a run.
 
     Returns
     -------
     dict[str, Citation | None]
-        Mapping of framework label to its citation, or None when not yet supplied.
+        Mapping of test suite label to its citation, or None when not yet supplied.
     """
-    registry = safe_load(FRAMEWORKS_FILE.read_text()) or {}
+    registry = safe_load(TEST_SUITES_FILE.read_text()) or {}
 
     citations: dict[str, Citation | None] = {}
-    for framework_id in sorted(set(framework_ids)):
-        entry = registry.get(framework_id) or {}
-        if framework_id == "ml_peg" or entry.get("type") != "framework":
+    for test_suite_id in sorted(set(test_suite_ids)):
+        entry = registry.get(test_suite_id) or {}
+        if test_suite_id == "ml_peg" or entry.get("type") != "test_suite":
             continue
-        label = entry.get("label", framework_id)
-        location = f"frameworks.yml: {framework_id}.citation"
+        label = entry.get("label", test_suite_id)
+        location = f"test_suites.yml: {test_suite_id}.citation"
         raw = _mapping(entry.get("citation") or {}, location)
         if not raw.get("title") or not raw.get("authors"):
             citations[label] = None
             continue
         citations[label] = Citation(
-            key=framework_id,
+            key=test_suite_id,
             title=_non_empty_string(raw.get("title"), f"{location}.title"),
             authors=_authors(raw.get("authors"), f"{location}.authors"),
             year=_year(raw.get("year"), f"{location}.year"),
-            role="upstream_framework",
+            role="upstream_test_suite",
             url=_optional_string(
-                entry.get("paper_url"), f"frameworks.yml: {framework_id}.paper_url"
+                entry.get("paper_url"), f"test_suites.yml: {test_suite_id}.paper_url"
             ),
         )
     return citations
@@ -519,7 +519,7 @@ def _same_citation(first: Citation, second: Citation) -> bool:
     Parameters
     ----------
     first
-        Source-framework citation.
+        Source-test-suite citation.
     second
         Existing benchmark reference.
 
@@ -549,30 +549,30 @@ def _same_citation(first: Citation, second: Citation) -> bool:
     return bool(links[0]) and links[0] == links[1]
 
 
-def add_framework_citations(
-    credits: BenchmarkCredits | None, framework_ids: Iterable[str]
+def add_test_suite_citations(
+    credits: BenchmarkCredits | None, test_suite_ids: Iterable[str]
 ) -> BenchmarkCredits | None:
     """
-    Add source-framework references without duplicating benchmark citations.
+    Add source-test-suite references without duplicating benchmark citations.
 
-    Paper entries and ML-PEG itself are excluded by the framework loader. Existing
+    Paper entries and ML-PEG itself are excluded by the test suite loader. Existing
     records and their roles are preserved when a key, title or link matches.
 
     Parameters
     ----------
     credits
         Existing benchmark credits, or None when metadata is missing.
-    framework_ids
-        Framework identifiers attached to this benchmark.
+    test_suite_ids
+        Test suite identifiers attached to this benchmark.
 
     Returns
     -------
     BenchmarkCredits | None
-        Credits including available framework references. Missing metadata remains
-        None when no framework reference is available.
+        Credits including available test suite references. Missing metadata remains
+        None when no test suite reference is available.
     """
     citations = list(credits.citations if credits else ())
-    for citation in load_framework_citations(framework_ids).values():
+    for citation in load_test_suite_citations(test_suite_ids).values():
         if citation is not None and not any(
             _same_citation(citation, existing) for existing in citations
         ):
@@ -692,7 +692,7 @@ def _credit_names(people: Iterable[Contributor]) -> str:
 def format_citation_summary(
     benchmarks: Mapping[str, BenchmarkCredits],
     missing_benchmarks: Iterable[str] = (),
-    frameworks: Mapping[str, Citation | None] | None = None,
+    test_suites: Mapping[str, Citation | None] | None = None,
 ) -> str:
     """
     Format citation guidance as a self-contained block for the terminal.
@@ -703,8 +703,8 @@ def format_citation_summary(
         Mapping of benchmark identifiers to their citation metadata.
     missing_benchmarks
         Benchmarks which ran but do not yet provide citation metadata.
-    frameworks
-        Mapping of source-framework label to its citation, or None where not yet
+    test_suites
+        Mapping of source test suite label to its citation, or None where not yet
         supplied.
 
     Returns
@@ -712,7 +712,7 @@ def format_citation_summary(
     str
         Citation guidance for printing to the terminal.
     """
-    frameworks = frameworks or {}
+    test_suites = test_suites or {}
     names = sorted(set(benchmarks) | set(missing_benchmarks))
 
     rule = "=" * SUMMARY_WIDTH
@@ -757,9 +757,9 @@ def format_citation_summary(
                 label = f"[{number}]".rjust(width)
                 lines.extend(_citation_lines(citation, "    ", label))
 
-    if frameworks:
-        lines.extend(_section(f"SOURCE FRAMEWORKS ({len(frameworks)})"))
-        for index, (label, citation) in enumerate(frameworks.items()):
+    if test_suites:
+        lines.extend(_section(f"SOURCE TEST SUITES ({len(test_suites)})"))
+        for index, (label, citation) in enumerate(test_suites.items()):
             if index:
                 lines.append("")
             lines.append(f"  {label}")
@@ -769,14 +769,14 @@ def format_citation_summary(
                 else ["    ! citation to be added"]
             )
 
-    unfilled_frameworks = sum(1 for c in frameworks.values() if not c)
+    unfilled_test_suites = sum(1 for c in test_suites.values() if not c)
     incomplete, files = [], []
     if unfilled_benchmarks:
         incomplete.append(f"{unfilled_benchmarks} benchmark(s)")
         files.append("each benchmark's citations.yml")
-    if unfilled_frameworks:
-        incomplete.append(f"{unfilled_frameworks} framework(s)")
-        files.append(f"{FRAMEWORKS_FILE.name}")
+    if unfilled_test_suites:
+        incomplete.append(f"{unfilled_test_suites} test suite(s)")
+        files.append(f"{TEST_SUITES_FILE.name}")
     if incomplete:
         lines.extend(
             [
@@ -796,8 +796,8 @@ def format_citation_summary(
 
 def build_run_citations(
     script_paths: Iterable[str | Path],
-    framework_ids: Iterable[str] = (),
-    framework_ids_by_script: Mapping[Path, Iterable[str]] | None = None,
+    test_suite_ids: Iterable[str] = (),
+    test_suite_ids_by_script: Mapping[Path, Iterable[str]] | None = None,
 ) -> str:
     """
     Build citation guidance for the benchmarks of a run.
@@ -806,10 +806,10 @@ def build_run_citations(
     ----------
     script_paths
         Benchmark scripts to report citations for.
-    framework_ids
-        Framework identifiers attached to the benchmarks of the run. Default is none.
-    framework_ids_by_script
-        Framework identifiers belonging to each calculation script. These references
+    test_suite_ids
+        Test suite identifiers attached to the benchmarks of the run. Default is none.
+    test_suite_ids_by_script
+        Test suite identifiers belonging to each calculation script. These references
         are added to the corresponding benchmark, excluding duplicate citations.
 
     Returns
@@ -818,19 +818,19 @@ def build_run_citations(
         Citation guidance for printing to the terminal.
     """
     scripts = sorted(Path(path) for path in script_paths)
-    frameworks_by_script = {
+    test_suites_by_script = {
         Path(path): tuple(ids)
-        for path, ids in (framework_ids_by_script or {}).items()
+        for path, ids in (test_suite_ids_by_script or {}).items()
         if Path(path) in scripts
     }
-    benchmarks, missing = collect_benchmark_credits(scripts, frameworks_by_script)
-    all_ids = set(framework_ids)
-    for ids in frameworks_by_script.values():
+    benchmarks, missing = collect_benchmark_credits(scripts, test_suites_by_script)
+    all_ids = set(test_suite_ids)
+    for ids in test_suites_by_script.values():
         all_ids.update(ids)
     # Complete references already listed under a benchmark need no extra section.
-    frameworks = {
+    test_suites = {
         label: citation
-        for label, citation in load_framework_citations(all_ids).items()
+        for label, citation in load_test_suite_citations(all_ids).items()
         if citation is None
         or not any(
             _same_citation(citation, existing)
@@ -841,13 +841,13 @@ def build_run_citations(
     return format_citation_summary(
         benchmarks,
         missing,
-        frameworks,
+        test_suites,
     )
 
 
 def collect_benchmark_credits(
     script_paths: Sequence[str | Path],
-    framework_ids_by_script: Mapping[Path, Iterable[str]] | None = None,
+    test_suite_ids_by_script: Mapping[Path, Iterable[str]] | None = None,
 ) -> tuple[dict[str, BenchmarkCredits], tuple[str, ...]]:
     """
     Collect available credits and missing identifiers for benchmark scripts.
@@ -856,8 +856,8 @@ def collect_benchmark_credits(
     ----------
     script_paths
         Benchmark scripts to collect credits for.
-    framework_ids_by_script
-        Framework identifiers belonging to each calculation script. Default is none.
+    test_suite_ids_by_script
+        Test suite identifiers belonging to each calculation script. Default is none.
 
     Returns
     -------
@@ -874,8 +874,8 @@ def collect_benchmark_credits(
         credits = load_optional_benchmark_credits(metadata_path)
         if credits is None:
             missing.add(benchmark)
-        credits = add_framework_citations(
-            credits, (framework_ids_by_script or {}).get(script_path, ())
+        credits = add_test_suite_citations(
+            credits, (test_suite_ids_by_script or {}).get(script_path, ())
         )
         if credits is not None:
             benchmarks[benchmark] = credits
