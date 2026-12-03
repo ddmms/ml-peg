@@ -157,7 +157,10 @@ def evaluate_structures(
         # Isolate the input/output geometry and metadata from backend mutations.
         evaluated = atoms.copy()
         evaluated.info = deepcopy(atoms.info)
+        # Neutral singlet approximation: references are spin-polarised, but
+        # per-structure spin states are not yet derived from the DFT data.
         evaluated.info["charge"] = 0
+        evaluated.info["spin"] = 1
         evaluated.calc = copy(calculator)
         evaluated.calc.reset()
 

@@ -158,6 +158,10 @@ exchange-correlation functional and the VASP PBE 5.4 pseudopotential set. The
 plane-wave cutoff was 520 eV; total energies were converged to 5e-5 eV/atom.
 No +U correction is active for these systems/elements. Settings follow the default
 Materials Project settings described in the AM26 manuscript. [#am26-paper]_
+Although the reference calculations were spin-polarised, models are evaluated
+with a neutral singlet state (``charge = 0``, ``spin = 1``) as an approximation,
+because per-structure spin states have not yet been derived from the reference
+data.
 
 PBE was chosen for consistency with reference labels used in pre-training, rather
 than as an optimal choice for every amorphous material. Agreement with these DFT
