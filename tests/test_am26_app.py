@@ -89,7 +89,7 @@ def app_data(pipeline, reference_frames, monkeypatch):
         "Mean Force RelRMSE": float(np.mean(force)),
     }
     am26.write_metrics_table(results)
-    am26.write_reference_info()
+    am26.write_reference_info(reference_frames)
     bundle = am26.write_diagnostics(results, reference_frames)
     write_heatmaps(bundle, am26.OUT_PATH)
     monkeypatch.setattr(app_module, "DATA_PATH", am26.OUT_PATH)

@@ -21,7 +21,7 @@ from ml_peg.analysis.amorphous_materials.AM26.metrics import (
     reference_normalisers,
 )
 from ml_peg.analysis.utils.decorators import build_table, merge_saved_models
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
+from ml_peg.analysis.utils.utils import load_metrics_config
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.amorphous_materials.AM26.calc_AM26 import load_reference_structures
@@ -278,31 +278,28 @@ def collect_model_results(references: Sequence[Atoms]) -> dict[str, dict[str, An
     return results
 
 
-def write_reference_info(data_path: str | Path | None = None) -> dict[str, Any]:
+def write_reference_info(references: Sequence[Atoms]) -> dict[str, Any]:
     """
     Save per-frame elements and labels from every canonical reference frame.
 
     Parameters
     ----------
-    data_path
-        Optional local file; the same verified resolver is used as for calculation.
+    references
+        Checksum-verified canonical reference frames, already loaded for scoring.
+        Using them directly keeps ``info.json`` in scoring order without
+        re-reading the dataset file.
 
     Returns
     -------
     dict[str, Any]
         Standard ML-PEG elements, labels, systems, and original input indices.
     """
-    reference_path = get_reference_path(data_path)
-    info = get_struct_info(
-        calc_path=reference_path.parent.parent,
-        model_name=reference_path.parent.name,
-        glob_pattern=reference_path.name,
-        index=":",
-        info_keys=["label", "system"],
-        write_info=False,
-        write_structs=False,
-    )
-    info["input_index"] = list(range(len(info["elements"])))
+    info = {
+        "elements": [sorted(set(atoms.get_chemical_symbols())) for atoms in references],
+        "label": [atoms.info.get("label") for atoms in references],
+        "system": [atoms.info.get("system") for atoms in references],
+        "input_index": list(range(len(references))),
+    }
     OUT_PATH.mkdir(parents=True, exist_ok=True)
     (OUT_PATH / "info.json").write_bytes(orjson.dumps(info, option=orjson.OPT_INDENT_2))
     return info
@@ -403,7 +400,7 @@ def run_analysis() -> dict[str, dict[str, Any]]:
     reference_path = get_reference_path()
     references = load_reference_structures(reference_path)
     results = collect_model_results(references)
-    write_reference_info(reference_path)
+    write_reference_info(references)
     bundle = write_diagnostics(results, references)
     write_heatmaps(bundle, OUT_PATH)
     write_metrics_table(results)
