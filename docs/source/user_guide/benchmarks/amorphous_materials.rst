@@ -152,7 +152,7 @@ scoring. Colours saturate at 100%, but cell labels and hover retain values above
 Reference calculations
 ----------------------
 
-The ML-PEG level-of-theory identifier is exactly ``PBE``. Reference labels were
+Reference labels were
 generated with VASP 6.4.3 using the projector augmented-wave (PAW) method, the PBE
 exchange-correlation functional and the VASP PBE 5.4 pseudopotential set. The
 plane-wave cutoff was 520 eV; total energies were converged to 5e-5 eV/atom.
