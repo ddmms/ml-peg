@@ -110,6 +110,6 @@ def get_app() -> AmorphousCarbonMeltQuenchApp:
             LEGEND,
             Div(id="amorphous-carbon-melt-quench-struct-placeholder"),
         ],
-        framework_ids="mace-mp",
+        test_suite_ids="mace-mp",
         info_path=INFO_PATH,
     )

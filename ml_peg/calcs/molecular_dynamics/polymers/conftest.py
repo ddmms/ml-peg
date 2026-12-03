@@ -29,7 +29,7 @@ def poly_id(request: pytest.FixtureRequest) -> str:
     Parameters
     ----------
     request
-        Pytest fixture request injected by the framework.
+        Pytest fixture request injected by the test suite.
 
     Returns
     -------
@@ -47,7 +47,7 @@ def time_prefactor(request: pytest.FixtureRequest) -> float:
     Parameters
     ----------
     request
-        Pytest fixture request injected by the framework.
+        Pytest fixture request injected by the test suite.
 
     Returns
     -------

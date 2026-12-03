@@ -9,8 +9,10 @@ Benchmarks
     amorphous_materials
     biomolecules
     bulk_crystal
+    carbon
     conformers
     defects
+    electric_field
     electrolytes
     f_block
     fracture

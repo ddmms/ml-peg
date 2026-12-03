@@ -97,7 +97,7 @@ def get_monomers(atoms: Atoms) -> tuple[Atoms, Atoms]:
     return (atoms_a, atoms_b)
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_ncia_ihb100x10(mlip: tuple[str, Any]) -> None:

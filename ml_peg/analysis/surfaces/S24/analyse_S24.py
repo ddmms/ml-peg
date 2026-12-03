@@ -68,8 +68,8 @@ def compute_adsorption_energy(
 @plot_parity(
     filename=OUT_PATH / "figure_adsorption_energies.json",
     title="Adsorption energies",
-    x_label="Predicted adsorption energy / eV",
-    y_label="Reference adsorption energy / eV",
+    x_label="Reference adsorption energy / eV",
+    y_label="Predicted adsorption energy / eV",
     hoverdata={
         "System": SYSTEM_INFO["system_name"],
         "Sys ID": SYSTEM_INFO["sys_id"],
@@ -152,7 +152,7 @@ def metrics(s24_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 def test_s24(metrics: dict[str, dict]) -> None:
     """
     Run S24 test.

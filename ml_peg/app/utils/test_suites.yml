@@ -1,6 +1,6 @@
 ml_peg:
   label: ML-PEG
-  type: framework
+  type: test_suite
   color: "#334155"
   text_color: "#ffffff"
   url: "https://github.com/ddmms/ml-peg"
@@ -10,7 +10,7 @@ ml_peg:
 mlip_arena:
   bibtex_key: chiang-2025-mlip-arena
   label: MLIP Arena
-  type: framework
+  type: test_suite
   color: "#0f766e"
   text_color: "#ecfeff"
   url: "https://huggingface.co/spaces/atomind/mlip-arena"
@@ -41,7 +41,7 @@ mlip_arena:
 mlip_audit:
   bibtex_key: wehrhan2025mlipaudit
   label: MLIP Audit
-  type: framework
+  type: test_suite
   color: "#1d4ed8"
   text_color: "#ffffff"
   url: "https://github.com/instadeepai/mlipaudit"
@@ -65,7 +65,7 @@ mlip_audit:
 matbench-discovery:
   bibtex_key: matbench-discovery
   label: Matbench Discovery
-  type: framework
+  type: test_suite
   color: "#061e25"
   text_color: "#ffffff"
   url: "https://matbench-discovery.materialsproject.org"
@@ -136,3 +136,15 @@ aceff:
   tooltip: "Benchmark from the AceFF paper (arXiv:2601.00581), click to read"
   description: "Benchmarks from 'AceFF: A State-of-the-Art Machine Learning Potential for Small Molecules'."
   paper_url: "https://arxiv.org/abs/2601.00581"
+
+gap-20:
+  bibtex_key: rowe-2020-gap20-carbon
+  label: GAP-20
+  type: paper
+  color: "#b45309"
+  text_color: "#fff7ed"
+  url: "https://doi.org/10.1063/5.0005084"
+  icon: "📄"
+  tooltip: "Benchmark from the GAP-20 paper (J. Chem. Phys. 153, 034702), click to read"
+  description: "Benchmarks from 'An accurate and transferable machine learning potential for carbon'."
+  paper_url: "https://doi.org/10.1063/5.0005084"

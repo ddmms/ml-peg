@@ -16,4 +16,4 @@ citations:
     role: reference_data
     detail: Input geometries and reference forward barrier energies, ωB97X-D3/def2-TZVP
 
-# MLIP Audit is cited automatically through the app's mlip_audit framework tag.
+# MLIP Audit is cited automatically through the app's mlip_audit test suite tag.

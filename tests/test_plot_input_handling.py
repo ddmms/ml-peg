@@ -10,6 +10,7 @@ import pytest
 
 from ml_peg.analysis.utils.decorators import plot_parity
 from ml_peg.app.utils import build_callbacks
+from ml_peg.app.utils.plot_helpers import PARITY_PAD_FRACTION
 
 
 @pytest.mark.parametrize(
@@ -64,6 +65,9 @@ def test_table_cell_plot_rejects_missing_metrics(monkeypatch, value, missing) ->
 def test_log_parity_limits_include_float32_and_exclude_nonfinite(tmp_path) -> None:
     """The parity line spans finite float32 observations rather than fallback limits."""
     output = tmp_path / "parity.json"
+    # Padded by a fraction of the span, in decades, so points are not clipped
+    pad = PARITY_PAD_FRACTION * (np.log10(1000) - np.log10(0.001))
+    expected = [10 ** (np.log10(0.001) - pad), 10 ** (np.log10(1000) + pad)]
 
     @plot_parity(filename=output, log=True)
     def results():
@@ -75,8 +79,8 @@ def test_log_parity_limits_include_float32_and_exclude_nonfinite(tmp_path) -> No
     results()
     figure = json.loads(output.read_text())
     parity_line = figure["data"][-1]
-    assert parity_line["x"] == pytest.approx([0.001, 1000])
-    assert parity_line["y"] == pytest.approx([0.001, 1000])
+    assert parity_line["x"] == pytest.approx(expected)
+    assert parity_line["y"] == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(

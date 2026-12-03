@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 import time
 from typing import Any, Literal
 
@@ -21,7 +22,6 @@ from dash import (
     ctx,
     dcc,
     no_update,
-    set_props,
 )
 from dash.dash_table import DataTable
 from dash.exceptions import PreventUpdate
@@ -33,8 +33,10 @@ from ml_peg.analysis.utils.utils import (
     get_table_style,
     update_score_style,
 )
+from ml_peg.app.utils.model_order import order_model_rows, register_model_order_reset
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     Thresholds,
     apply_column_decimals,
@@ -69,6 +71,12 @@ def enforce_threshold_direction(
 ) -> tuple[float, float]:
     """
     Preserve the original good/bad threshold direction after a user edit.
+
+    Edits are now corrected in the browser, by ``correctBounds`` in
+    ``settings_editors.js``, so nothing in the app calls this. It is retained
+    deliberately as the reference implementation that
+    ``test_threshold_correction_matches_python`` checks the browser against:
+    delete it and that test has nothing left to compare to.
 
     Parameters
     ----------
@@ -168,10 +176,11 @@ def register_summary_table_callbacks(
     prefix
         Selects which top-level summary table these callbacks update, so the same
         logic serves both the overall categories summary ("summary-table") and
-        the frameworks summary ("framework-summary-table"). It is the table's id
+        the test suites summary ("test-suite-summary-table"). It is the table's id
         and the prefix of its `-scores-store`, `-weight-store`, and
         `-computed-store`. Default is "summary-table".
     """
+    register_model_order_reset(prefix)
     default_rows = deepcopy(initial_rows) if initial_rows else []
 
     @callback(
@@ -227,6 +236,7 @@ def register_summary_table_callbacks(
         Input(f"{prefix}-computed-store", "data"),
         Input("cmap-store", "data"),
         State(f"{prefix}-weight-store", "data"),
+        Input("model-order-store", "data", allow_optional=True),
         prevent_initial_call="initial_duplicate",
         optional=True,
         **COMPRESS_STORES,
@@ -236,6 +246,7 @@ def register_summary_table_callbacks(
         computed_store: list[dict] | None,
         cmap_name: str | None,
         stored_weights: dict[str, float] | None,
+        model_order: dict | None = None,
     ) -> tuple[list[dict], list[dict], list[dict]]:
         """
         Sync the visible summary table from cached unfiltered rows.
@@ -250,6 +261,8 @@ def register_summary_table_callbacks(
             Matplotlib colormap name from the cmap store.
         stored_weights
             Current column weights, used to dim any zero-weight column.
+        model_order
+            Global alphabetical/random ordering mode and stable random seed.
 
         Returns
         -------
@@ -260,7 +273,9 @@ def register_summary_table_callbacks(
             raise PreventUpdate
 
         visible_rows = drop_empty_model_rows(computed_store)
-        filtered_rows = filter_rows_by_models(visible_rows, selected_models)
+        filtered_rows = order_model_rows(
+            filter_rows_by_models(visible_rows, selected_models), model_order
+        )
         base_style = (
             get_table_style(
                 filtered_rows,
@@ -325,10 +340,12 @@ def register_category_table_callbacks(
         for). The suffix is stripped from the id to derive the score column key.
         Default is "-summary-table".
     """
+    register_model_order_reset(table_id)
 
     @callback(
         Output(table_id, "data", allow_duplicate=True),
         Output(table_id, "style_data_conditional", allow_duplicate=True),
+        Output(table_id, "tooltip_data", allow_duplicate=True),
         Input(f"{table_id}-raw-data-store", "data"),
         State(f"{table_id}-computed-store", "data"),
         State(f"{table_id}-weight-store", "data"),
@@ -338,6 +355,7 @@ def register_category_table_callbacks(
         State("cmap-store", "data"),
         State(f"{table_id}-raw-tooltip-store", "data"),
         State(table_id, "columns"),
+        State("model-order-store", "data", allow_optional=True),
         prevent_initial_call=True,
         optional=True,
         **COMPRESS_STORES,
@@ -352,7 +370,8 @@ def register_category_table_callbacks(
         cmap_name: str | None,
         raw_tooltips: dict[str, str] | None,
         current_columns: list[dict] | None,
-    ) -> list[dict]:
+        model_order: dict | None = None,
+    ) -> tuple[list[dict], list[dict], list[dict]]:
         """
         Update visible table from cached data when the raw data store changes.
 
@@ -376,18 +395,24 @@ def register_category_table_callbacks(
             Stored raw tooltip text for the table.
         current_columns
             Current table columns.
+        model_order
+            Global alphabetical/random ordering mode and stable random seed.
 
         Returns
         -------
-        list[dict]
-            Updated rows for the visible table.
+        tuple[list[dict], list[dict], list[dict]]
+            Updated rows, styles and aligned tooltips for the visible table.
         """
         display_rows = get_scores(
             stored_raw_data, stored_computed_data, thresholds, toggle_value
         )
         scored_rows = calc_metric_scores(stored_raw_data, thresholds=thresholds)
-        filtered_rows = filter_rows_by_models(display_rows, selected_models)
-        filtered_scores = filter_rows_by_models(scored_rows, selected_models)
+        filtered_rows = order_model_rows(
+            filter_rows_by_models(display_rows, selected_models), model_order
+        )
+        filtered_scores = order_model_rows(
+            filter_rows_by_models(scored_rows, selected_models), model_order
+        )
         style = (
             get_table_style(
                 filtered_rows,
@@ -406,7 +431,7 @@ def register_category_table_callbacks(
             metric_levels=metric_levels,
             model_configs=model_configs,
         )
-        return filtered_rows, style
+        return filtered_rows, style, tooltip_data
 
     # Benchmark tables
     if use_thresholds:
@@ -428,6 +453,7 @@ def register_category_table_callbacks(
             State(f"{table_id}-computed-store", "data"),
             State(f"{table_id}-raw-tooltip-store", "data"),
             State(table_id, "columns"),
+            Input("model-order-store", "data", allow_optional=True),
             # "initial_duplicate" (not True): a benchmark table re-mounted on
             # navigation must re-derive its scores from the persisted weight/
             # threshold stores, otherwise it shows the build-time default and a
@@ -448,6 +474,7 @@ def register_category_table_callbacks(
             stored_computed_data: list[dict] | None,
             raw_tooltips: dict[str, str] | None,
             current_columns: list[dict] | None,
+            model_order: dict | None = None,
         ) -> tuple[
             list[dict],
             list[dict],
@@ -474,6 +501,8 @@ def register_category_table_callbacks(
                 Table data.
             stored_computed_data
                 Latest table rows emitted by the table.
+            model_order
+                Global alphabetical/random ordering mode and stable random seed.
             """
             if not stored_raw_data or current_columns is None:
                 raise PreventUpdate
@@ -499,8 +528,12 @@ def register_category_table_callbacks(
                 display_rows = get_scores(
                     stored_raw_data, scored_rows, thresholds, toggle_value
                 )
-                filtered_rows = filter_rows_by_models(display_rows, selected_models)
-                filtered_scores = filter_rows_by_models(scored_rows, selected_models)
+                filtered_rows = order_model_rows(
+                    filter_rows_by_models(display_rows, selected_models), model_order
+                )
+                filtered_scores = order_model_rows(
+                    filter_rows_by_models(scored_rows, selected_models), model_order
+                )
                 style = (
                     get_table_style(
                         filtered_rows,
@@ -522,6 +555,7 @@ def register_category_table_callbacks(
                 columns = apply_column_decimals(
                     format_metric_columns(current_columns, thresholds, show_normalized),
                     filtered_rows,
+                    decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
                 )
                 tooltips = format_tooltip_headers(
                     raw_tooltips, thresholds, show_normalized
@@ -546,8 +580,12 @@ def register_category_table_callbacks(
             display_rows = get_scores(
                 metrics_data, scored_rows, thresholds, toggle_value
             )
-            filtered_rows = filter_rows_by_models(display_rows, selected_models)
-            filtered_scores = filter_rows_by_models(scored_rows, selected_models)
+            filtered_rows = order_model_rows(
+                filter_rows_by_models(display_rows, selected_models), model_order
+            )
+            filtered_scores = order_model_rows(
+                filter_rows_by_models(scored_rows, selected_models), model_order
+            )
             style = (
                 get_table_style(
                     filtered_rows,
@@ -569,6 +607,7 @@ def register_category_table_callbacks(
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
                 filtered_rows,
+                decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
             )
             tooltips = format_tooltip_headers(raw_tooltips, thresholds, show_normalized)
 
@@ -583,92 +622,9 @@ def register_category_table_callbacks(
             )
 
     else:
-
-        @callback(
-            Output(table_id, "data", allow_duplicate=True),
-            Output(table_id, "style_data_conditional", allow_duplicate=True),
-            Output(table_id, "tooltip_data", allow_duplicate=True),
-            Output(f"{table_id}-computed-store", "data", allow_duplicate=True),
-            Input(f"{table_id}-weight-store", "data"),
-            Input("selected-models-store", "data"),
-            Input("cmap-store", "data"),
-            State(table_id, "data"),
-            State(f"{table_id}-computed-store", "data"),
-            # "initial_duplicate": re-derive on re-mount so a returning user's
-            # weights persist (see update_benchmark_table_scores).
-            prevent_initial_call="initial_duplicate",
-            optional=True,
-            **COMPRESS_STORES,
-        )
-        def update_table_scores(
-            stored_weights: dict[str, float] | None,
-            selected_models: list[str] | None,
-            cmap_name: str | None,
-            table_data: list[dict] | None,
-            computed_store: list[dict] | None,
-        ) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
-            # Always use computed_store (full unfiltered rows) as the source so
-            # that re-selecting a model restores it. Fall back to table_data only
-            # on first load before the store is populated.
-            source_data = computed_store or table_data
-            if not source_data:
-                raise PreventUpdate
-
-            trigger_id = ctx.triggered_id
-
-            # Recompute scores only when weights changed
-            if trigger_id == f"{table_id}-weight-store":
-                scored_rows, _ = update_score_style(source_data, stored_weights)
-                updated_store = scored_rows
-
-            else:
-                scored_rows = source_data
-                updated_store = no_update
-
-            # Hide models whose category scores are all NaN. Scores can flip
-            # to/from NaN when benchmark weights change, so filter on the fly here
-            # rather than removing rows from the store.
-            filtered_rows = drop_empty_model_rows(
-                filter_rows_by_models(scored_rows, selected_models)
-            )
-            style = (
-                get_table_style(
-                    filtered_rows,
-                    cmap_name=cmap_name or DEFAULT_COLORMAP,
-                    weights=stored_weights,
-                    score_rows=scored_rows,
-                )
-                if filtered_rows
-                else []
-            )
-            style, tooltip_data = apply_level_of_theory_warnings(
-                filtered_rows,
-                style,
-                model_levels=model_levels,
-                metric_levels=metric_levels,
-                model_configs=model_configs,
-            )
-
-            if not table_data or len(filtered_rows) != len(table_data):
-                return filtered_rows, style, tooltip_data, scored_rows
-
-            patch = Patch()
-            rows_changed = False
-
-            for row_index, (old_row, new_row) in enumerate(
-                zip(table_data, filtered_rows, strict=True)
-            ):
-                for key, new_value in new_row.items():
-                    if old_row.get(key) != new_value:
-                        patch[row_index][key] = new_value
-                        rows_changed = True
-
-            # No visual change
-            if not rows_changed:
-                return no_update, style, tooltip_data, updated_store
-
-            return patch, style, tooltip_data, updated_store
-
+        # Group scores have one writer: register_benchmark_to_group_callback.
+        # A second weight-only writer could restore stale benchmark rows when
+        # its response arrives after a newer benchmark score.
         @callback(
             Output(table_id, "data", allow_duplicate=True),
             Output(table_id, "style_data_conditional", allow_duplicate=True),
@@ -676,7 +632,8 @@ def register_category_table_callbacks(
             Input(f"{table_id}-computed-store", "data"),
             Input("selected-models-store", "data"),
             Input("cmap-store", "data"),
-            State(f"{table_id}-weight-store", "data"),
+            Input(f"{table_id}-weight-store", "data"),
+            Input("model-order-store", "data", allow_optional=True),
             # "initial_duplicate": re-sync the rendered table from its computed
             # store on re-mount so edits persist across navigation.
             prevent_initial_call="initial_duplicate",
@@ -687,6 +644,7 @@ def register_category_table_callbacks(
             selected_models: list[str] | None,
             cmap_name: str | None,
             stored_weights: dict[str, float] | None,
+            model_order: dict | None = None,
         ) -> tuple[list[dict], list[dict], list[dict]]:
             """
             Sync the visible category table from its cached unfiltered rows.
@@ -697,6 +655,12 @@ def register_category_table_callbacks(
                 Cached unfiltered rows for the category summary.
             selected_models
                 Currently selected model names.
+            cmap_name
+                Selected colour scale.
+            stored_weights
+                Current weights, including zero-weight column styling.
+            model_order
+                Global alphabetical/random ordering mode and stable random seed.
 
             Returns
             -------
@@ -707,7 +671,9 @@ def register_category_table_callbacks(
                 raise PreventUpdate
 
             filtered_rows = drop_empty_model_rows(
-                filter_rows_by_models(computed_store, selected_models)
+                order_model_rows(
+                    filter_rows_by_models(computed_store, selected_models), model_order
+                )
             )
             style = (
                 get_table_style(
@@ -788,7 +754,7 @@ def register_benchmark_to_group_callback(
     Parameters
     ----------
     all_tables
-        Benchmark tables grouped by group key (category title or framework id).
+        Benchmark tables grouped by group key (category title or test suite id).
     group_to_id
         Mapping of group key to the id-prefix used in its summary table id.
     table_id_suffix
@@ -806,7 +772,7 @@ def register_benchmark_to_group_callback(
             }
 
     # De-duplicate benchmark computed-store Inputs (a benchmark may be in >1 group)
-    # For frameworks, a benchmark can be tagged with several frameworks, and Dash
+    # For test suites, a benchmark can be tagged with several test suites, and Dash
     # errors if the same Input appears twice in one callback, so list each once.
     benchmark_ids: list[str] = []
     seen: set[str] = set()
@@ -932,117 +898,60 @@ def register_benchmark_to_group_callback(
 
 
 def register_weight_callbacks(
-    input_id: str,
     table_id: str,
-    column: str,
-    default_weights: dict[str, float],
+    columns: list[str],
+    input_ids: list[str],
+    default_weights: dict[str, float] | None = None,
     reset_id: str | None = None,
 ) -> None:
     """
-    Register all callbacks for weight inputs.
+    Register a local editor for a group of weight controls that mount together.
 
     Parameters
     ----------
-    input_id
-        ID prefix for slider and input box.
     table_id
-        ID for table. Also used to identify reset button and weight store.
-    column
-        Column header corresponding to slider and input box.
+        Table owning the shared weight store.
+    columns
+        Weight keys in the same order as the controls.
+    input_ids
+        Control prefixes without the ``-input`` suffix. Global and page controls
+        form separate groups because they mount independently.
     default_weights
-        Optional weights for each metric, usually set during analysis. Default is
-        `None`, which sets all weights to 1.
+        Weights restored by reset. Unspecified weights default to one.
     reset_id
-        Alternative reset button for controls mounted outside the table page.
+        Alternative reset button mounted with this group of controls.
     """
-    default_weights = default_weights if default_weights else {}
-    reset_id = reset_id or f"{table_id}-reset-button"
-
-    @callback(
-        Output(f"{table_id}-weight-store", "data", allow_duplicate=True),
-        Input(f"{input_id}-input", "value"),
-        Input(reset_id, "n_clicks"),
-        State(f"{table_id}-weight-store", "data"),
-        prevent_initial_call=True,
-        optional=True,
-    )
-    def store_input_value(
-        input_weight: float | None,
-        n_clicks: int,
-        stored_weights: dict[str, float] | None,
-    ) -> dict[str, float]:
-        """
-        Store weight values from the text input.
-
-        Parameters
-        ----------
-        input_weight
-            Weight value from input box.
-        n_clicks
-            Number of clicks.
-        stored_weights
-            Stored weights dictionary.
-
-        Returns
-        -------
-        dict[str, float] or dash.NoUpdate
-            Stored weights, or no store update when restoring an empty input.
-        """
-        trigger_id = ctx.triggered_id
-
-        # Copied so an absent store cannot break the lookups below, and is not
-        # mutated in place
-        stored_weights = dict(stored_weights or {})
-
-        if trigger_id == f"{input_id}-input":
-            if input_weight is None:
-                set_props(
-                    f"{input_id}-input",
-                    {
-                        "value": stored_weights.get(
-                            column, default_weights.get(column, 1.0)
-                        )
-                    },
-                )
-                # Return normally so Dash delivers the input restoration.
-                return no_update
-            if stored_weights.get(column) == input_weight:
-                raise PreventUpdate
-            stored_weights[column] = input_weight
-        elif trigger_id == reset_id and n_clicks > 0:
-            # Keyed on the defaults too, so reset repairs a stale store
-            reset_weights = {
-                key: default_weights.get(key, 1.0)
-                for key in (*stored_weights, *default_weights)
-            }
-            stored_weights = reset_weights
-        else:
-            raise PreventUpdate
-
-        return stored_weights
-
-    @callback(
-        Output(f"{input_id}-input", "value"),
+    if not columns:
+        return
+    config = {
+        "columns": columns,
+        "inputs": [f"{prefix}-input" for prefix in input_ids],
+        "defaults": default_weights or {},
+        "reset": reset_id or f"{table_id}-reset-button",
+    }
+    clientside_callback(
+        f"""function(stored, ...values) {{
+            return window.dash_clientside.settingsEditors.weights(
+                {json.dumps(config)}, stored, ...values);
+        }}""",
+        [
+            Output(f"{table_id}-weight-store", "data", allow_duplicate=True),
+            *[Output(control, "value") for control in config["inputs"]],
+        ],
         Input(f"{table_id}-weight-store", "data"),
+        [Input(control, "value") for control in config["inputs"]],
+        Input(config["reset"], "n_clicks"),
+        [
+            State(control, prop)
+            for control in config["inputs"]
+            for prop in ("n_submit", "n_blur")
+        ],
+        # No optional=True: clientside_callback drops it (it forwards only
+        # `hidden` to insert_callback), so it would read as a guarantee that is
+        # not there. These controls mount per page, and the apps' own
+        # suppress_callback_exceptions=True is what keeps that from erroring.
         prevent_initial_call="initial_duplicate",
-        optional=True,
     )
-    def sync_inputs(stored_weights: dict[str, float] | None) -> float:
-        """
-        Sync the weight value from the Store into the text input.
-
-        Parameters
-        ----------
-        stored_weights
-            Stored weight values for each column.
-
-        Returns
-        -------
-        float
-            Weight to set as the text input value.
-        """
-        # A stale session store may predate this column
-        return (stored_weights or {}).get(column, default_weights.get(column, 1.0))
 
 
 def register_normalization_callbacks(
@@ -1068,94 +977,40 @@ def register_normalization_callbacks(
     """
     cleaned_defaults = clean_thresholds(default_thresholds)
 
-    # Per-metric store callbacks (simpler and reliable)
-    for metric in metrics:
-
-        @callback(
-            Output(f"{table_id}-thresholds-store", "data", allow_duplicate=True),
-            Input(f"{table_id}-{metric}-good-threshold", "value"),
-            Input(f"{table_id}-{metric}-bad-threshold", "value"),
-            Input(f"{table_id}-reset-thresholds-button", "n_clicks"),
-            State(f"{table_id}-thresholds-store", "data"),
-            prevent_initial_call=True,
-            optional=True,
+    if metrics:
+        config = {
+            "metrics": metrics,
+            "inputs": [
+                f"{table_id}-{metric}-{field}-threshold"
+                for metric in metrics
+                for field in ("good", "bad")
+            ],
+            "defaults": cleaned_defaults,
+            "reset": f"{table_id}-reset-thresholds-button",
+            "step": THRESHOLD_INPUT_STEP,
+            "digits": THRESHOLD_ROUND_DIGITS,
+        }
+        clientside_callback(
+            f"""function(stored, ...values) {{
+                return window.dash_clientside.settingsEditors.thresholds(
+                    {json.dumps(config)}, stored, ...values);
+            }}""",
+            [
+                Output(f"{table_id}-thresholds-store", "data", allow_duplicate=True),
+                *[Output(control, "value") for control in config["inputs"]],
+            ],
+            Input(f"{table_id}-thresholds-store", "data"),
+            [Input(control, "value") for control in config["inputs"]],
+            Input(config["reset"], "n_clicks"),
+            [
+                State(control, prop)
+                for control in config["inputs"]
+                for prop in ("n_submit", "n_blur")
+            ],
+            # No optional=True: clientside_callback drops it (see
+            # register_weight_callbacks).
+            prevent_initial_call="initial_duplicate",
         )
-        def store_threshold_values(
-            good_val, bad_val, n_clicks, stored_thresholds, metric=metric
-        ):
-            """Update normalization thresholds store for one metric or reset all."""
-            trigger_id = ctx.triggered_id
-            cleaned_store = clean_thresholds(stored_thresholds) or {}
-
-            # Reset to defaults is specified via reset button
-            if trigger_id == f"{table_id}-reset-thresholds-button":
-                if not n_clicks:
-                    raise PreventUpdate
-                if cleaned_defaults:
-                    return deepcopy(cleaned_defaults)
-                raise PreventUpdate
-
-            # Ensure key exists
-            if metric not in cleaned_store:
-                cleaned_store[metric] = {
-                    "good": None,
-                    "bad": None,
-                    "unit": (
-                        cleaned_defaults.get(metric, {}).get("unit")
-                        if cleaned_defaults
-                        else None
-                    ),
-                }
-
-            entry = cleaned_store[metric]
-            good_threshold = entry.get("good")
-            bad_threshold = entry.get("bad")
-
-            # Update thresholds from input boxes
-            if trigger_id == f"{table_id}-{metric}-good-threshold":
-                if good_val is None or bad_threshold is None:
-                    raise PreventUpdate
-                default_entry = cleaned_defaults.get(metric)
-                if default_entry is None:
-                    raise PreventUpdate
-
-                good, bad = enforce_threshold_direction(
-                    edited_field="good",
-                    good=float(good_val),
-                    bad=float(bad_threshold),
-                    default_good=default_entry["good"],
-                    default_bad=default_entry["bad"],
-                )
-                entry["good"] = good
-                entry["bad"] = bad
-
-            elif trigger_id == f"{table_id}-{metric}-bad-threshold":
-                if bad_val is None or good_threshold is None:
-                    raise PreventUpdate
-                default_entry = cleaned_defaults.get(metric)
-                if default_entry is None:
-                    raise PreventUpdate
-
-                good, bad = enforce_threshold_direction(
-                    edited_field="bad",
-                    good=float(good_threshold),
-                    bad=float(bad_val),
-                    default_good=default_entry["good"],
-                    default_bad=default_entry["bad"],
-                )
-                entry["good"] = good
-                entry["bad"] = bad
-            else:
-                raise PreventUpdate
-
-            # Still publish corrections when rounding changed the input value.
-            if (
-                cleaned_store == clean_thresholds(stored_thresholds)
-                and good_val == entry["good"]
-                and bad_val == entry["bad"]
-            ):
-                raise PreventUpdate
-            return cleaned_store
 
     if metrics:
         threshold_style_outputs = [
@@ -1247,39 +1102,12 @@ def register_normalization_callbacks(
                     current_columns, cleaned_thresholds, normalized_active
                 ),
                 display_rows,
+                decimals=SCORE_TABLE_DECIMALS if normalized_active else None,
             )
             tooltips = format_tooltip_headers(
                 raw_tooltips, cleaned_thresholds, normalized_active
             )
             return display_rows, style, columns, tooltips
-
-    # Register individual threshold input sync callbacks
-    for metric in metrics:
-
-        @callback(
-            Output(f"{table_id}-{metric}-good-threshold", "value"),
-            Output(f"{table_id}-{metric}-bad-threshold", "value"),
-            Input(f"{table_id}-thresholds-store", "data"),
-            optional=True,
-        )
-        def sync_threshold_inputs(
-            thresholds: Thresholds | None, metric: str = metric
-        ) -> tuple[float | None, float | None]:
-            """
-            Sync threshold input values with stored thresholds.
-
-            Parameters
-            ----------
-            thresholds
-                Stored threshold values.
-            metric
-                Metric name corresponding to the threshold inputs.
-            """
-            cleaned_thresholds = clean_thresholds(thresholds)
-            if cleaned_thresholds and metric in cleaned_thresholds:
-                entry = cleaned_thresholds[metric]
-                return entry.get("good"), entry.get("bad")
-            raise PreventUpdate
 
 
 def register_plot_download_callbacks() -> None:

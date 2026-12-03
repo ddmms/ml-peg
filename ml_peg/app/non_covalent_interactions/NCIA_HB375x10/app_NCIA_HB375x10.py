@@ -81,5 +81,5 @@ def get_app() -> NCIANHB375x10App:
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
         info_path=INFO_PATH,
-        framework_ids="mace-polar-1",
+        test_suite_ids="mace-polar-1",
     )

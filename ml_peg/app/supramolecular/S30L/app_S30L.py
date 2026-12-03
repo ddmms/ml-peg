@@ -77,5 +77,5 @@ def get_app() -> S30LApp:
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
         info_path=INFO_PATH,
-        framework_ids=["mace-multihead", "mace-polar-1"],
+        test_suite_ids=["mace-multihead", "mace-polar-1"],
     )
