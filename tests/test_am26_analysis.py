@@ -453,3 +453,14 @@ def test_analysis_rejects_live_calculators(reference_frames, output_frames):
     output_frames[0].calc = object()
     with pytest.raises(ValueError, match="stored single-point"):
         am26.analyse_output(reference_frames, output_frames)
+
+
+def test_output_truncated_after_atom_count_is_invalid(pipeline, output_frames):
+    """A file ending after an atom-count line invalidates only that model."""
+    path = am26.CALC_PATH / "model_1" / "am26_results.extxyz"
+    pipeline[path] = xyz_bytes(output_frames) + b"1\n"
+    with pytest.warns(UserWarning, match="model_1: invalid output"):
+        am26.run_analysis()
+    bundle = json.loads(pipeline[am26.OUT_PATH / "system_metrics.json"])
+    assert bundle["models"]["model_1"]["status"] == "invalid_output"
+    assert bundle["models"]["model_2"]["status"] != "invalid_output"

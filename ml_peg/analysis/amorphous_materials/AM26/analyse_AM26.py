@@ -260,7 +260,16 @@ def collect_model_results(references: Sequence[Atoms]) -> dict[str, dict[str, An
             results[model] = unavailable_result(summary, "missing_output")
             continue
         try:
-            outputs = read(filename, index=":", format="extxyz")
+            try:
+                outputs = read(filename, index=":", format="extxyz")
+            except RuntimeError as exc:
+                # ASE raises RuntimeError ("generator raised StopIteration") when a
+                # file ends right after an atom-count line. Catch it only around
+                # ``read`` and re-raise it as ValueError so that the handler below
+                # marks the model as invalid output. RuntimeError is deliberately
+                # not added to that handler, so an unexpected RuntimeError from
+                # ``analyse_output`` still fails loudly instead of being hidden.
+                raise ValueError(f"Truncated output file: {exc}") from exc
             results[model] = analyse_output(references, outputs)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             message = f"{type(exc).__name__}: {exc}"
