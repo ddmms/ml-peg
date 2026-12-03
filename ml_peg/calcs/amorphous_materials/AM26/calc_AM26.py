@@ -103,7 +103,20 @@ def preserve_reference(atoms: Atoms, input_index: int) -> Atoms:
 def _record_failure(
     output: Atoms, model_name: str, property_name: str, exc: Exception
 ) -> None:
-    """Record an independent property failure with extxyz-safe context."""
+    """
+    Record an independent property failure with extxyz-safe context.
+
+    Parameters
+    ----------
+    output
+        Structure whose ``info`` receives the failure flag and message.
+    model_name
+        Name of the model being evaluated.
+    property_name
+        Property that failed, e.g. ``"energy"`` or ``"forces"``.
+    exc
+        Exception raised during evaluation.
+    """
     message = " ".join(f"{type(exc).__name__}: {exc}".split())
     output.info[f"{property_name}_failed"] = True
     output.info[f"{property_name}_failure"] = message

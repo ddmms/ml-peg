@@ -20,7 +20,21 @@ SYSTEM_ORDER = tuple(SYSTEM_LABELS)
 
 
 def _per_atom_energies(energies: ArrayLike, atom_counts: ArrayLike) -> np.ndarray:
-    """Convert aligned total energies to energies per atom."""
+    """
+    Convert aligned total energies to energies per atom.
+
+    Parameters
+    ----------
+    energies
+        Total energy of each structure.
+    atom_counts
+        Number of atoms in each structure, aligned with ``energies``.
+
+    Returns
+    -------
+    np.ndarray
+        Energy per atom for each structure.
+    """
     energies = np.asarray(energies, dtype=float)
     counts = np.asarray(atom_counts, dtype=float)
     if energies.ndim != 1 or counts.shape != energies.shape or not energies.size:
@@ -31,7 +45,21 @@ def _per_atom_energies(energies: ArrayLike, atom_counts: ArrayLike) -> np.ndarra
 
 
 def _flatten_forces(forces: Sequence[ArrayLike], atom_counts: ArrayLike) -> np.ndarray:
-    """Concatenate every Cartesian component, retaining failed values."""
+    """
+    Concatenate every Cartesian component, retaining failed values.
+
+    Parameters
+    ----------
+    forces
+        One ``(atom_count, 3)`` force array per structure.
+    atom_counts
+        Number of atoms in each structure, aligned with ``forces``.
+
+    Returns
+    -------
+    np.ndarray
+        One-dimensional array of all force components.
+    """
     if len(forces) != len(atom_counts):
         raise ValueError("One force array is required for every structure.")
     arrays = []

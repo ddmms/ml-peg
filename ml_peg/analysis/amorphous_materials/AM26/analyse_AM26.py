@@ -366,7 +366,14 @@ def write_metrics_table(results: dict[str, dict[str, Any]]) -> dict[str, dict]:
         weights=DEFAULT_WEIGHTS.copy(),
     )
     def metrics() -> dict[str, dict]:
-        """Return the two overall metrics, preserving standard NaN/None semantics."""
+        """
+        Return the two overall metrics, preserving standard NaN/None semantics.
+
+        Returns
+        -------
+        dict[str, dict]
+            Overall metric values for each model, keyed by metric name.
+        """
         return {
             metric: {model: data["overall"][metric] for model, data in results.items()}
             for metric in METRIC_NAMES
