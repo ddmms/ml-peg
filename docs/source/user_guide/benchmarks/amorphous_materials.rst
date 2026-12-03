@@ -220,6 +220,14 @@ Using an already installed model, the normal ML-PEG commands are:
    ml_peg calc --category amorphous_materials --test AM26 --models <model-id>
    ml_peg analyse --category amorphous_materials --test AM26 --models <model-id>
 
+By default, analysis overwrites the saved table, diagnostics and heatmaps with
+results for the selected models only. To add a model to existing results while
+keeping previously analysed models, pass ``--update``:
+
+.. code-block:: bash
+
+   ml_peg analyse --category amorphous_materials --test AM26 --models <model-id> --update
+
 Calculation writes ``outputs/<model-id>/am26_results.extxyz`` under the benchmark
 calculation directory. Analysis verifies full alignment against the independent
 canonical reference and generates the standard two-metric table, ``info.json``,
