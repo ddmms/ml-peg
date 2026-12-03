@@ -251,13 +251,14 @@ def test_documentation_loads_without_warnings_or_external_tools():
     assert warnings.getvalue() == ""
     assert document.ids["am26"] is not None
     text = document.astext()
+    # The pinned revision and checksum live in ``data.py`` and are tested there;
+    # the simplified docs page only describes the provenance.
     for expected in (
-        data.REFERENCE_REVISION,
-        data.REFERENCE_SHA256,
         "ddof=0",
         "RAW, UNSHIFTED",
         "under peer review",
-        "licensing and redistribution terms remain unsettled",
+        "licensing and redistribution terms are still being finalised",
+        "no dataset licence is asserted",
     ):
         assert expected in text
     assert "in preparation" not in text
