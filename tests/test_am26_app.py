@@ -10,7 +10,6 @@ from pathlib import Path
 
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.io import read
-from dash.dcc import Graph
 from dash.development.base_component import Component
 import numpy as np
 import pytest
@@ -55,9 +54,26 @@ def walk_components(component):
         yield from walk_components(children)
 
 
+CLICK_CALLS = []
+
+
+@pytest.fixture(autouse=True)
+def record_table_clicks(monkeypatch):
+    """Record click-to-show registrations instead of needing a running Dash app."""
+    CLICK_CALLS.clear()
+    monkeypatch.setattr(
+        app_module,
+        "plot_from_table_column",
+        lambda **kwargs: CLICK_CALLS.append(kwargs),
+    )
+
+
 def graphs(app):
-    """Find both saved figures placed beneath the standard table."""
-    return {c.id: c for c in walk_components(app.layout) if isinstance(c, Graph)}
+    """Return the heatmaps shown when an AM26 metric column is clicked."""
+    CLICK_CALLS.clear()
+    app.register_callbacks()
+    (call,) = CLICK_CALLS
+    return {graph.id: graph for graph in call["column_to_plot"].values()}
 
 
 @pytest.fixture
@@ -119,12 +135,18 @@ def test_normal_app_discovery_table_and_info(app_data):
         assert app.table.thresholds[metric]["good"] == 0.0
         assert app.table.thresholds[metric]["bad"] == 100.0
         assert app.table.thresholds[metric]["level_of_theory"] == "PBE"
-    assert app.register_callbacks() is None
+    assert {g.id for g in graphs(app).values()} == {
+        "AM26-energy-relrmse-heatmap",
+        "AM26-force-relrmse-heatmap",
+    }
+    (call,) = CLICK_CALLS
+    assert list(call["column_to_plot"]) == app.metrics
+    assert call["table_id"] == app.table_id
 
 
 @pytest.mark.parametrize("metric", ["Energy RelRMSE", "Force RelRMSE"])
 def test_saved_heatmap_values_and_column_order(app_data, metric):
-    """Saved figures match Phase 3 values and appear through extra_components."""
+    """Saved figures match Phase 3 values and are shown on column click."""
     files, _ = app_data
     bundle = json.loads(files[am26.OUT_PATH / "system_metrics.json"])
     app = app_module.get_app()
@@ -226,7 +248,10 @@ def test_all_unavailable_results_use_standard_no_results_layout(
     write_heatmaps(bundle, am26.OUT_PATH)
     app = app_module.get_app()
     assert app.table.data == []
-    assert graphs(app) == {}
+    assert not any(
+        getattr(c, "id", None) == "AM26-figure-placeholder"
+        for c in walk_components(app.layout)
+    )
     assert any(
         getattr(c, "children", None) == "No results found"
         for c in walk_components(app.layout)

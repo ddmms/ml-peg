@@ -1,11 +1,12 @@
-"""Display the AM26 scored table and precomputed static diagnostic heatmaps."""
+"""Display the AM26 scored table, with diagnostic heatmaps shown on click."""
 
 from __future__ import annotations
 
-from dash.html import P
+from dash.html import Div, P
 
 from ml_peg.app import APP_ROOT
 from ml_peg.app.base_app import BaseApp
+from ml_peg.app.utils.build_callbacks import plot_from_table_column
 from ml_peg.app.utils.load import read_plot
 
 BENCHMARK_NAME = "AM26"
@@ -16,21 +17,36 @@ DOCS_URL = (
 
 
 class AM26App(BaseApp):
-    """Use the standard ML-PEG table with two static all-model heatmaps."""
+    """Standard ML-PEG table; clicking a metric column shows its heatmap."""
 
     def register_callbacks(self) -> None:
-        """Keep standard table behaviour; static figures require no callbacks."""
+        """Show the energy or force heatmap when its table column is clicked."""
+        energy_heatmap = read_plot(
+            DATA_PATH / "figure_energy_relrmse_heatmap.json",
+            id=f"{BENCHMARK_NAME}-energy-relrmse-heatmap",
+        )
+        force_heatmap = read_plot(
+            DATA_PATH / "figure_force_relrmse_heatmap.json",
+            id=f"{BENCHMARK_NAME}-force-relrmse-heatmap",
+        )
+        plot_from_table_column(
+            table_id=self.table_id,
+            plot_id=f"{BENCHMARK_NAME}-figure-placeholder",
+            column_to_plot={
+                "Mean Energy RelRMSE": energy_heatmap,
+                "Mean Force RelRMSE": force_heatmap,
+            },
+        )
 
 
 def get_app() -> AM26App:
     """
-    Load the standard table, element metadata, and both saved Plotly figures.
+    Load the standard table, element metadata, and a heatmap placeholder.
 
     Returns
     -------
     AM26App
         Benchmark component discovered under the existing amorphous category.
-        Missing figure files follow read_plot's normal empty-graph behaviour.
     """
     return AM26App(
         name=BENCHMARK_NAME,
@@ -46,13 +62,6 @@ def get_app() -> AM26App:
                 "Diagnostic heatmaps show all recorded models and do not "
                 "follow table filters."
             ),
-            read_plot(
-                DATA_PATH / "figure_energy_relrmse_heatmap.json",
-                id="AM26-energy-relrmse-heatmap",
-            ),
-            read_plot(
-                DATA_PATH / "figure_force_relrmse_heatmap.json",
-                id="AM26-force-relrmse-heatmap",
-            ),
+            Div(id=f"{BENCHMARK_NAME}-figure-placeholder"),
         ],
     )
