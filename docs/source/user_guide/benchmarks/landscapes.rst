@@ -114,13 +114,14 @@ measures the gap between levels of theory rather than the model: the reference
 geometries are not stationary at other levels, and ωB97M-V/def2-TZVPD, the
 OMol25 level of theory, itself has an RMS force of 129 meV/Å at them.
 
-Soft mode curvature error, Reaction mode curvature and Reaction modes present
-are not scored either, until the reference Hessians are at the OMol25 level.
-Against these ωB97X/6-31G(d) Hessians, ωB97M-V/def2-TZVPD itself scores 0.076
-eV/Å² on Soft mode curvature error, where the best models sit, and 0.44 on
-Reaction mode curvature, what a single constant scores. It also has the
-reaction mode at only 41 of the 67 saddles. For now, all three mostly measure
-the gap between the two levels of theory.
+Stiffness error, Soft mode curvature error, Reaction mode curvature and
+Reaction modes present are not scored either, until the reference Hessians are
+at the OMol25 level. Against these ωB97X/6-31G(d) Hessians, ωB97M-V/def2-TZVPD
+itself is 6.4% softer and scores 0.076 eV/Å² on Soft mode curvature error, in
+both cases where the best models sit, and 0.44 on Reaction mode curvature, what
+a single constant scores. It also has the reaction mode at only 41 of the 67
+saddles. For now, all four mostly measure the gap between the two levels of
+theory.
 
 Reaction mode overlap is not scored either, although ωB97M-V/def2-TZVPD scores
 0.996 on it. Like Reaction mode curvature, it is taken only over the saddles
@@ -165,13 +166,15 @@ The thresholds come from the reference wherever it supplies one:
   an 8° misalignment. *Bad* is 0.33, what a model that knows nothing scores:
   the reference eigenvalues on modes pointing in random directions, through the
   same projection and matching, give 0.33 on both overlaps, a 71° misalignment.
-* **Stiffness.** 2% and 20%. An error that scales the whole Hessian scales every
-  frequency by its square root, so these are about 1% and 10% in frequency;
-  10% is the error of uncorrected Hartree-Fock frequencies. A know-nothing
-  score cannot serve here, as the metric measures overall scale only: modes in
-  random directions, or the reference's mean curvature on every mode, score
-  58%, but one well-chosen curvature on every mode (94 eV/Å²) scores 1.5%. The
-  other Hessian metrics catch such a model.
+* **Stiffness** (unscored for now). *Good* is the measured gap:
+  ωB97M-V/def2-TZVPD is 6.4% softer than these Hessians. *Bad* is 20%. An
+  error that scales the whole Hessian scales every frequency by its square
+  root, so 20% is about 10% in frequency, the error of uncorrected Hartree-Fock
+  frequencies. A know-nothing score cannot serve as *bad*, as the metric
+  measures overall scale only: modes in random directions, or the reference's
+  mean curvature on every mode, score 58%, but one well-chosen curvature on
+  every mode (94 eV/Å²) scores 1.5%. The other Hessian metrics catch such a
+  model.
 * **Soft mode curvature** (unscored for now). 0.02 and 0.2 eV/Å², about 1%
   and 7% of the median curvature of the softest third of the reference modes,
   2.7 eV/Å².
