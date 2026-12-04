@@ -110,22 +110,33 @@ metrics:
     unit: cosine
     tooltip: "Agreement with the DFT normal modes at the reference geometries, matched one to one after projecting out translation and rotation. Modes in random directions score 0.33."
     level_of_theory: ωB97X/6-31G(d)
+  # Not scored for now, so good and bad only colour the column. It is taken only
+  # over the saddles counted by Reaction modes present, and while that count is
+  # unscored, a model with the reaction mode at a few saddles could score as well
+  # as one with it at all 67. Score it only alongside Reaction modes present, its
+  # coverage, as the saddle drift is scored alongside Saddles converged.
+  # wB97M-V/def2-TZVPD, the OMol25 level of theory, itself scores 0.996 here.
   Reaction mode overlap:
     good: 0.99
     bad: 0.33
     unit: cosine
-    tooltip: "Agreement with the DFT reaction mode, over the saddles counted by Reaction modes present. Modes in random directions score 0.33."
+    weight: 0
+    tooltip: "Agreement with the DFT reaction mode, over the saddles counted by Reaction modes present. Modes in random directions score 0.33. Not scored for now: while Reaction modes present is unscored, a model with the reaction mode at a few saddles could score as well as one with it at all 67."
     level_of_theory: ωB97X/6-31G(d)
-  # How many saddles the two reaction mode metrics are taken over. Not scored, so
-  # good and bad only colour the column: Saddles converged is the scored coverage.
-  # They are the thresholds of Saddles converged, for the same reason: DFT has a
-  # reaction mode at all 67, so a perfect model scores 1, and one with none scores 0.
+  # How many saddles the two reaction mode metrics are taken over: their coverage,
+  # as Saddles converged is for the saddle drift. Not scored until the reference
+  # Hessians are at the OMol25 level, so good and bad only colour the column:
+  # wB97M-V/def2-TZVPD, the OMol25 level of theory, itself has the reaction mode at
+  # only 41 of these 67 saddles, so for now this mostly measures the gap between the
+  # two levels. The thresholds are those of Saddles converged, for the same reason:
+  # DFT has a reaction mode at all 67, so a perfect model scores 1, and one with
+  # none scores 0.
   Reaction modes present:
     good: 0.95
     bad: 0.0
     unit: fraction
     weight: 0
-    tooltip: "Fraction of the 67 reference transition states where the model, at the DFT geometry, curves like a first-order saddle along DFT's reaction: downhill along the mode matched to DFT's reaction mode, and along no other direction more than a hundredth as steep. Reaction mode overlap and Reaction mode curvature are taken over these saddles only. A snapshot, unlike Saddles converged, which counts searches walking to the model's own saddle. Not scored."
+    tooltip: "Fraction of the 67 reference transition states where the model, at the DFT geometry, curves like a first-order saddle along DFT's reaction: downhill along the mode matched to DFT's reaction mode, and along no other direction more than a hundredth as steep. Reaction mode overlap and Reaction mode curvature are taken over these saddles only. A snapshot, unlike Saddles converged, which counts searches walking to the model's own saddle. Not scored for now: ωB97M-V/def2-TZVPD, the OMol25 level of theory, itself has the reaction mode at only 41 of these 67, so this mostly measures the gap between the two levels."
     level_of_theory: ωB97X/6-31G(d)
   # An error that scales the whole Hessian scales every frequency by its square
   # root, so 2% and 20% in stiffness are about 1% and 10% in frequency. 10% is
@@ -162,7 +173,9 @@ metrics:
   # OMol25 level, so good and bad only colour the column: wB97M-V/def2-TZVPD itself
   # scores 0.44 against these, its barrier tops flatter at all 41 saddles where it
   # has the reaction mode (median factor 2.3), so a perfect model of the OMol25 level
-  # would show no skill here either.
+  # would show no skill here either. Like Reaction mode overlap, it is taken only
+  # over the saddles counted by Reaction modes present, so score it only alongside
+  # that.
   Reaction mode curvature:
     good: 1.0
     bad: 0.44
