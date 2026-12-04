@@ -16760,6 +16760,9 @@ tace = [
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'linux' and extra == 'extra-6-ml-peg-tace') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-dpa') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-mlipaudit') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace-cueq') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-tace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'group-6-ml-peg-aimnet') or (extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet')" },
     { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'linux' and extra == 'extra-6-ml-peg-tace' and extra != 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-dpa') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-mlipaudit') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace-cueq') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-tace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'group-6-ml-peg-aimnet') or (extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet')" },
 ]
+topsearch = [
+    { name = "topsearch" },
+]
 uma = [
     { name = "fairchem-core" },
 ]
@@ -16857,6 +16860,7 @@ requires-dist = [
     { name = "simpoly", extras = ["vivace", "cuda13"], marker = "sys_platform == 'linux' and extra == 'vivace'", git = "https://github.com/microsoft/simpoly.git?rev=da100ad32d971214cf9343d9d853e8ce61604dc0" },
     { name = "tace", extras = ["eqx"], marker = "extra == 'tace'", specifier = "==0.2.4" },
     { name = "tensorpotential", marker = "extra == 'grace'", specifier = "==0.6.0" },
+    { name = "topsearch", marker = "extra == 'topsearch'", git = "https://github.com/VladCarare/topography-searcher?rev=v0.1.8" },
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'mace-cueq'", specifier = "==2.14.1" },
     { name = "torch", marker = "extra == 'tace'", specifier = ">=2.13" },
     { name = "torch-dftd", marker = "extra == 'd3'", specifier = "==0.5.1" },
@@ -16865,7 +16869,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.19.1,<1.0.0" },
     { name = "upet", marker = "extra == 'upet'", specifier = "==0.2.4" },
 ]
-provides-extras = ["aceff", "asemolec", "chgnet", "d3", "dpa", "grace", "mace", "mace-cueq", "mattersim", "mlipaudit", "nequip", "orb", "uma", "upet", "sevenn", "tace", "vivace"]
+provides-extras = ["aceff", "asemolec", "chgnet", "d3", "dpa", "grace", "mace", "mace-cueq", "mattersim", "mlipaudit", "nequip", "orb", "uma", "upet", "sevenn", "tace", "vivace", "topsearch"]
 
 [package.metadata.requires-dev]
 aimnet = [{ name = "aimnet", extras = ["ase"], git = "https://github.com/isayevlab/aimnetcentral.git?rev=ffcd6366d822b565a0fd65d53048750c0abad6bc" }]
@@ -30281,6 +30285,22 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
+]
+
+[[package]]
+name = "topsearch"
+version = "0.1.0"
+source = { git = "https://github.com/VladCarare/topography-searcher?rev=v0.1.8#53f3f5497d458f63efce29d09dbeae8bd136abb7" }
+dependencies = [
+    { name = "ase" },
+    { name = "matplotlib" },
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "numpy" },
+    { name = "rdkit" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
+    { name = "tqdm" },
 ]
 
 [[package]]
