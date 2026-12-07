@@ -9,5 +9,5 @@ citations:
     role: benchmark_method
     detail: PBE-D3 reference data
   - bibtex_key: schran2021machine
-    role: upstream_framework
+    role: reference_method
     detail: RDF, VDOS and VACF analysis

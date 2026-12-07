@@ -11,7 +11,7 @@ citations:
     role: reference_data
     detail: 100 ps CP2K PBE-D3(0) bulk-water trajectory
   - bibtex_key: schran2021machine
-    role: upstream_framework
+    role: reference_method
     detail: RDF, VDOS and VACF analysis
   - key: advincula2026watergraphene
     title: "How Good Is DFT for Solid-Liquid Interfaces? A Comparison With the Random-Phase Approximation for Water on Graphene"
