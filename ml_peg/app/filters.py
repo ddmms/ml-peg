@@ -66,6 +66,25 @@ def get_model_filter(models) -> Details:
                         closeOnSelect=False,
                         style={"fontSize": "12px"},
                     ),
+                    # The way back from the per-row hide control, which a
+                    # user need not connect with a tag in this dropdown.
+                    Button(
+                        "Show all models",
+                        id="show-all-models-button",
+                        n_clicks=0,
+                        className="mlpeg-scoring-reset",
+                        style={
+                            "fontSize": "11px",
+                            "padding": "4px 10px",
+                            "marginTop": "8px",
+                            "backgroundColor": "transparent",
+                            "color": "var(--mlpeg-accent)",
+                            "border": "1px solid var(--mlpeg-accent-soft-border)",
+                            "borderRadius": "6px",
+                            "width": "fit-content",
+                            "cursor": "pointer",
+                        },
+                    ),
                 ],
                 style={"padding": "8px 12px"},
             ),

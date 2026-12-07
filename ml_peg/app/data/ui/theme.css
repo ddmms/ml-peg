@@ -33,6 +33,9 @@ html[data-font="system"] {
   --mlpeg-accent-strong: #0b6fce;
   --mlpeg-accent-soft: #eaf5ff;
 
+  /* Destructive action (the per-row hide control's hover state). */
+  --mlpeg-danger: #c0392b;
+
   /* Ink / surfaces / borders — warm, airy neutrals (Airbnb-style): near-black
      text, warm greys, very light warm borders, lots of white. */
   --mlpeg-ink: #222222;
@@ -166,6 +169,8 @@ html[data-theme="dark"] {
   --mlpeg-accent: #3aa4f5;
   --mlpeg-accent-strong: #66b8f7;
   --mlpeg-accent-soft: #12314d;
+
+  --mlpeg-danger: #f08a7e;
 
   --mlpeg-ink: #e8eaed;
   --mlpeg-ink-2: #a7adb8;
@@ -758,8 +763,9 @@ a:hover {
 }
 /* Inset the label column (under MLIP) instead. Padding inside the cell keeps
    every grid track, and so every box, in place. !important beats the label
-   cells' inline padding. */
-.mlpeg-controls-panel .mlpeg-scoring-grid > :first-child {
+   cells' inline padding. Matched by class, not :first-child: the grids lead
+   with a spacer for the table's "hide" column. */
+.mlpeg-controls-panel .mlpeg-scoring-grid > .mlpeg-scoring-label {
   box-sizing: border-box;
   padding-left: var(--sp-4) !important;
 }
@@ -953,12 +959,25 @@ input[type="number"] {
    INLINE (style_data_conditional) which overrides this stylesheet rule (no
    !important here) so those rows stay correct; the warning icon (inline
    background-image) and the row-hover inset box-shadow both layer on top.
-   The summary table's 36px "link" column (right after MLIP) is pinned too,
-   offset by the shared MLIP width (--mlip-col-w, set on the root in build_app). */
+   The pinned block is "hide" (the per-row model control, leftmost on every
+   table), then MLIP, then — on the overall summary table only — the 36px docs
+   "link" column. Each is offset by the widths of those before it, taken from
+   --hide-col-w and --mlip-col-w (both set on the root in build_app). */
+.dash-table-container td[data-dash-column="hide"],
+.dash-table-container th[data-dash-column="hide"] {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background-color: var(--mlpeg-surface);
+}
+.dash-table-container th[data-dash-column="hide"] {
+  background-color: var(--mlpeg-surface-2);
+  z-index: 4;
+}
 .dash-table-container td[data-dash-column="MLIP"],
 .dash-table-container th[data-dash-column="MLIP"] {
   position: sticky;
-  left: 0;
+  left: var(--hide-col-w, 0px);
   z-index: 2;
   background-color: var(--mlpeg-surface);
 }
@@ -969,7 +988,7 @@ input[type="number"] {
 .dash-table-container td[data-dash-column="link"],
 .dash-table-container th[data-dash-column="link"] {
   position: sticky;
-  left: var(--mlip-col-w, 0px);
+  left: calc(var(--hide-col-w, 0px) + var(--mlip-col-w, 0px));
   z-index: 2;
 }
 .dash-table-container th[data-dash-column="link"] {
@@ -991,9 +1010,10 @@ input[type="number"] {
 .dash-table-container .cell-1-1 {
   margin-left: 0 !important;
 }
-/* Soft right edge so the pinned column reads as pinned once content scrolls under
-   it. Applied to both pinned columns; on the summary table MLIP's edge sits under
-   the opaque link column, so the link column shows the separator instead. */
+/* Soft right edge so the pinned block reads as pinned once content scrolls under
+   it. "hide" is excluded: its edge would fall inside the block, between the
+   cross and the model name. Of the two below, only the rightmost on a given
+   table shows — MLIP's edge sits under the opaque link column on the summary. */
 .dash-table-container td[data-dash-column="MLIP"],
 .dash-table-container th[data-dash-column="MLIP"],
 .dash-table-container td[data-dash-column="link"],
@@ -1313,12 +1333,14 @@ input[type="number"] {
   .mlpeg-doclink {
     display: none !important;
   }
-  /* Phones: the pinned model-name / link columns eat scarce horizontal space and
-     hide the metric columns behind them — let the whole table scroll instead.
-     Backgrounds (surface / surface-2) already match the other cells/headers, so
-     nothing else needs resetting; only drop the pin + its right-edge shadow.
-     Same selectors as the base sticky rules but later in source order, so this
-     wins at equal specificity — no !important needed. */
+  /* Phones: the pinned hide / model-name / link columns eat scarce horizontal
+     space and hide the metric columns behind them — let the whole table scroll
+     instead. Backgrounds (surface / surface-2) already match the other
+     cells/headers, so nothing else needs resetting; only drop the pin + its
+     right-edge shadow. Same selectors as the base sticky rules but later in
+     source order, so this wins at equal specificity — no !important needed. */
+  .dash-table-container td[data-dash-column="hide"],
+  .dash-table-container th[data-dash-column="hide"],
   .dash-table-container td[data-dash-column="MLIP"],
   .dash-table-container th[data-dash-column="MLIP"],
   .dash-table-container td[data-dash-column="link"],

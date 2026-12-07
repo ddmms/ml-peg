@@ -34,6 +34,9 @@ from ml_peg.app.utils.speed import (
     summarise_speeds,
 )
 from ml_peg.app.utils.utils import (
+    HIDE_COLUMN_ID,
+    HIDE_COLUMN_WIDTH,
+    RESERVED_TABLE_COLUMNS,
     SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     apply_column_decimals,
@@ -43,6 +46,10 @@ from ml_peg.app.utils.utils import (
     get_mlip_column_width,
     get_test_suite_config,
     get_threshold_colours,
+    hide_cell_conditional,
+    hide_column_spec,
+    hide_disabled_style,
+    hide_tooltips,
     is_missing_score,
     load_model_registry_configs,
     row_has_no_results,
@@ -237,7 +244,9 @@ def build_summary_table(
     # Preserve absent benchmark results as NaN so aggregate scores remain missing.
     data = []
     for mlip in summary_data:
-        row = {"MLIP": mlip}
+        # DataTable only exposes ``active_cell["row_id"]``, which the hide
+        # control reads, for rows carrying an explicit "id".
+        row = {"MLIP": mlip, "id": mlip}
         for category_col in category_columns:
             row[category_col] = summary_data[mlip].get(category_col, "NaN")
         data.append(row)
@@ -398,6 +407,13 @@ def build_summary_table(
             }
         ]
 
+    # Per-row "hide model" control, leftmost. Inserted after the link column
+    # above, so the pinned block is hide -> MLIP -> link.
+    columns.insert(0, hide_column_spec())
+    style_cell_conditional.append(hide_cell_conditional())
+    style_with_warnings = style_with_warnings + hide_disabled_style()
+    tooltip_rows = hide_tooltips(data, tooltip_rows)
+
     table = DataTable(
         data=data,
         columns=columns,
@@ -436,7 +452,9 @@ def build_summary_table(
     # 36px link track exists only on the global summary-table (see the link column
     # inserted above and the grid's link spacer in build_weight_components).
     link_width = LINK_COLUMN_WIDTH if table_id == SUMMARY_TABLE_ID else 0
-    table.total_column_width = sum(w for w in column_widths.values() if w) + link_width
+    table.total_column_width = (
+        sum(w for w in column_widths.values() if w) + link_width + HIDE_COLUMN_WIDTH
+    )
     table.description = description
     table.model_levels_of_theory = model_levels
     table.metric_levels_of_theory = {}
@@ -637,8 +655,11 @@ def build_weight_components(
             "Threshold metadata must be provided when use_thresholds=True."
         )
     # Identify metric columns (exclude reserved columns)
-    reserved = {"MLIP", "Score", "id", "link"}
-    columns = [col["id"] for col in table.columns if col.get("id") not in reserved]
+    columns = [
+        col["id"]
+        for col in table.columns
+        if col.get("id") not in RESERVED_TABLE_COLUMNS
+    ]
 
     if not columns:
         return Div()
@@ -653,15 +674,29 @@ def build_weight_components(
     widths = calculate_column_widths(columns, column_widths)
     grid_template = grid_template_from_widths(widths, columns)
 
-    # The overall summary table has a "link" column inserted after MLIP. Reserve
-    # a matching spacer track (and grid cell) so the weight boxes stay aligned.
-    has_link_column = any(col.get("id") == "link" for col in table.columns)
-    link_spacer: list[Div] = []
-    if has_link_column:
-        tracks = grid_template.split(" ")
+    # grid_template_from_widths covers MLIP, Score and the metrics. Reserve a
+    # track and cell for each extra column, so the weight boxes stay aligned.
+    def _spacer() -> Div:
+        """
+        Build an empty grid cell.
+
+        Returns
+        -------
+        Div
+            Transparent filler occupying one track.
+        """
+        return Div(style={"border": "1px solid transparent"})
+
+    has_hide = any(col.get("id") == HIDE_COLUMN_ID for col in table.columns)
+    has_link = any(col.get("id") == "link" for col in table.columns)
+    tracks = grid_template.split(" ")
+    if has_link:
         tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
-        grid_template = " ".join(tracks)
-        link_spacer = [Div(style={"border": "1px solid transparent"})]
+    if has_hide:
+        tracks.insert(0, f"minmax({HIDE_COLUMN_WIDTH}px,{HIDE_COLUMN_WIDTH}fr)")
+    grid_template = " ".join(tracks)
+    hide_spacer = [_spacer()] if has_hide else []
+    link_spacer = [_spacer()] if has_link else []
 
     weight_inputs = [
         build_weight_input(
@@ -674,6 +709,7 @@ def build_weight_components(
 
     container = Div(
         [
+            *hide_spacer,
             Div(
                 [
                     Div(
@@ -718,6 +754,7 @@ def build_weight_components(
                         },
                     ),
                 ],
+                className="mlpeg-scoring-label",
                 style={
                     "display": "flex",
                     "flexDirection": "column",
@@ -1863,9 +1900,10 @@ def build_test_layout(
         layout_contents.append(build_no_results_notice())
         return Div(layout_contents)
 
-    reserved = {"MLIP", "Score", "id", "link"}
     metric_columns = [
-        col["id"] for col in table.columns if col.get("id") not in reserved
+        col["id"]
+        for col in table.columns
+        if col.get("id") not in RESERVED_TABLE_COLUMNS
     ]
 
     layout_contents.append(
@@ -1974,6 +2012,12 @@ def build_threshold_inputs(
     widths = calculate_column_widths(table_columns, column_widths)
     grid_template = grid_template_from_widths(widths, table_columns)
 
+    # Benchmark tables lead with a "hide" column; the spacer filling this
+    # track is the first cell appended below.
+    grid_template = (
+        f"minmax({HIDE_COLUMN_WIDTH}px,{HIDE_COLUMN_WIDTH}fr) {grid_template}"
+    )
+
     container_style = {
         "display": "grid",
         "gridTemplateColumns": grid_template,
@@ -1996,6 +2040,28 @@ def build_threshold_inputs(
     default_thresholds: Thresholds = {}
     threshold_colours = get_threshold_colours()
 
+    def _spacer() -> Div:
+        """
+        Build an empty grid cell.
+
+        Returns
+        -------
+        Div
+            Transparent filler occupying one track.
+        """
+        return Div(
+            "",
+            style={
+                "width": "100%",
+                "minWidth": "0",
+                "maxWidth": "100%",
+                "boxSizing": "border-box",
+                "border": "1px solid transparent",
+            },
+        )
+
+    # Hide column.
+    cells.append(_spacer())
     cells.append(
         Div(
             [
@@ -2039,6 +2105,7 @@ def build_threshold_inputs(
                     labelStyle={"display": "inline-flex", "alignItems": "center"},
                 ),
             ],
+            className="mlpeg-scoring-label",
             style={
                 "display": "flex",
                 "flexDirection": "column",
@@ -2054,18 +2121,8 @@ def build_threshold_inputs(
             },
         )
     )
-    cells.append(
-        Div(
-            "",
-            style={
-                "width": "100%",
-                "minWidth": "0",
-                "maxWidth": "100%",
-                "boxSizing": "border-box",
-                "border": "1px solid transparent",
-            },
-        )
-    )
+    # Score column.
+    cells.append(_spacer())
 
     for metric in table_columns:
         bounds = thresholds.get(metric)

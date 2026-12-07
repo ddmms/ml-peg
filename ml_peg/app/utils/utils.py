@@ -19,7 +19,14 @@ import yaml
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
-RESERVED_TABLE_COLUMNS = ("MLIP", "Score", "id", "link")
+RESERVED_TABLE_COLUMNS = ("MLIP", "Score", "id", "link", "hide")
+
+# Per-row "hide this model" control, on every table. The column carries no key
+# in the row dicts (the glyph is drawn by data/ui/utils/hide_column.css on the
+# empty cell), so the analysis layer, which derives a table's metrics from its
+# first row's keys, never scores it as one.
+HIDE_COLUMN_ID = "hide"
+HIDE_COLUMN_WIDTH = 30
 # Single source of truth for the default table colour scheme. Referenced by the
 # colour-scheme dropdown, its backing store, and every ``cmap_name or ...``
 # fallback so the shown scheme and the cell colouring can never disagree.
@@ -597,6 +604,127 @@ def none_to_nan(rows: list[dict]) -> None:
         for key, value in row.items():
             if value is None or (isinstance(value, float) and np.isnan(value)):
                 row[key] = "NaN"
+
+
+def hide_column_spec() -> dict[str, str]:
+    """
+    Column definition for the per-row "hide model" control.
+
+    Returns
+    -------
+    dict[str, str]
+        DataTable column definition. No ``type`` is set, so the column is skipped
+        by ``apply_column_decimals`` and ``format_metric_columns``.
+    """
+    return {"id": HIDE_COLUMN_ID, "name": ""}
+
+
+def hide_cell_conditional() -> dict[str, object]:
+    """
+    Fixed-width ``style_cell_conditional`` entry for the hide column.
+
+    Returns
+    -------
+    dict[str, object]
+        Style rule pinning the column to ``HIDE_COLUMN_WIDTH``. The width must be
+        fixed: theme.css offsets the other pinned columns by it.
+    """
+    width = f"{HIDE_COLUMN_WIDTH}px"
+    return {
+        "if": {"column_id": HIDE_COLUMN_ID},
+        "width": width,
+        "minWidth": width,
+        "maxWidth": width,
+        "textAlign": "center",
+        "padding": "0",
+    }
+
+
+def hide_disabled_style(selected_models: Sequence[str] | None = None) -> list[dict]:
+    """
+    Style rules dimming the hide control when only one model is selected.
+
+    Hiding the last selected model would blank every table, so the control
+    refuses (``remaining_after_hide``); dimming signposts that.
+
+    Judged on the global selection, not on the table's own rows: a benchmark
+    where only one model has results still shows a single row while others
+    remain selected, and hiding that one is allowed.
+
+    Parameters
+    ----------
+    selected_models
+        Models currently selected in the global model filter. ``None`` means
+        the filter is untouched, so every model is selected.
+
+    Returns
+    -------
+    list[dict]
+        A single ``style_data_conditional`` rule, or an empty list while more
+        than one model is selected.
+    """
+    selected = selected_models if selected_models is not None else get_model_names()
+    if len(selected) > 1:
+        return []
+    return [
+        {
+            "if": {"column_id": HIDE_COLUMN_ID},
+            "opacity": "0.25",
+            "cursor": "not-allowed",
+        }
+    ]
+
+
+def hide_tooltips(
+    rows: Sequence[Mapping[str, Any]] | None,
+    tooltip_data: list[dict] | None,
+) -> list[dict]:
+    """
+    Add a per-row accessible name to the hide column's cells.
+
+    The glyph is drawn in CSS, so the cell carries no text for assistive tech.
+
+    Parameters
+    ----------
+    rows
+        Rows the table is about to display.
+    tooltip_data
+        Existing per-row tooltip mapping (level-of-theory warnings), one entry
+        per row. Modified in place when it is the right length.
+
+    Returns
+    -------
+    list[dict]
+        Tooltip rows including the hide column's entries.
+    """
+    rows = rows or []
+    if not tooltip_data or len(tooltip_data) != len(rows):
+        tooltip_data = [{} for _ in rows]
+    for row, tooltips in zip(rows, tooltip_data, strict=True):
+        model = row.get("MLIP") or row.get("id")
+        if model:
+            tooltips[HIDE_COLUMN_ID] = f"Hide {model}"
+    return tooltip_data
+
+
+def is_hide_cell(active_cell: Mapping[str, Any] | None) -> bool:
+    """
+    Check whether a table's ``active_cell`` is a click on the hide control.
+
+    Every other ``active_cell`` consumer (plots, structure viewers, heatmaps)
+    must ignore such a click, so what they display survives it.
+
+    Parameters
+    ----------
+    active_cell
+        Dash ``active_cell`` payload.
+
+    Returns
+    -------
+    bool
+        `True` if the hide column was clicked.
+    """
+    return bool(active_cell) and active_cell.get("column_id") == HIDE_COLUMN_ID
 
 
 def filter_rows_by_models(

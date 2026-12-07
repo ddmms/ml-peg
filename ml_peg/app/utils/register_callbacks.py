@@ -36,6 +36,7 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app.utils.model_order import order_model_rows, register_model_order_reset
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    HIDE_COLUMN_ID,
     SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     Thresholds,
@@ -49,8 +50,16 @@ from ml_peg.app.utils.utils import (
     format_tooltip_headers,
     get_scores,
     get_threshold_colours,
+    hide_disabled_style,
+    hide_tooltips,
+    is_hide_cell,
     store_data_equal,
 )
+from ml_peg.models import current_models
+from ml_peg.models.get_models import get_model_names
+
+# The implicit selection before the model filter is first touched.
+MODELS = get_model_names(current_models)
 
 THRESHOLD_INPUT_STEP = 0.0001
 THRESHOLD_ROUND_DIGITS = 10
@@ -116,12 +125,111 @@ def enforce_threshold_direction(
     return round(good, THRESHOLD_ROUND_DIGITS), round(bad, THRESHOLD_ROUND_DIGITS)
 
 
+# Both summary and category registration call register_hide_model_callbacks, so
+# a table reached by each would otherwise raise DuplicateCallback.
+_HIDE_CALLBACKS_REGISTERED: set[str] = set()
+
+
+def remaining_after_hide(
+    active_cell: dict[str, Any] | None,
+    selected_models: list[str] | None,
+) -> list[str] | None:
+    """
+    Work out the model selection left after a click on the hide control.
+
+    Parameters
+    ----------
+    active_cell
+        Clicked cell in a table.
+    selected_models
+        Models currently selected in the global model filter. ``None`` means the
+        filter is untouched, so every model is selected.
+
+    Returns
+    -------
+    list[str] | None
+        Remaining models, or `None` when the click changes nothing: a click
+        outside the hide column, a row with no model key, a model already
+        hidden, or the last visible one — emptying the selection would blank
+        every table in the app.
+    """
+    if not is_hide_cell(active_cell):
+        return None
+
+    # Rows carry the canonical model key as "id", so this is sort-independent,
+    # unlike a positional row index.
+    model = active_cell.get("row_id")
+    if not model:
+        return None
+
+    current = list(selected_models) if selected_models is not None else list(MODELS)
+    remaining = [name for name in current if name != model]
+    if not remaining or remaining == current:
+        return None
+    return remaining
+
+
+def register_hide_model_callbacks(table_id: str) -> None:
+    """
+    Register the per-row "hide model" control for one table.
+
+    Clicking the hide column removes that row's model from
+    ``selected-models-store``, the store the model filter dropdown writes, so
+    the existing sync callbacks fan the change out to every table.
+
+    Driven by ``active_cell`` rather than ``row_deletable``/``data``: a table's
+    ``data`` also changes when the element filter recomputes or a model drops
+    out for want of results, which a diff cannot tell from a user deletion.
+
+    Parameters
+    ----------
+    table_id
+        ID of the table to register the control for.
+    """
+    if table_id in _HIDE_CALLBACKS_REGISTERED:
+        return
+    _HIDE_CALLBACKS_REGISTERED.add(table_id)
+
+    @callback(
+        Output("selected-models-store", "data", allow_duplicate=True),
+        Output(table_id, "active_cell", allow_duplicate=True),
+        Input(table_id, "active_cell"),
+        State("selected-models-store", "data"),
+        prevent_initial_call=True,
+    )
+    def hide_model(
+        active_cell: dict[str, Any] | None,
+        selected_models: list[str] | None,
+    ) -> tuple[list[str], None]:
+        """
+        Remove the clicked row's model from the global selection.
+
+        Parameters
+        ----------
+        active_cell
+            Clicked cell in the table.
+        selected_models
+            Models currently selected in the global model filter.
+
+        Returns
+        -------
+        tuple[list[str], None]
+            Remaining models, and a cleared ``active_cell`` so that clicking the
+            same cell again re-fires.
+        """
+        remaining = remaining_after_hide(active_cell, selected_models)
+        if remaining is None:
+            raise PreventUpdate
+        return remaining, None
+
+
 def apply_level_of_theory_warnings(
     rows: list[dict[str, Any]],
     base_style: list[dict[str, Any]],
     model_levels: dict[str, str | None] | None = None,
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
+    selected_models: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Append level-of-theory warnings and tooltip rows to existing table styles.
@@ -138,6 +246,9 @@ def apply_level_of_theory_warnings(
         Mapping from metric column name to its benchmark level-of-theory metadata.
     model_configs
         Optional configuration metadata for each model.
+    selected_models
+        Models currently selected in the global model filter, used to decide
+        whether the hide control is still available.
 
     Returns
     -------
@@ -149,6 +260,10 @@ def apply_level_of_theory_warnings(
     )
     style_with_warnings = base_style + warning_styles
     tooltip_data = tooltip_rows if tooltip_rows else [{} for _ in rows]
+    # Every sync callback that rewrites a table's rows comes through here, so
+    # the hide column's naming and dimming are applied once rather than in each.
+    style_with_warnings = style_with_warnings + hide_disabled_style(selected_models)
+    tooltip_data = hide_tooltips(rows, tooltip_data)
     return style_with_warnings, tooltip_data
 
 
@@ -182,6 +297,8 @@ def register_summary_table_callbacks(
     """
     register_model_order_reset(prefix)
     default_rows = deepcopy(initial_rows) if initial_rows else []
+
+    register_hide_model_callbacks(prefix)
 
     @callback(
         Output(f"{prefix}-computed-store", "data", allow_duplicate=True),
@@ -292,6 +409,7 @@ def register_summary_table_callbacks(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            selected_models=selected_models,
         )
         # Keep the model-link column on the plain surface (theme-aware), even
         # on greyed no-data rows.
@@ -341,6 +459,7 @@ def register_category_table_callbacks(
         Default is "-summary-table".
     """
     register_model_order_reset(table_id)
+    register_hide_model_callbacks(table_id)
 
     @callback(
         Output(table_id, "data", allow_duplicate=True),
@@ -430,6 +549,7 @@ def register_category_table_callbacks(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            selected_models=selected_models,
         )
         return filtered_rows, style, tooltip_data
 
@@ -551,6 +671,7 @@ def register_category_table_callbacks(
                     model_levels=model_levels,
                     metric_levels=metric_levels,
                     model_configs=model_configs,
+                    selected_models=selected_models,
                 )
                 columns = apply_column_decimals(
                     format_metric_columns(current_columns, thresholds, show_normalized),
@@ -603,6 +724,7 @@ def register_category_table_callbacks(
                 model_levels=model_levels,
                 metric_levels=metric_levels,
                 model_configs=model_configs,
+                selected_models=selected_models,
             )
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
@@ -691,6 +813,7 @@ def register_category_table_callbacks(
                 model_levels=model_levels,
                 metric_levels=metric_levels,
                 model_configs=model_configs,
+                selected_models=selected_models,
             )
             return filtered_rows, style, tooltip_data
 
@@ -1191,7 +1314,11 @@ def register_download_callbacks(table_id: str) -> None:
         fmt = (download_format or "csv").lower()
         filename_base = table_id.replace("_", "-")
         column_ids = [col["id"] for col in columns if isinstance(col.get("id"), str)]
-        export_cols = [col for col in column_ids if col != "id"]
+        # Drop the columns that carry no data: the row key, and the two control
+        # columns ("hide" is empty, "link" holds a markdown anchor).
+        export_cols = [
+            col for col in column_ids if col not in {"id", "link", HIDE_COLUMN_ID}
+        ]
 
         if fmt == "csv":
             if table_data:

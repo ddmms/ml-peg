@@ -131,7 +131,7 @@ def test_injected_table_uses_current_model_filter(ready_page: Page) -> None:
     """A benchmark table injected after filtering must drop the filtered model."""
     _goto_ionpi19(ready_page)
     bench_models = ready_page.locator(
-        "#IONPI19-table tbody tr td:first-child"
+        '#IONPI19-table tbody tr td[data-dash-column="MLIP"]'
     ).all_inner_texts()
     assert len(bench_models) > 1
 
@@ -156,7 +156,7 @@ def test_injected_table_uses_current_model_filter(ready_page: Page) -> None:
     _goto_ionpi19(ready_page)
     ready_page.wait_for_timeout(1000)
     final_models = ready_page.locator(
-        "#IONPI19-table tbody tr td:first-child"
+        '#IONPI19-table tbody tr td[data-dash-column="MLIP"]'
     ).all_inner_texts()
     # Only the hidden rows should go: a shorter table alone would also pass if
     # the wrong row went, or none rendered. Unordered, as renormalising resorts.

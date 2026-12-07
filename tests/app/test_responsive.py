@@ -135,10 +135,11 @@ def test_responsive_layout(page: Page, app_url: str, size_name: str) -> None:
     bench_ovf = _page_overflow(page)
     assert bench_ovf <= 2, f"{size_name}: benchmark page overflows by {bench_ovf}px"
 
-    # 4) Model-name column: when the table is wider than its card (always true at
-    #    phone widths for the IONPI19 table), scroll it right. On desktop the MLIP
-    #    column must stay pinned to the container's left with an opaque background;
-    #    on phones (<=768px) it is deliberately un-pinned, so it scrolls off left.
+    # 4) Pinned block: when the table is wider than its card (always true at
+    #    phone widths for the IONPI19 table), scroll it right. On desktop the
+    #    hide control pins flush left and the MLIP column directly after it,
+    #    both opaque; on phones (<=768px) both are deliberately un-pinned, so
+    #    they scroll off left.
     res = page.evaluate(
         """() => {
             const table = document.querySelector('#IONPI19-table');
@@ -150,13 +151,21 @@ def test_responsive_layout(page: Page, app_url: str, size_name: str) -> None:
             scroll.scrollLeft = scroll.scrollWidth;
             const mlip = scroll.querySelector('td[data-dash-column="MLIP"]');
             if (!mlip) return { err: 'no MLIP cell' };
+            const hide = scroll.querySelector('td[data-dash-column="hide"]');
+            if (!hide) return { err: 'no hide cell' };
             const s = scroll.getBoundingClientRect();
             const m = mlip.getBoundingClientRect();
+            const h = hide.getBoundingClientRect();
             return {
                 overflow: true,
                 scrollLeft: scroll.scrollLeft,
                 delta: m.left - s.left,
+                hideDelta: h.left - s.left,
+                // The pinned MLIP must sit exactly against the hide column,
+                // not overlap it or leave a gap.
+                gap: m.left - h.right,
                 bg: getComputedStyle(mlip).backgroundColor,
+                hideBg: getComputedStyle(hide).backgroundColor,
             };
         }"""
     )
@@ -164,18 +173,28 @@ def test_responsive_layout(page: Page, app_url: str, size_name: str) -> None:
     if res.get("overflow"):
         assert res["scrollLeft"] > 0, f"{size_name}: table did not scroll"
         if width <= MOBILE_MAX:
-            # Un-pinned on phones: the leftmost cell scrolls off to the left.
+            # Un-pinned on phones: the leftmost cells scroll off to the left.
+            assert res["hideDelta"] < -2, (
+                f"{size_name}: hide column should scroll (not pin) on mobile "
+                f"(delta={res['hideDelta']}px)"
+            )
             assert res["delta"] < -2, (
                 f"{size_name}: MLIP column should scroll (not pin) on mobile "
                 f"(delta={res['delta']}px)"
             )
         else:
-            assert abs(res["delta"]) <= 2, (
-                f"{size_name}: MLIP column not pinned to left (delta={res['delta']}px)"
+            assert abs(res["hideDelta"]) <= 2, (
+                f"{size_name}: hide column not pinned to left "
+                f"(delta={res['hideDelta']}px)"
             )
-            assert res["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), (
-                f"{size_name}: sticky MLIP background is transparent ({res['bg']})"
+            assert abs(res["gap"]) <= 2, (
+                f"{size_name}: MLIP column not pinned against the hide column "
+                f"(gap={res['gap']}px)"
             )
+            for label, colour in (("MLIP", res["bg"]), ("hide", res["hideBg"])):
+                assert colour not in ("rgba(0, 0, 0, 0)", "transparent"), (
+                    f"{size_name}: sticky {label} background is transparent ({colour})"
+                )
 
 
 def test_mobile_controls_open(page: Page, app_url: str) -> None:
