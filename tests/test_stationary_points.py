@@ -24,6 +24,10 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     stiffness_vs_dft,
 )
 from ml_peg.analysis.landscapes.stationary_points.records import (
+    LANDSCAPE17_V2_MINIMA,
+    LANDSCAPE17_V2_PATH_FRAMES,
+    LANDSCAPE17_V2_TRANSITION_STATES,
+    check_reference_counts,
     complete_records,
     read_by_id,
 )
@@ -488,3 +492,60 @@ def test_a_missing_output_directory_voids_the_records(tmp_path: Path) -> None:
     found = read_by_id(tmp_path / "absent", "*_points.extxyz")
     with pytest.warns(UserWarning, match="2 of 2 structures missing"):
         assert complete_records(found, ["a_min00", "a_min01"], "model") is None
+
+
+def test_a_complete_reference_passes_the_count_check(tmp_path: Path) -> None:
+    """
+    A reference holding every structure of every molecule passes.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for the mock's outputs.
+    """
+    _write_records(tmp_path / "a_points.extxyz", "a", ["min00", "ts0_1_0"])
+    _write_records(tmp_path / "b_points.extxyz", "b", ["min00"])
+    records = read_by_id(tmp_path, "*_points.extxyz")
+    check_reference_counts(records, {"a": 2, "b": 1}, "The points")
+
+
+@pytest.mark.parametrize(
+    ("molecules", "message"),
+    [
+        ({"a": ["min00", "ts0_1_0"]}, "b has 0 of 1"),
+        ({"a": ["min00"], "b": ["min00"]}, "a has 1 of 2"),
+        ({"a": ["min00", "min01", "ts0_1_0"], "b": ["min00"]}, "a has 3 of 2"),
+        ({"a": ["min00", "ts0_1_0"], "b": ["min00"], "c": ["min00"]}, "c is not"),
+    ],
+)
+def test_a_reference_with_the_wrong_counts_raises(
+    tmp_path: Path, molecules: dict[str, list[str]], message: str
+) -> None:
+    """
+    A reference short of a molecule or a structure, or with extra ones, raises.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for the mock's outputs.
+    molecules
+        Labels written for each molecule.
+    message
+        What the error must say.
+    """
+    for molecule, labels in molecules.items():
+        _write_records(tmp_path / f"{molecule}_points.extxyz", molecule, labels)
+    records = read_by_id(tmp_path, "*_points.extxyz")
+    with pytest.raises(RuntimeError, match=message):
+        check_reference_counts(records, {"a": 2, "b": 1}, "The points")
+
+
+def test_landscape17_v2_counts_add_up() -> None:
+    """The six molecules hold 28 minima, 67 transition states and 11,173 path frames."""
+    assert sum(LANDSCAPE17_V2_MINIMA.values()) == 28
+    assert sum(LANDSCAPE17_V2_TRANSITION_STATES.values()) == 67
+    assert sum(LANDSCAPE17_V2_PATH_FRAMES.values()) == 11173
+    molecules = set(LANDSCAPE17_V2_MINIMA)
+    assert len(molecules) == 6
+    assert set(LANDSCAPE17_V2_TRANSITION_STATES) == molecules
+    assert set(LANDSCAPE17_V2_PATH_FRAMES) == molecules

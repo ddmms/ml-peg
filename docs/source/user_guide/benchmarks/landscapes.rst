@@ -89,7 +89,7 @@ Metrics
    third of the modes, where a landscape lives, and the ratio of the model's
    negative eigenvalue at a saddle to DFT's: the curvature along the reaction
    coordinate, a proxy for the imaginary frequency that enters the tunnelling
-   correction and the transition state theory prefactor. That ratio is scored as
+   correction and the transition state theory prefactor. That ratio is folded as
    ``min(r, 1/r)``, so a barrier top too sharp counts against a model as much
    as one too flat by the same factor. Reaction modes present is the fraction of
    the 67 saddles where the model, at the DFT geometry, curves like a
@@ -112,18 +112,36 @@ Metrics
 Scoring
 -------
 
-Path energy RMSE, Path force RMSE, the stationary-point Force RMSE and
-Reaction modes present are reported but not scored. The path errors track the
-stationary-point ones almost exactly, so scoring both would count the same
-thing twice. Force RMSE mostly measures the gap between levels of theory rather
-than the model: the reference geometries are not stationary at other levels,
-and ωB97M-V/def2-TZVPD, the OMol25 level of theory, itself has an RMS force of
-129 meV/Å at them. Reaction modes present says how many saddles the two
-reaction mode metrics describe; the scored coverage is Saddles converged.
+Path energy RMSE, Path force RMSE and the stationary-point Force RMSE are
+reported but not scored. The path errors track the stationary-point ones almost
+exactly, so scoring both would count the same thing twice. Force RMSE mostly
+measures the gap between levels of theory rather than the model: the reference
+geometries are not stationary at other levels, and ωB97M-V/def2-TZVPD, the
+OMol25 level of theory, itself has an RMS force of 129 meV/Å at them.
+
+Stiffness error, Soft mode curvature error, Reaction mode curvature and
+Reaction modes present are not scored either, until the reference Hessians are
+at the OMol25 level. Against these ωB97X/6-31G(d) Hessians, ωB97M-V/def2-TZVPD
+itself is 6.4% softer and scores 0.076 eV/Å² on Soft mode curvature error, in
+both cases where the best models sit, and 0.44 on Reaction mode curvature, what
+a single constant scores. It also has the reaction mode at only 41 of the 67
+saddles. For now, all four mostly measure the gap between the two levels of
+theory.
+
+Reaction mode overlap is not scored either, although ωB97M-V/def2-TZVPD scores
+0.996 on it. Like Reaction mode curvature, it is taken only over the saddles
+counted by Reaction modes present, so without that count scored beside it, a
+model with the reaction mode at a few saddles could score as well as one with
+it at all 67. Both are to be scored only alongside Reaction modes present, as
+the saddle drift is alongside Saddles converged.
 
 A model whose outputs of one kind are incomplete -- a structure missing, or a
 file that cannot be read -- scores NaN on every metric built on them, rather
-than being scored on the structures it has.
+than being scored on the structures it has. The reference itself, the mock
+model's outputs, must hold as many structures of each molecule as Landscape17
+v2 (28 minima, 67 transition states and 11,173 path frames in all), or the
+analysis stops; otherwise a model with the same gap as the reference would be
+scored on the rest.
 
 The thresholds come from the reference wherever it supplies one:
 
@@ -146,29 +164,32 @@ The thresholds come from the reference wherever it supplies one:
   saddle. *Good* is 0.95 and 0.9, a judgement call leaving room for a model
   trained on another functional, whose surface may have lost or moved a few of
   these saddles. *Bad* is 0, what a model that finds nothing scores.
-* **Reaction modes present** (unscored). The thresholds of Saddles converged:
-  DFT has a reaction mode at all 67 saddles, so a perfect model scores 1, and
-  one with none scores 0.
-* **Mode overlaps.** *Good* is 0.99, an 8° misalignment. *Bad* is 0.33, what a
-  model that knows nothing scores: the reference eigenvalues on modes pointing
-  in random directions, through the same projection and matching, give 0.33 on
-  both overlaps, a 71° misalignment.
-* **Stiffness.** 2% and 20%. An error that scales the whole Hessian scales every
-  frequency by its square root, so these are about 1% and 10% in frequency;
-  10% is the error of uncorrected Hartree-Fock frequencies. A know-nothing
-  score cannot serve here, as the metric measures overall scale only: modes in
-  random directions, or the reference's mean curvature on every mode, score
-  58%, but one well-chosen curvature on every mode (94 eV/Å²) scores 1.5%. The
-  other Hessian metrics catch such a model.
-* **Soft mode curvature.** 0.02 and 0.2 eV/Å², about 1% and 7% of the median
-  curvature of the softest third of the reference modes, 2.7 eV/Å².
-* **Reaction mode curvature.** *Good* is 1. *Bad* is 0.44, what a single
-  imaginary eigenvalue predicted for every saddle scores, so a model at or
-  below it shows no skill there.
+* **Reaction modes present** (unscored for now). The thresholds of Saddles
+  converged: DFT has a reaction mode at all 67 saddles, so a perfect model
+  scores 1, and one with none scores 0.
+* **Mode overlaps** (Reaction mode overlap unscored for now). *Good* is 0.99,
+  an 8° misalignment. *Bad* is 0.33, what a model that knows nothing scores:
+  the reference eigenvalues on modes pointing in random directions, through the
+  same projection and matching, give 0.33 on both overlaps, a 71° misalignment.
+* **Stiffness** (unscored for now). *Good* is the measured gap:
+  ωB97M-V/def2-TZVPD is 6.4% softer than these Hessians. *Bad* is 20%. An
+  error that scales the whole Hessian scales every frequency by its square
+  root, so 20% is about 10% in frequency, the error of uncorrected Hartree-Fock
+  frequencies. A know-nothing score cannot serve as *bad*, as the metric
+  measures overall scale only: modes in random directions, or the reference's
+  mean curvature on every mode, score 58%, but one well-chosen curvature on
+  every mode (94 eV/Å²) scores 1.5%. The other Hessian metrics catch such a
+  model.
+* **Soft mode curvature** (unscored for now). 0.02 and 0.2 eV/Å², about 1%
+  and 7% of the median curvature of the softest third of the reference modes,
+  2.7 eV/Å².
+* **Reaction mode curvature** (unscored for now). *Good* is 1. *Bad* is 0.44,
+  what a single imaginary eigenvalue predicted for every saddle scores, so a
+  model at or below it shows no skill there.
 
-The ωB97M-V/def2-TZVPD figures are energies and analytic forces at the
-reference geometries (gpu4pyscf, direct SCF, (99, 590) grid, (50, 194) VV10
-grid), scored exactly as a model is.
+The ωB97M-V/def2-TZVPD figures are energies, analytic forces and analytic
+Hessians at the reference geometries (gpu4pyscf, direct SCF, (99, 590) grid,
+(50, 194) VV10 grid), scored exactly as a model is.
 
 Protocol
 --------

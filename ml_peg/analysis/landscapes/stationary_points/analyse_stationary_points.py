@@ -15,7 +15,9 @@ The mock outputs define the reference: which structures there are, their
 order in every plot, and the DFT energies at the stationary points. Each
 model's outputs are matched to them by structure id, and a model missing any
 structure of a kind, or with a file that cannot be read, scores NaN on every
-metric built on that kind (see ``records.py``).
+metric built on that kind (see ``records.py``). The mock outputs are first
+checked against Landscape17 v2's per-molecule counts, so an incomplete mock run
+stops the analysis.
 """
 
 from __future__ import annotations
@@ -40,6 +42,10 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     stiffness_vs_dft,
 )
 from ml_peg.analysis.landscapes.stationary_points.records import (
+    LANDSCAPE17_V2_MINIMA,
+    LANDSCAPE17_V2_PATH_FRAMES,
+    LANDSCAPE17_V2_TRANSITION_STATES,
+    check_reference_counts,
     complete_records,
     read_by_id,
     structure_id,
@@ -72,6 +78,19 @@ PATHS_GLOB = "*_paths.extxyz"
 MINIMA_GLOB = "*_reconverged_minima.extxyz"
 SADDLES_GLOB = "*_reconverged_saddles.extxyz"
 HESSIANS_GLOB = "*_hessians.extxyz"
+
+# How many records of each molecule the reference holds, per kind of output.
+STATIONARY_POINT_COUNTS = {
+    molecule: LANDSCAPE17_V2_MINIMA[molecule] + count
+    for molecule, count in LANDSCAPE17_V2_TRANSITION_STATES.items()
+}
+REFERENCE_COUNTS = {
+    POINTS_GLOB: STATIONARY_POINT_COUNTS,
+    HESSIANS_GLOB: STATIONARY_POINT_COUNTS,
+    MINIMA_GLOB: LANDSCAPE17_V2_MINIMA,
+    SADDLES_GLOB: LANDSCAPE17_V2_TRANSITION_STATES,
+    PATHS_GLOB: LANDSCAPE17_V2_PATH_FRAMES,
+}
 
 
 def _mock_info(pattern: str, info_keys: list[str], write_out: bool = False) -> dict:
@@ -181,14 +200,18 @@ def _reference(pattern: str) -> dict[str, Atoms]:
     Raises
     ------
     RuntimeError
-        If a mock file cannot be read: that is a broken reference, not a
-        model's failure. Missing mock outputs skip the analysis instead.
+        If a mock file cannot be read, or the mock outputs differ from
+        Landscape17 v2's counts: either is a broken reference, not a model's
+        failure. Missing mock outputs skip the analysis instead.
     """
     records = read_by_id(CALC_PATH / "mock", pattern)
     if records is None:
         raise RuntimeError(f"The mock outputs matching {pattern} cannot be read")
     if not records:
         pytest.skip(f"No mock outputs match {pattern}. Please run mock calculation.")
+    check_reference_counts(
+        records, REFERENCE_COUNTS[pattern], f"The mock outputs matching {pattern}"
+    )
     return records
 
 
@@ -1014,7 +1037,7 @@ def failed_hessians() -> dict[str, bool]:
     """
     Get whether each model's Hessian failed on any structure.
 
-    A failure voids all five Hessian metrics for that model, rather than leaving
+    A failure voids all six Hessian metrics for that model, rather than leaving
     the structure out and scoring the model on the rest. A missing record counts
     as a failure.
 
