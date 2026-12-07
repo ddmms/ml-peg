@@ -19,9 +19,10 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-BENCHMARK_NAME = "Sellers_Tors"
+BENCHMARK_NAME = "Sellers torsion scans"
 DOCS_URL = (
-    "https://ddmms.github.io/ml-peg/user_guide/benchmarks/conformers.html#sellers-tors"
+    "https://ddmms.github.io/ml-peg/user_guide/benchmarks/"
+    "conformers.html#sellers-torsion-scans"
 )
 DATA_PATH = APP_ROOT / "data" / "conformers" / "Sellers_Tors"
 INFO_PATH = DATA_PATH / "info.json"

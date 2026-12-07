@@ -146,8 +146,8 @@ Reference data:
 * DLPNO-CCSD(T)/CBS level of theory.
 
 
-Sellers_Tors
-============
+Sellers torsion scans
+=====================
 
 Summary
 -------
