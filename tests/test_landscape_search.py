@@ -53,6 +53,7 @@ from ml_peg.analysis.landscapes.landscape_search.analyse_landscape_search import
     _Reference,
     _reference_lengths,
     _seeded,
+    _unconnectable_saddles,
     _write_distorted,
 )
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
@@ -537,6 +538,7 @@ def _reference(
     minima: list[float],
     saddles: list[float] = (),
     joins: list[tuple[int, int]] = (),
+    unconnectable: frozenset[int] = frozenset(),
 ) -> _Reference:
     """
     Build a reference landscape of turned fragments.
@@ -549,6 +551,8 @@ def _reference(
         Turn of each reference saddle.
     joins
         The two minima each saddle joins.
+    unconnectable
+        Index of each saddle left out of Connectivity preserved.
 
     Returns
     -------
@@ -564,6 +568,7 @@ def _reference(
         joins=list(joins),
         bonds=bonds,
         lengths=_reference_lengths(base, bonds, [base.get_positions()]),
+        unconnectable=frozenset(unconnectable),
     )
 
 
@@ -896,6 +901,58 @@ def test_connectivity_needs_the_saddle_found(plain_rmsd) -> None:
     )
     assert results["saddles_matched"] == 0
     assert results["connectivity_preserved"] == 0
+
+
+@pytest.mark.parametrize(
+    ("unconnectable", "preserved", "connectable"),
+    [(frozenset(), 2, 2), (frozenset({1}), 1, 1)],
+)
+def test_a_saddle_left_out_of_connectivity_still_counts_as_recovered(
+    plain_rmsd, unconnectable: frozenset[int], preserved: int, connectable: int
+) -> None:
+    """
+    A saddle left out is neither credited nor counted, but is still recovered.
+
+    Both saddles are found and both join the right minima, so with nothing left
+    out both are credited.
+    """
+    reference = _reference(
+        [0.0, np.pi], [np.pi / 2, -np.pi / 2], [(0, 1), (0, 1)], unconnectable
+    )
+    results, _ = _compare_molecule(
+        reference,
+        [_minimum(0.0, 0, 0), _minimum(np.pi, 0, 1)],
+        [_saddle(np.pi / 2, 0, (0, 1)), _saddle(-np.pi / 2, 0, (0, 1))],
+    )
+    assert results["saddles_matched"] == 2
+    assert results["n_reference_saddles"] == 2
+    assert results["connectivity_preserved"] == preserved
+    assert results["n_connectable_saddles"] == connectable
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [(0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 1, 0)],
+        [(0, 0, 0), (0, 0, 1), (1, 0, 0), (1, 1, 0)],
+    ],
+)
+def test_a_listed_saddle_is_found_either_way_round(
+    edges: list[tuple[int, int, int]],
+) -> None:
+    """The network may hold a pair of minima in either order."""
+    assert _unconnectable_saddles(edges, frozenset({(0, 1, 0)})) == {2}
+
+
+def test_a_molecule_with_nothing_listed_keeps_every_saddle() -> None:
+    """With nothing listed, no saddle is left out."""
+    assert _unconnectable_saddles([(0, 1, 0), (1, 2, 0)], frozenset()) == set()
+
+
+def test_a_listed_saddle_missing_from_the_network_raises() -> None:
+    """A listing that names no saddle of the data means the data changed under it."""
+    with pytest.raises(ValueError, match="not in the reference network"):
+        _unconnectable_saddles([(0, 1, 0)], frozenset({(0, 1, 1)}))
 
 
 # --- grouping and distances -------------------------------------------------
@@ -1651,6 +1708,7 @@ def _molecule_results(**counts: float) -> dict:
     results = {
         "n_reference_minima": 4,
         "n_reference_saddles": 10,
+        "n_connectable_saddles": 9,
         "n_found_minima": 9,
         "n_found_saddles": 12,
         "n_settled_minima": 8,
@@ -1685,6 +1743,7 @@ def test_every_row_has_its_own_numerator_and_denominator() -> None:
                 n_reference_minima=12,
                 minima_matched=12,
                 n_reference_saddles=40,
+                n_connectable_saddles=39,
                 connectivity_preserved=10,
                 saddles_matched=20,
                 n_settled_minima=2,
@@ -1697,7 +1756,7 @@ def test_every_row_has_its_own_numerator_and_denominator() -> None:
     expected = {
         "Minima recovered": 15 / 16,
         "Saddles recovered": 26 / 50,
-        "Connectivity preserved": 15 / 50,
+        "Connectivity preserved": 15 / 48,
         "Extra minima": 22 / 16,
         "Extra saddles": 28 / 50,
         "Off-reference minima": 4 / 10,

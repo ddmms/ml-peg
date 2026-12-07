@@ -181,6 +181,15 @@ DISTORTED_SUBDIR = "distorted_minima"
 # pairs, and on either side of the matching radius for one near it -- and no
 # published number can be reproduced.
 ALIGNMENT_SEED = 0
+# Reference saddles left out of Connectivity preserved, by molecule, as (minimum,
+# minimum, index) in the reference network's own numbering: the ``ts<a>_<b>_<k>``
+# of the data. Azobenzene's ts0_1_0 is recorded as joining minima 0 and 1, but
+# its own DFT steepest-descent path ends on two other saddles, ts0_0_0 and
+# ts1_1_0 (0.002 and 0.007 Å from them), so the reference shows no connection
+# for a search to reproduce. It still counts as a saddle to recover.
+UNCONNECTABLE_SADDLES: dict[str, frozenset[tuple[int, int, int]]] = {
+    "azobenzene": frozenset({(0, 1, 0)}),
+}
 
 
 @contextmanager
@@ -786,6 +795,8 @@ class _Reference:
         Bonding of the molecule, as ``_bonds`` returns it.
     lengths
         Length of each bond, as ``_reference_lengths`` returns them.
+    unconnectable
+        Indices into ``saddles`` of those left out of Connectivity preserved.
     """
 
     symbols: list[str]
@@ -794,6 +805,43 @@ class _Reference:
     joins: list[tuple[int, int]]
     bonds: frozenset[tuple[int, int]]
     lengths: dict[tuple[int, int], float]
+    unconnectable: frozenset[int] = frozenset()
+
+
+def _unconnectable_saddles(
+    edges: list[tuple[int, int, int]], listed: frozenset[tuple[int, int, int]]
+) -> frozenset[int]:
+    """
+    Find the listed saddles among a reference network's saddles.
+
+    Parameters
+    ----------
+    edges
+        The network's saddles, as (minimum, minimum, index), in the order the
+        reference keeps them.
+    listed
+        Saddles to find, as ``UNCONNECTABLE_SADDLES`` lists them, with the pair of
+        minima in either order.
+
+    Returns
+    -------
+    frozenset[int]
+        Index into ``edges`` of each listed saddle.
+
+    Raises
+    ------
+    ValueError
+        If a listed saddle is not in the network, which means the data changed
+        under the listing.
+    """
+    unordered = [(min(a, b), max(a, b), k) for a, b, k in edges]
+    wanted = {(min(a, b), max(a, b), k) for a, b, k in listed}
+    missing = wanted - set(unordered)
+    if missing:
+        raise ValueError(
+            f"Saddles {sorted(missing)} are listed but not in the reference network"
+        )
+    return frozenset(i for i, saddle in enumerate(unordered) if saddle in wanted)
 
 
 def _reference_lengths(
@@ -861,8 +909,9 @@ def _reference(molecule: _Molecule) -> _Reference:
     network.read_network(text_path=f"{path}/", text_string="")
     nodes = list(network.G.nodes)
     minima = [network.get_minimum_coords(i) for i in nodes]
+    edges = list(network.G.edges)
     saddles, joins = [], []
-    for plus, minus, edge in list(network.G.edges):
+    for plus, minus, edge in edges:
         saddles.append(network.get_ts_coords(plus, minus, edge))
         joins.append((nodes.index(plus), nodes.index(minus)))
     bonds = _bonds(base)
@@ -873,6 +922,9 @@ def _reference(molecule: _Molecule) -> _Reference:
         joins=joins,
         bonds=bonds,
         lengths=_reference_lengths(base, bonds, minima),
+        unconnectable=_unconnectable_saddles(
+            edges, UNCONNECTABLE_SADDLES.get(molecule.key, frozenset())
+        ),
     )
 
 
@@ -1342,12 +1394,14 @@ def _compare_molecule(
     # saddle can sit further apart than the saddles' grouping radius. The copies
     # that are not GOOD sit at infinity in the distances, so they never qualify.
     # Each copy's endpoints are read in the network of the search that found it.
+    # A saddle the reference cannot connect is left out, here and underneath.
     endpoint = {(f.start, _node(f.atoms)): index for index, f in enumerate(minima)}
     near = minima_copies < MATCH_RADIUS
     preserved = sum(
         1
         for ref in saddle_match
-        if any(
+        if ref not in reference.unconnectable
+        and any(
             saddle_copies[ref, copy] < MATCH_RADIUS
             and _join(saddles[copy], reference.joins[ref], endpoint, near)
             for copy in range(len(saddles))
@@ -1367,6 +1421,7 @@ def _compare_molecule(
     results = {
         "n_reference_minima": len(reference.minima),
         "n_reference_saddles": len(reference.saddles),
+        "n_connectable_saddles": len(reference.saddles) - len(reference.unconnectable),
         "n_found_minima": len(minima_groups),
         "n_found_saddles": len(saddle_groups),
         "n_settled_minima": len(minima_groups) - minima_kinds.count(NOT_STATIONARY),
@@ -1718,7 +1773,7 @@ def _metric_values(comparison: dict[str, dict | None]) -> dict[str, dict]:
             saddle_rmsd, lambda v: np.percentile(v, 90)
         ),
         "Connectivity preserved": _pooled_per_model(
-            comparison, "connectivity_preserved", "n_reference_saddles"
+            comparison, "connectivity_preserved", "n_connectable_saddles"
         ),
         "Extra minima": _pooled_per_model(
             comparison, "extra_minima", "n_reference_minima"

@@ -46,7 +46,7 @@ metrics:
     bad: 0.0
     weight: 1
     unit: fraction
-    tooltip: "Fraction of all 67 reference transition states that the search both recovered and found joining the same two minima as in DFT, through any of its copies of the saddle. Taken over every reference rather than the recovered ones, so a model that finds few cannot score well on the few it finds. Both endpoints must be minima the model holds as such, and two different ones: where the reference records a saddle joining a minimum to itself, a rearrangement between symmetry-equivalent copies, the model is counted correct when its saddle joins two distinct copies of that minimum."
+    tooltip: "Fraction of 66 of the 67 reference transition states that the search both recovered and found joining the same two minima as in DFT, through any of its copies of the saddle. Taken over every reference rather than the recovered ones, so a model that finds few cannot score well on the few it finds. Both endpoints must be minima the model holds as such, and two different ones: where the reference records a saddle joining a minimum to itself, a rearrangement between symmetry-equivalent copies, the model is counted correct when its saddle joins two distinct copies of that minimum. Azobenzene's ts0_1_0 is left out: its own DFT steepest-descent path ends on two other saddles rather than on the minima it is recorded as joining."
     level_of_theory: ωB97X/6-31G(d)
   Extra minima:
     good: 0.0

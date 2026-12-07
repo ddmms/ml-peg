@@ -318,16 +318,22 @@ structure the model does not hold is never merged with ones it does.
 
 3. Connectivity preserved
 
-   The fraction of all 67 reference transition states that the search both
-   recovered and found joining the same pair of minima as in the reference,
-   through any of its copies of the saddle. Taken over every reference rather
-   than the recovered ones, so a model that finds few cannot score well on the
-   few it finds. Both endpoints must be minima the model holds as such, within
-   0.3 Å of the reference pair, and two different minima of the search: a
-   saddle whose steepest descents end in the same structure joins nothing.
-   Where the reference records a saddle joining a minimum to itself, a
-   rearrangement between symmetry-equivalent copies, the model is credited
-   when its saddle joins two distinct copies of that minimum.
+   The fraction of 66 of the 67 reference transition states that the search
+   both recovered and found joining the same pair of minima as in the
+   reference, through any of its copies of the saddle. Taken over every
+   reference rather than the recovered ones, so a model that finds few cannot
+   score well on the few it finds. Both endpoints must be minima the model
+   holds as such, within 0.3 Å of the reference pair, and two different minima
+   of the search: a saddle whose steepest descents end in the same structure
+   joins nothing. Where the reference records a saddle joining a minimum to
+   itself, a rearrangement between symmetry-equivalent copies, the model is
+   credited when its saddle joins two distinct copies of that minimum.
+
+   Azobenzene's ts0_1_0 is left out. The reference records it as joining
+   minima 0 and 1, but its own DFT steepest-descent path ends on two other
+   saddles, ts0_0_0 and ts1_1_0, so the reference shows no connection for a
+   search to reproduce. It still counts towards the transition states
+   recovered.
 
 4. Extra minima and transition states
 
