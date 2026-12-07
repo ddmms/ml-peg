@@ -462,14 +462,14 @@ the searches that had not finished.
 Benchmark speed
 ---------------
 
-Multi-day: one search takes from ten minutes to seven and a half hours, and the
-thirty of one model add up to 45 to 78 hours on an NVIDIA H200 for the five
-MACE models measured, with four searches sharing each GPU. The searches are
-independent, so they can be spread over GPUs. The check step adds 25 to 80
-minutes per model on one H200 (the five models measured, run side by side); it
-is marked multi-day with the search it judges, so that one option runs both.
-The analysis of those five models together takes about an hour and a half on
-CPU.
+Multi-day: one search takes from 12 minutes to 4 hours, and the thirty of one
+model add up to 30 to 35 hours on an NVIDIA H200 for four of the five MACE
+models measured, with four searches sharing each GPU. mace-omol took 53 hours,
+almost 12 of them in one aspirin search. The searches are independent, so they
+can be spread over GPUs. The check step adds 40 to 90 minutes per model on one
+H200 (the five models measured, run side by side); it is marked multi-day with
+the search it judges, so that one option runs both. The analysis of those five
+models together takes about an hour and three quarters on CPU.
 
 Data availability
 -----------------
