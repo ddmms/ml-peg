@@ -29,6 +29,7 @@ from mlipx.nodes.generic_ase import Device
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from ase import Atoms
     from ase.calculators.mixing import SumCalculator
 
 Precision = Literal["low", "high"]
@@ -51,6 +52,12 @@ FORWARDED_KWARGS = {
     "grace_fm": (("tensorpotential.calculator", "TPCalculator"),),
     "MatterSimCalculator": (
         ("mattersim.forcefield.potential", "Potential.from_checkpoint"),
+    ),
+    "So3lrCalculator": (
+        (
+            "so3lr.mlff.calculators.ase_calculator",
+            "AseCalculatorSparse.create_from_workdir",
+        ),
     ),
 }
 
@@ -1288,7 +1295,12 @@ class _SO3LRCalculator(Calculator):
         Whether to compute stress for fully periodic structures.
     """
 
-    def __init__(self, make_backend, device, calculate_stress):
+    def __init__(
+        self,
+        make_backend: Callable[[bool], Calculator],
+        device: Any,
+        calculate_stress: bool,
+    ) -> None:
         """
         Initialise the device adapter.
 
@@ -1315,7 +1327,12 @@ class _SO3LRCalculator(Calculator):
         self.precision = template.precision
         self.dtype = template.dtype
 
-    def calculate(self, atoms=None, properties=("energy",), system_changes=None):
+    def calculate(
+        self,
+        atoms: Atoms | None = None,
+        properties: Sequence[str] = ("energy",),
+        system_changes: list[str] | None = None,
+    ) -> None:
         """
         Evaluate the structure with a compatible SO3LR backend.
 
@@ -1361,7 +1378,7 @@ class _SO3LRCalculator(Calculator):
             backend.calculate(atoms, properties, system_changes)
             self.results = backend.results
 
-    def __copy__(self):
+    def __copy__(self) -> Calculator:
         """
         Copy the calculator configuration.
 
@@ -1372,7 +1389,7 @@ class _SO3LRCalculator(Calculator):
         """
         return type(self)(self._make_backend, self._device, self._calculate_stress)
 
-    def __deepcopy__(self, memo):
+    def __deepcopy__(self, memo: dict[int, Any]) -> Calculator:
         """
         Copy the calculator while sharing its compiled backend templates.
 
@@ -1480,6 +1497,26 @@ class SO3LRCalc(SumCalc):
                 return target(precision=dtype, calculate_stress=stress, **options)
 
         return _SO3LRCalculator(make_backend, selected, calculate_stress)
+
+    @property
+    def available(self) -> bool:
+        """
+        Check whether the SO3LR calculator is available.
+
+        Returns
+        -------
+        bool
+            Whether the calculator can be loaded.
+        """
+        try:
+            # Same imports as `get_calculator`, so the check cannot drift from it
+            import jax  # noqa: F401
+
+            import_calculator(self.module, self.class_name)
+
+            return True
+        except (ImportError, AttributeError):
+            return False
 
 
 @dataclasses.dataclass(kw_only=True)
