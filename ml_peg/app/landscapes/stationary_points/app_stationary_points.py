@@ -34,7 +34,6 @@ INFO_PATH = DATA_PATH / "info.json"
 FIGURES = {
     "Energy RMSE": "figure_stationary_energies.json",
     "Force RMSE": "figure_residual_forces.json",
-    "Path force RMSE": "figure_path_forces.json",
     "Reconverged minima RMSD (median)": "figure_minima_drift.json",
     "Reconverged minima RMSD (90th pct)": "figure_minima_drift.json",
     "Reconverged saddle RMSD (median)": "figure_saddle_drift.json",
@@ -103,12 +102,11 @@ def get_app() -> StationaryPointsApp:
         description=(
             "Performance on the DFT stationary points of Landscape17: six "
             "molecules mapped as networks of minima joined by transition "
-            "states, 28 minima and 67 transition states at wB97X/6-31G(d). "
-            "Energies and forces are evaluated at those geometries and along "
-            "the 11,173 steepest-descent frames joining them, and each "
-            "structure is then reconverged under the model to measure how far "
-            "it travels and whether its transition states still connect the "
-            "same minima."
+            "states, 29 minima and 67 transition states at ωB97M-V/def2-TZVPD, "
+            "the OMol25 level of theory. Energies and forces are evaluated at "
+            "those geometries, and each structure is then reconverged under "
+            "the model to measure how far it travels and whether its "
+            "transition states still connect the same minima."
         ),
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "stationary_points_metrics_table.json",

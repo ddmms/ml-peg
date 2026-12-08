@@ -1,13 +1,12 @@
 """
 Evaluate MLIPs on the DFT stationary points of Landscape17.
 
-Hands a model the 28 reference minima and 67 transition states, the DFT
-Hessian of each, and the 11,173 steepest-descent frames joining them, and
-measures what survives contact with it: forces there, how far each structure
-drifts when reconverged, whether its saddles still connect the same minima,
-and how its curvature compares. Nothing here searches for new structures --
-the companion ``landscape_search`` benchmark asks whether a model can find
-the landscape unaided.
+Hands a model the reference minima and transition states, with the DFT Hessian
+of each, and measures what survives contact with it: forces there, how far each
+structure drifts when reconverged, whether its saddles still connect the same
+minima, and how its curvature compares. Nothing here searches for new
+structures -- the companion ``landscape_search`` benchmark asks whether a model
+can find the landscape unaided.
 
 Everything that searches runs in float64, via
 ``get_calculator(precision="high")``. That is a requirement, not a
@@ -69,9 +68,11 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 DATA_URI = (
-    "https://github.com/VladCarare/mlp-landscapes/releases/download/landscape17-data-v2"
+    "https://github.com/VladCarare/mlp-landscapes/releases/download/"
+    "landscape17-data-v3-omol-level"
 )
-DATA_FILENAME = "Landscape17_v2.zip"
+# Each archive unpacks to a directory of its own name.
+DATA_NAME = "Landscape17_v3_omol_level"
 
 # Every Landscape17 molecule is a neutral closed-shell singlet.
 CHARGE = 0
@@ -123,8 +124,9 @@ def _data_dir() -> Path:
     pathlib.Path
         Directory holding the six molecule directories.
     """
-    return download_github_data(filename=DATA_FILENAME, github_uri=DATA_URI) / (
-        "Landscape17_v2"
+    return (
+        download_github_data(filename=f"{DATA_NAME}.zip", github_uri=DATA_URI)
+        / DATA_NAME
     )
 
 
@@ -173,46 +175,6 @@ def _stationary_points(data_dir: Path, molecule: _Molecule) -> list[Atoms]:
         )
         frames.append(atoms)
 
-    return frames
-
-
-def _path_frames(data_dir: Path, molecule: _Molecule) -> list[Atoms]:
-    """
-    Read the steepest-descent path frames, which carry DFT forces.
-
-    Parameters
-    ----------
-    data_dir
-        Directory holding the extracted archive.
-    molecule
-        Molecule to read.
-
-    Returns
-    -------
-    list[ase.atoms.Atoms]
-        Frames with ``ref_energy_ev`` and ``ref_forces`` set.
-    """
-    frames: list[Atoms] = []
-    root = data_dir / molecule.directory / "SteepestDescent"
-    for path_file in sorted(root.glob("*/*.xyz")):
-        atoms = read(path_file)
-        # extxyz forces and energies are read into a SinglePointCalculator,
-        # not into atoms.arrays and atoms.info. Move them across explicitly,
-        # then drop the calculator so a model calculator can be attached.
-        if atoms.calc is None or "forces" not in atoms.calc.results:
-            warn(f"No DFT forces in {path_file}, skipping", stacklevel=2)
-            continue
-        reference_forces = np.asarray(atoms.calc.results["forces"], dtype=float)
-        reference_energy = float(atoms.calc.results["energy"])
-        atoms.calc = None
-        atoms.info.update(
-            molecule=molecule.key,
-            kind="path",
-            label=f"{path_file.parent.name}/{path_file.stem}",
-            ref_energy_ev=reference_energy,
-        )
-        atoms.arrays["ref_forces"] = reference_forces
-        frames.append(atoms)
     return frames
 
 
@@ -288,38 +250,6 @@ def test_stationary_points(mlip: tuple[str, Any]) -> None:
         frames = _stationary_points(data_dir, molecule)
         results = _evaluate(calc, frames, f"{model_name} {molecule.key} points")
         write(out_dir / f"{molecule.key}_stationary_points.extxyz", results)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("mlip", MODELS.items())
-def test_paths(mlip: tuple[str, Any]) -> None:
-    """
-    Evaluate MLIP energies and forces along the DFT steepest-descent paths.
-
-    11,173 frames with non-zero DFT forces, sampled along the reaction
-    coordinates rather than from a thermal distribution.
-
-    The frame count looks large but the cost is not: a single point on the
-    largest molecule takes 17 ms with GFN2-xTB, so the whole set is about three
-    minutes. Not marked slow on that basis. A representative GPU model has not
-    been timed yet, and the marker should be added if one turns out to be
-    expensive.
-
-    Parameters
-    ----------
-    mlip
-        Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
-    """
-    model_name, model = mlip
-    calc = model.get_calculator(precision="high")
-    data_dir = _data_dir()
-    out_dir = OUT_PATH / model_name
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    for molecule in MOLECULES:
-        frames = _path_frames(data_dir, molecule)
-        results = _evaluate(calc, frames, f"{model_name} {molecule.key} paths")
-        write(out_dir / f"{molecule.key}_paths.extxyz", results)
 
 
 # Reconvergence settings. These are the search's parameters, not the model's,
@@ -1186,7 +1116,7 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
 # not dominated by the model's own numerical noise. Each structure costs 6N
 # force evaluations, so the whole reference set is a few thousand calls.
 HESSIAN_STEP = 1e-3
-HESSIAN_FILENAME = "landscape17_hessians_v2.zip"
+HESSIAN_NAME = "landscape17_hessians_v3_omol_level"
 
 
 def _hessian_dir() -> Path:
@@ -1198,8 +1128,9 @@ def _hessian_dir() -> Path:
     pathlib.Path
         Directory holding one subdirectory per molecule.
     """
-    return download_github_data(filename=HESSIAN_FILENAME, github_uri=DATA_URI) / (
-        "landscape17_hessians_v2"
+    return (
+        download_github_data(filename=f"{HESSIAN_NAME}.zip", github_uri=DATA_URI)
+        / HESSIAN_NAME
     )
 
 

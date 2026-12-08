@@ -8,7 +8,7 @@ a warning, so that a model's incomplete outputs are never scored on the subset
 that happens to exist, and a gap cannot shift one structure's value onto another.
 
 The reference is itself a set of outputs, the mock's, so ``check_reference_counts``
-checks it against Landscape17 v2's per-molecule counts first.
+checks it against Landscape17's per-molecule counts first.
 """
 
 from __future__ import annotations
@@ -20,31 +20,23 @@ from warnings import warn
 from ase import Atoms
 from ase.io import read
 
-# Landscape17 v2 per molecule, as its min.data, ts.data and SteepestDescent
-# folders list it.
-LANDSCAPE17_V2_MINIMA = {
+# Landscape17 v3, at the OMol25 level of theory, per molecule, as its min.data
+# and ts.data list it.
+LANDSCAPE17_MINIMA = {
     "aspirin": 11,
     "azobenzene": 2,
     "ethanol": 2,
-    "malonaldehyde": 2,
+    "malonaldehyde": 3,
     "paracetamol": 4,
     "salicylic_acid": 7,
 }
-LANDSCAPE17_V2_TRANSITION_STATES = {
+LANDSCAPE17_TRANSITION_STATES = {
     "aspirin": 37,
     "azobenzene": 4,
     "ethanol": 2,
     "malonaldehyde": 4,
     "paracetamol": 9,
     "salicylic_acid": 11,
-}
-LANDSCAPE17_V2_PATH_FRAMES = {
-    "aspirin": 6944,
-    "azobenzene": 608,
-    "ethanol": 123,
-    "malonaldehyde": 414,
-    "paracetamol": 1869,
-    "salicylic_acid": 1215,
 }
 
 
@@ -173,6 +165,6 @@ def check_reference_counts(
     ]
     if wrong:
         raise RuntimeError(
-            f"{description} differ from Landscape17 v2: {'; '.join(wrong)}. "
+            f"{description} differ from the expected counts: {'; '.join(wrong)}. "
             "Please rerun the mock calculation."
         )

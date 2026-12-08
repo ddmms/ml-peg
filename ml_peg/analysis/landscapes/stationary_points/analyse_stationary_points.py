@@ -16,7 +16,7 @@ order in every plot, and the DFT energies at the stationary points. Each
 model's outputs are matched to them by structure id, and a model missing any
 structure of a kind, or with a file that cannot be read, scores NaN on every
 metric built on that kind (see ``records.py``). The mock outputs are first
-checked against Landscape17 v2's per-molecule counts, so an incomplete mock run
+checked against Landscape17's per-molecule counts, so an incomplete mock run
 stops the analysis.
 """
 
@@ -42,9 +42,8 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     stiffness_vs_dft,
 )
 from ml_peg.analysis.landscapes.stationary_points.records import (
-    LANDSCAPE17_V2_MINIMA,
-    LANDSCAPE17_V2_PATH_FRAMES,
-    LANDSCAPE17_V2_TRANSITION_STATES,
+    LANDSCAPE17_MINIMA,
+    LANDSCAPE17_TRANSITION_STATES,
     check_reference_counts,
     complete_records,
     read_by_id,
@@ -74,22 +73,20 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 )
 
 POINTS_GLOB = "*_stationary_points.extxyz"
-PATHS_GLOB = "*_paths.extxyz"
 MINIMA_GLOB = "*_reconverged_minima.extxyz"
 SADDLES_GLOB = "*_reconverged_saddles.extxyz"
 HESSIANS_GLOB = "*_hessians.extxyz"
 
 # How many records of each molecule the reference holds, per kind of output.
 STATIONARY_POINT_COUNTS = {
-    molecule: LANDSCAPE17_V2_MINIMA[molecule] + count
-    for molecule, count in LANDSCAPE17_V2_TRANSITION_STATES.items()
+    molecule: LANDSCAPE17_MINIMA[molecule] + count
+    for molecule, count in LANDSCAPE17_TRANSITION_STATES.items()
 }
 REFERENCE_COUNTS = {
     POINTS_GLOB: STATIONARY_POINT_COUNTS,
     HESSIANS_GLOB: STATIONARY_POINT_COUNTS,
-    MINIMA_GLOB: LANDSCAPE17_V2_MINIMA,
-    SADDLES_GLOB: LANDSCAPE17_V2_TRANSITION_STATES,
-    PATHS_GLOB: LANDSCAPE17_V2_PATH_FRAMES,
+    MINIMA_GLOB: LANDSCAPE17_MINIMA,
+    SADDLES_GLOB: LANDSCAPE17_TRANSITION_STATES,
 }
 
 
@@ -125,12 +122,10 @@ def _mock_info(pattern: str, info_keys: list[str], write_out: bool = False) -> d
 
 
 # Labels for the stationary points, read from the mock outputs so that hover
-# data lines up with the per-structure value lists. The path frames are
-# deliberately not read this way: there are 11,173 of them, and writing them
-# all out for the app would cost far more than the plot is worth.
+# data lines up with the per-structure value lists.
 INFO = _mock_info(POINTS_GLOB, ["molecule", "kind", "label"], write_out=True)
-# The reconverged structures are separate sets of 28 and 67, so they need their
-# own labels rather than reusing the 95 above.
+# The reconverged minima and saddles are separate sets, so they need their own
+# labels rather than reusing the stationary points' above.
 MINIMA_INFO = _mock_info(MINIMA_GLOB, ["molecule", "label"])
 HESSIAN_INFO = _mock_info(HESSIANS_GLOB, ["molecule", "kind", "label"])
 SADDLE_INFO = _mock_info(SADDLES_GLOB, ["molecule", "label", "connects"])
@@ -201,7 +196,7 @@ def _reference(pattern: str) -> dict[str, Atoms]:
     ------
     RuntimeError
         If a mock file cannot be read, or the mock outputs differ from
-        Landscape17 v2's counts: either is a broken reference, not a model's
+        Landscape17's counts: either is a broken reference, not a model's
         failure. Missing mock outputs skip the analysis instead.
     """
     records = read_by_id(CALC_PATH / "mock", pattern)
@@ -268,17 +263,14 @@ def _values(
     return [value(atoms) for atoms in records]
 
 
-def _pooled_force_rmse(records: Sequence[Atoms], reference_key: str | None) -> float:
+def _pooled_force_rmse(records: Sequence[Atoms]) -> float:
     """
-    Get the force RMSE over every component of a set of records.
+    Get the force RMSE over every component of a set of DFT stationary points.
 
     Parameters
     ----------
     records
         Records carrying the model's forces in ``mlip_forces``.
-    reference_key
-        Array holding the reference forces, or None where they are zero, as at
-        a DFT stationary point.
 
     Returns
     -------
@@ -286,12 +278,7 @@ def _pooled_force_rmse(records: Sequence[Atoms], reference_key: str | None) -> f
         RMSE in meV/Å.
     """
     predicted = np.concatenate([a.arrays["mlip_forces"].ravel() for a in records])
-    reference = (
-        np.zeros_like(predicted)
-        if reference_key is None
-        else np.concatenate([a.arrays[reference_key].ravel() for a in records])
-    )
-    return rmse(reference, predicted) * EV_TO_MEV
+    return rmse(np.zeros_like(predicted), predicted) * EV_TO_MEV
 
 
 def _per_model(
@@ -401,9 +388,9 @@ def _hessian_records(model_name: str) -> tuple[Atoms, ...] | None:
     return tuple(compared)
 
 
-def _relative_energies(frames: Sequence[Atoms]) -> tuple[np.ndarray, np.ndarray]:
+def _relative_energies(frames: Sequence[Atoms], key: str) -> np.ndarray:
     """
-    Get the energies per atom within each molecule, measured from its mean.
+    Get one method's energies per atom within each molecule, from its mean.
 
     Each method is referenced to its own mean, so an overall offset cancels.
     The mean rather than the lowest structure, because the lowest is not a
@@ -413,33 +400,31 @@ def _relative_energies(frames: Sequence[Atoms]) -> tuple[np.ndarray, np.ndarray]
     the mistake stays where it happened. It is also the constant shift that
     minimises the error, so no model is penalised for an arbitrary choice.
 
-    Energies are divided by atom count so that the six molecules, 9 to 21
+    Energies are divided by atom count so that the six molecules, 9 to 24
     atoms, contribute on the same scale rather than the largest dominating a
     pooled error.
 
     Parameters
     ----------
     frames
-        Frames carrying ``molecule``, ``ref_energy_ev`` and ``mlip_energy_ev``.
+        Frames carrying ``molecule`` and the energy under ``key``.
+    key
+        Info key of the energy in eV: ``ref_energy_ev`` or ``mlip_energy_ev``.
 
     Returns
     -------
-    tuple[numpy.ndarray, numpy.ndarray]
-        Reference and predicted relative energies in meV/atom, aligned with
-        ``frames``.
+    numpy.ndarray
+        Relative energies in meV/atom, aligned with ``frames``.
     """
-    reference = np.array([a.info["ref_energy_ev"] for a in frames], dtype=float)
-    predicted = np.array([a.info["mlip_energy_ev"] for a in frames], dtype=float)
+    energies = np.array([a.info[key] for a in frames], dtype=float)
     molecules = np.array([a.info["molecule"] for a in frames])
     natoms = np.array([len(a) for a in frames], dtype=float)
 
-    ref_rel = np.empty(len(frames))
-    pred_rel = np.empty(len(frames))
+    relative = np.empty(len(frames))
     for molecule in np.unique(molecules):
         mask = molecules == molecule
-        ref_rel[mask] = reference[mask] - reference[mask].mean()
-        pred_rel[mask] = predicted[mask] - predicted[mask].mean()
-    return ref_rel / natoms * EV_TO_MEV, pred_rel / natoms * EV_TO_MEV
+        relative[mask] = energies[mask] - energies[mask].mean()
+    return relative / natoms * EV_TO_MEV
 
 
 @pytest.fixture
@@ -468,14 +453,16 @@ def stationary_energies() -> dict[str, list]:
         Reference and predicted relative energies in meV/atom; NaN throughout
         for a model whose records are incomplete.
     """
-    reference, _ = _relative_energies(tuple(_reference(POINTS_GLOB).values()))
+    reference = _relative_energies(
+        tuple(_reference(POINTS_GLOB).values()), "ref_energy_ev"
+    )
     results: dict[str, list] = {"ref": list(reference)}
     for model_name in MODELS:
         records = _records(model_name, POINTS_GLOB)
         results[model_name] = (
             [np.nan] * len(reference)
             if records is None
-            else list(_relative_energies(records)[1])
+            else list(_relative_energies(records, "mlip_energy_ev"))
         )
     return results
 
@@ -501,11 +488,7 @@ def residual_forces() -> dict[str, list]:
 
     One value per structure, the RMS over its force components, which against a
     reference of zeros is that structure's RMSE. ``Force RMSE`` pools every
-    component instead, as ``Path force RMSE`` does along the paths, so the two
-    compare directly: on mace-omol they come out at 129 and 126 meV/Å, which
-    says the model's force error at the stationary points is the same size as
-    along the paths between them -- one systematic offset across the whole
-    surface.
+    component instead.
 
     Returns
     -------
@@ -517,34 +500,6 @@ def residual_forces() -> dict[str, list]:
             _records(model_name, POINTS_GLOB),
             POINTS_GLOB,
             lambda a: float(np.sqrt(np.mean(a.arrays["mlip_forces"] ** 2))) * EV_TO_MEV,
-        )
-        for model_name in MODELS
-    }
-
-
-@pytest.fixture
-@plot_violin(
-    filename=OUT_PATH / "figure_path_forces.json",
-    title="Force error along the steepest-descent paths",
-    y_label="Per-frame force RMSE / meV/Å",
-)
-def path_force_errors() -> dict[str, list]:
-    """
-    Get the force error on each path frame, where DFT forces are non-zero.
-
-    Returns
-    -------
-    dict[str, list]
-        Per-frame force RMSE in meV/Å.
-    """
-    return {
-        model_name: _values(
-            _records(model_name, PATHS_GLOB),
-            PATHS_GLOB,
-            lambda a: (
-                rmse(a.arrays["ref_forces"].ravel(), a.arrays["mlip_forces"].ravel())
-                * EV_TO_MEV
-            ),
         )
         for model_name in MODELS
     }
@@ -578,9 +533,10 @@ def get_force_rmse(residual_forces: dict[str, list]) -> dict[str, float]:
     Get the force RMSE over every component at the stationary points.
 
     DFT's force is zero at each of these geometries, so the error is the
-    model's own force. Pooled over every component of the 95 structures, as
-    ``get_path_force_rmse`` is over the path frames, so the two compare
-    directly.
+    model's own force. Pooled over every component of every structure rather
+    than averaged over the per-structure values: a structure of ethanol has 27
+    components and one of azobenzene 72, so averaging per structure would
+    weight the small molecules more heavily than their share of the data.
 
     Parameters
     ----------
@@ -593,54 +549,7 @@ def get_force_rmse(residual_forces: dict[str, list]) -> dict[str, float]:
     dict[str, float]
         RMSE in meV/Å for each model.
     """
-    return _per_model(POINTS_GLOB, lambda records: _pooled_force_rmse(records, None))
-
-
-@pytest.fixture
-def get_path_energy_rmse() -> dict[str, float]:
-    """
-    Get the energy RMSE along the steepest-descent paths.
-
-    Reported separately from the stationary point energies because it asks a
-    different question: the stationary points test the depths of the wells and
-    the heights of the barriers, while the paths test the shape of the surface
-    in between.
-
-    Returns
-    -------
-    dict[str, float]
-        RMSE in meV/atom for each model.
-    """
-    return _per_model(PATHS_GLOB, lambda records: rmse(*_relative_energies(records)))
-
-
-@pytest.fixture
-def get_path_force_rmse(path_force_errors: dict[str, list]) -> dict[str, float]:
-    """
-    Get the force RMSE over every component of every path frame.
-
-    Computed from the components directly rather than by averaging the
-    per-frame values plotted above. Those are not interchangeable: a frame of
-    ethanol contributes 27 components and one of azobenzene 72, so averaging
-    per-frame numbers weights the small molecules more heavily than their share
-    of the data. On the reference set the two differ by about 2%, which is
-    small but is the kind of silent deviation that makes a number
-    non-comparable with force RMSEs quoted elsewhere.
-
-    Parameters
-    ----------
-    path_force_errors
-        Per-frame force RMSEs. Requested so that their violin is written; the
-        RMSE itself is pooled from the components.
-
-    Returns
-    -------
-    dict[str, float]
-        RMSE in meV/Å for each model.
-    """
-    return _per_model(
-        PATHS_GLOB, lambda records: _pooled_force_rmse(records, "ref_forces")
-    )
+    return _per_model(POINTS_GLOB, _pooled_force_rmse)
 
 
 @pytest.fixture
@@ -1300,8 +1209,6 @@ def get_stiffness_error(
 def metrics(
     get_energy_rmse: dict[str, float],
     get_force_rmse: dict[str, float],
-    get_path_energy_rmse: dict[str, float],
-    get_path_force_rmse: dict[str, float],
     get_minima_drift_median: dict[str, float],
     get_minima_drift_p90: dict[str, float],
     get_saddles_converged: dict[str, float],
@@ -1319,19 +1226,12 @@ def metrics(
     """
     Collect all metrics.
 
-    The two measured at the stationary points come first, then the two measured
-    along the paths joining them.
-
     Parameters
     ----------
     get_energy_rmse
         Energy RMSE at the stationary points.
     get_force_rmse
         Force RMSE at the stationary points.
-    get_path_energy_rmse
-        Energy RMSE along the paths.
-    get_path_force_rmse
-        Force RMSE along the paths.
     get_minima_drift_median
         Median distance a reference minimum travels.
     get_minima_drift_p90
@@ -1367,8 +1267,6 @@ def metrics(
     return {
         "Energy RMSE": get_energy_rmse,
         "Force RMSE": get_force_rmse,
-        "Path energy RMSE": get_path_energy_rmse,
-        "Path force RMSE": get_path_force_rmse,
         "Reconverged minima RMSD (median)": get_minima_drift_median,
         "Reconverged minima RMSD (90th pct)": get_minima_drift_p90,
         "Saddles converged": get_saddles_converged,
