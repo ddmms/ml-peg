@@ -3,13 +3,14 @@ Landscapes
 ==========
 
 Benchmarks built on Landscape17, a set of potential energy conformational landscapes
-for six rMD17 molecules computed at ωB97X/6-31G(d). Each landscape is a network
-of minima connected by transition states: 28 minima and 67 transition states in total,
-with a DFT Hessian for every stationary point.
+for six rMD17 molecules, here reconverged at ωB97M-V/def2-TZVPD, the OMol25 level
+of theory. Each landscape is a network of minima connected by transition states:
+29 minima and 67 transition states in total, with a DFT Hessian for every
+stationary point.
 
 Every number in the tables is pooled over the six molecules, and so leans
-heavily on aspirin: aspirin alone is 37 of the 67 transition states and 6,944
-of the 11,173 path frames.
+heavily on aspirin: aspirin alone is 11 of the 29 minima and 37 of the 67
+transition states.
 
 Every benchmark here runs the model in float64. That is a requirement rather than a
 preference: the saddle search takes its curvature from finite differences of
@@ -36,28 +37,20 @@ them. Nothing is searched for: every geometry is supplied.
 Metrics
 -------
 
-1. Energies and forces along the steepest-descent paths
+1. Energy and force at each stationary point
 
-   The 11,173 frames joining the stationary points are ordinary points on the
-   surface with non-zero forces, so this is a conventional accuracy test -- but
-   sampled along the reaction coordinates rather than from a thermal
-   distribution, which is where a landscape benchmark should want to look.
-
-2. Energy and force at each stationary point
-
-   The energy error at the 95 DFT minima and transition states, each method
+   The energy error at the 96 DFT minima and transition states, each method
    measured from its own per-molecule mean so that a constant offset cancels.
 
    DFT forces are zero there by construction, so there is no reference to
    compare against. What the model reports is the residual: how far from
    stationary the DFT geometry is under this model, as an RMSE over every
-   force component, pooled the same way as along the paths. It predicts
-   whether the structure will survive reconvergence, and it is not
-   interchangeable with the RMSD on reconvergence below -- a model can
-   disagree sharply along a stiff direction and barely move, or mildly along
-   a soft one and travel far.
+   force component. It predicts whether the structure will survive
+   reconvergence, and it is not interchangeable with the RMSD on reconvergence
+   below -- a model can disagree sharply along a stiff direction and barely
+   move, or mildly along a soft one and travel far.
 
-3. RMSD on reconvergence
+2. RMSD on reconvergence
 
    Each reference minimum is relaxed under the model and each transition state
    refined with Sella. A good model leaves the structure where it is; the
@@ -67,7 +60,7 @@ Metrics
    first-order saddle within its step budget, and the saddle distances are
    taken over those alone.
 
-4. Connectivity preserved
+3. Connectivity preserved
 
    The fraction of all 67 reference transition states whose reconverged saddle
    still joins the same two minima as in DFT, so a saddle that fails to
@@ -76,7 +69,7 @@ Metrics
    descends from each saddle to the minima it joins; separating them would
    mean running the whole search twice for a result already in hand.
 
-5. Hessian comparison
+4. Hessian comparison
 
    Normal mode overlaps against the DFT Hessian, the overlap of the reaction
    mode at saddles, and how much softer or stiffer than DFT the model is
@@ -107,12 +100,10 @@ Metrics
 Scoring
 -------
 
-Path energy RMSE, Path force RMSE and the stationary-point Force RMSE are
-reported but not scored. The path errors track the stationary-point ones almost
-exactly, so scoring both would count the same thing twice. Force RMSE mostly
-measures the gap between levels of theory rather than the model: the reference
-geometries are not stationary at other levels, and ωB97M-V/def2-TZVPD, the
-OMol25 level of theory, itself has an RMS force of 129 meV/Å at them.
+Force RMSE is reported but not scored. It mostly measures the gap between
+levels of theory rather than the model: the reference geometries are not
+stationary at other levels, and ωB97M-V/def2-TZVPD, the OMol25 level of
+theory, itself has an RMS force of 129 meV/Å at them.
 
 Stiffness error, Soft mode curvature error, Reaction mode curvature and
 Reaction modes present are not scored either, until the reference Hessians are
@@ -134,21 +125,21 @@ A model whose outputs of one kind are incomplete -- a structure missing, or a
 file that cannot be read -- scores NaN on every metric built on them, rather
 than being scored on the structures it has. The reference itself, the mock
 model's outputs, must hold as many structures of each molecule as Landscape17
-v2 (28 minima, 67 transition states and 11,173 path frames in all), or the
-analysis stops; otherwise a model with the same gap as the reference would be
-scored on the rest.
+v3 (29 minima and 67 transition states in all), or the analysis stops;
+otherwise a model with the same gap as the reference would be scored on the
+rest.
 
 The thresholds come from the reference wherever it supplies one:
 
 * **Energies.** *Bad* is what a model that knows nothing scores -- the same
   energy for every structure of a molecule -- which is the spread of the
-  reference's own relative energies: 13.8 meV/atom at the stationary points and
-  11.6 along the paths. *Good* is the reference uncertainty: scored against this
-  reference, ωB97M-V/def2-TZVPD gets 1.98 meV/atom at the stationary points and
-  1.51 on a 300-frame sample of the paths, so the thresholds are 2.0 and 1.5.
+  reference's own relative energies: 13.8 meV/atom at the stationary points.
+  *Good* is the reference uncertainty: scored against this reference,
+  ωB97M-V/def2-TZVPD gets 1.98 meV/atom at the stationary points, so the
+  threshold is 2.0.
 * **Forces** (unscored, so the thresholds only colour the columns). *Good* is
-  the same measured gap, 129 meV/Å at the stationary points and 123 along the
-  paths. *Bad* is 153 meV/Å, what predicting zero force along the paths scores.
+  the same measured gap, 129 meV/Å at the stationary points. *Bad* is 153
+  meV/Å, what predicting zero force along the paths scores.
 * **Drift** (minima and saddle RMSD, median and 90th percentile). *Bad* is
   0.34 Å, the separation of the closest two distinct reference minima: past it,
   a structure that drifted cannot be told from one that landed on another
@@ -214,8 +205,7 @@ The settings are fixed in ``calc_stationary_points.py``:
   reached within the budget, or not first order, counts against Saddles
   converged and Connectivity preserved.
 * Every structure is a neutral singlet.
-* No dispersion correction is added, as the reference, ωB97X/6-31G(d), has
-  none.
+* No dispersion correction is added to any model.
 
 A model error on a structure is warned about and recorded rather than stopping
 the run: it voids that model's metrics that depend on the structure, or, for a
@@ -233,23 +223,23 @@ Data availability
 
 Input structures:
 
-* The 28 minima, 67 transition states and 11,173 steepest-descent path frames
-  of Landscape17: Cărare, V. et al. Global properties of the energy landscape:
-  a testing and training arena for machine learned potentials. npj Comput.
-  Mater. (2025). https://doi.org/10.1038/s41524-025-01878-x
+* The 29 minima and 67 transition states of Landscape17 v3, reconverged at the
+  OMol25 level of theory by Luke Dicks (Xyme) from those of Landscape17:
+  Cărare, V. et al. Global properties of the energy landscape: a testing and
+  training arena for machine learned potentials. npj Comput. Mater. (2025).
+  https://doi.org/10.1038/s41524-025-01878-x
 
-Both landscapes benchmarks use the corrected release, Landscape17 v2
-(https://github.com/VladCarare/mlp-landscapes/releases/tag/landscape17-data-v2).
-The original records two aspirin saddles as joining a minimum to itself, while
-their own DFT steepest-descent paths join minima 4 and 10, and minima 6 and 9;
-v2 records them as such. No geometry, energy or path frame changes.
+This benchmark uses Landscape17 v3
+(https://github.com/VladCarare/mlp-landscapes/releases/tag/landscape17-data-v3-omol-level).
+Its README lists what changed from the previous release, v2, at
+ωB97X/6-31G(d): the level of theory, one new malonaldehyde minimum, and four
+transition states that join different minima, each checked by IRC.
 
 Reference data:
 
-* Energies at the stationary points, and energies and forces along the paths:
-  Landscape17, ωB97X/6-31G(d) in Psi4.
-* Hessians at the 95 stationary points: computed for this benchmark in PySCF at
-  the same level -- ωB97X/6-31G(d) with Cartesian d functions, restricted
-  Kohn-Sham, (100, 770) grid, SCF converged to 1e-11. They are analytic,
-  agree with finite differences (0.005 Å step) to within 0.4% on ethanol and
-  malonaldehyde, and reproduce each Landscape17 energy to within 0.05 kJ/mol.
+* Energies, geometries and Hessians at the 96 stationary points:
+  ωB97M-V/def2-TZVPD in PySCF 2.14 / GPU4PySCF 1.9, grid level 3, SCF
+  converged to 1e-10 Hartree. Minima are converged until no force component
+  exceeds 1e-3 eV/Å, and transition states, by hybrid eigenvector following,
+  until none exceeds 1e-2 eV/Å. The Hessians come with translations and
+  rotations projected out.

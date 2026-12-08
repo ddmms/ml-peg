@@ -24,9 +24,8 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     stiffness_vs_dft,
 )
 from ml_peg.analysis.landscapes.stationary_points.records import (
-    LANDSCAPE17_V2_MINIMA,
-    LANDSCAPE17_V2_PATH_FRAMES,
-    LANDSCAPE17_V2_TRANSITION_STATES,
+    LANDSCAPE17_MINIMA,
+    LANDSCAPE17_TRANSITION_STATES,
     check_reference_counts,
     complete_records,
     read_by_id,
@@ -295,6 +294,28 @@ def _random_hessian(size: int) -> np.ndarray:
     return random @ random.T + size * np.eye(size)
 
 
+def _rigid_motions(atoms: Atoms, centre: np.ndarray) -> list[np.ndarray]:
+    """
+    Build the three translations and three rotations of a structure.
+
+    Parameters
+    ----------
+    atoms
+        The structure.
+    centre
+        The point the rotations turn about, in Å.
+
+    Returns
+    -------
+    list[numpy.ndarray]
+        Six Cartesian displacements, each flattened to length 3N.
+    """
+    centred = atoms.get_positions() - centre
+    translations = [np.tile(axis, len(atoms)) for axis in np.eye(3)]
+    rotations = [np.cross(axis, centred).ravel() for axis in np.eye(3)]
+    return translations + rotations
+
+
 @pytest.mark.parametrize(
     ("curvatures", "first_order"),
     [
@@ -330,12 +351,8 @@ def test_internal_basis_excludes_rigid_body_motion() -> None:
     basis = internal_basis(atoms)
     assert basis.shape == (12, 6)
     assert np.allclose(basis.T @ basis, np.eye(6))
-    centred = atoms.get_positions() - atoms.get_center_of_mass()
-    for axis in np.eye(3):
-        translation = np.tile(axis, 4)
-        rotation = np.cross(axis, centred).ravel()
-        assert np.allclose(basis.T @ translation, 0.0, atol=1e-10)
-        assert np.allclose(basis.T @ rotation, 0.0, atol=1e-10)
+    for motion in _rigid_motions(atoms, atoms.get_center_of_mass()):
+        assert np.allclose(basis.T @ motion, 0.0, atol=1e-10)
 
 
 def test_match_modes_recovers_shuffled_flipped_modes() -> None:
@@ -360,6 +377,26 @@ def test_compare_hessians_of_identical_hessians() -> None:
     atoms.info["kind"] = "transition_state"
     comparison = compare_hessians(hessian, hessian, atoms)
     assert comparison["reaction_coordinate_overlap"] == pytest.approx(1.0)
+
+
+def test_an_already_projected_hessian_compares_as_the_raw_one() -> None:
+    """
+    Projecting out rigid-body motion before the comparison changes nothing.
+
+    The reference Hessians arrive with translation and rotation already
+    projected out. Rotations about any centre span the same motion once
+    translations are included, so a Hessian projected about the centroid
+    compares exactly as the raw one.
+    """
+    atoms = _tetrahedron()
+    hessian = _random_hessian(12)
+    rigid = _rigid_motions(atoms, atoms.get_positions().mean(axis=0))
+    rigid_basis, _ = np.linalg.qr(np.array(rigid).T)
+    projector = np.eye(12) - rigid_basis @ rigid_basis.T
+    raw = compare_hessians(hessian, hessian, atoms)
+    projected = compare_hessians(projector @ hessian @ projector, hessian, atoms)
+    assert np.allclose(projected["reference_eigenvalues"], raw["reference_eigenvalues"])
+    assert projected["mode_overlap_median"] == pytest.approx(1.0)
 
 
 def test_compare_hessians_feeds_the_stiffness() -> None:
@@ -540,12 +577,10 @@ def test_a_reference_with_the_wrong_counts_raises(
         check_reference_counts(records, {"a": 2, "b": 1}, "The points")
 
 
-def test_landscape17_v2_counts_add_up() -> None:
-    """The six molecules hold 28 minima, 67 transition states and 11,173 path frames."""
-    assert sum(LANDSCAPE17_V2_MINIMA.values()) == 28
-    assert sum(LANDSCAPE17_V2_TRANSITION_STATES.values()) == 67
-    assert sum(LANDSCAPE17_V2_PATH_FRAMES.values()) == 11173
-    molecules = set(LANDSCAPE17_V2_MINIMA)
+def test_landscape17_counts_add_up() -> None:
+    """The six molecules hold 29 minima and 67 transition states."""
+    assert sum(LANDSCAPE17_MINIMA.values()) == 29
+    assert sum(LANDSCAPE17_TRANSITION_STATES.values()) == 67
+    molecules = set(LANDSCAPE17_MINIMA)
     assert len(molecules) == 6
-    assert set(LANDSCAPE17_V2_TRANSITION_STATES) == molecules
-    assert set(LANDSCAPE17_V2_PATH_FRAMES) == molecules
+    assert set(LANDSCAPE17_TRANSITION_STATES) == molecules
