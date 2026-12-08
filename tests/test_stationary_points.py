@@ -1,0 +1,551 @@
+"""Unit tests for the Landscape17 stationary points metrics and output reading."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+from ase import Atoms
+from ase.io import write
+import numpy as np
+import pytest
+
+from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
+    compare_hessians,
+    has_reaction_mode,
+    hessian_failed,
+    internal_basis,
+    is_first_order,
+    match_modes,
+    ratio_agreement,
+    reaction_curvature,
+    reaction_overlap,
+    soft_mode_error,
+    stiffness_vs_dft,
+)
+from ml_peg.analysis.landscapes.stationary_points.records import (
+    LANDSCAPE17_V2_MINIMA,
+    LANDSCAPE17_V2_PATH_FRAMES,
+    LANDSCAPE17_V2_TRANSITION_STATES,
+    check_reference_counts,
+    complete_records,
+    read_by_id,
+)
+
+# DFT eigenvalues spanning soft to stiff modes, in eV/Å^2.
+REFERENCE_EIGENVALUES = (0.1, 1.0, 10.0)
+
+
+def _structure(reference: list[float], model: list[float]) -> Atoms:
+    """
+    Build a structure carrying paired DFT and model eigenvalues.
+
+    Parameters
+    ----------
+    reference
+        DFT eigenvalues, in eV/Å^2.
+    model
+        The model's eigenvalues on the same modes, in eV/Å^2.
+
+    Returns
+    -------
+    ase.atoms.Atoms
+        A one-atom stand-in; only its info is read.
+    """
+    atoms = Atoms("H")
+    atoms.info["reference_eigenvalues"] = list(reference)
+    atoms.info["model_eigenvalues"] = list(model)
+    return atoms
+
+
+@pytest.mark.parametrize("ratio", [2.0, 0.5])
+def test_too_sharp_scores_like_too_flat_by_the_same_factor(ratio: float) -> None:
+    """
+    A barrier top twice too sharp is as wrong as one twice too flat.
+
+    Parameters
+    ----------
+    ratio
+        Model curvature over DFT's: twice and half.
+    """
+    assert ratio_agreement(ratio) == pytest.approx(0.5)
+
+
+def test_exact_agreement_scores_one() -> None:
+    """A ratio of 1 is full agreement."""
+    assert ratio_agreement(1.0) == pytest.approx(1.0)
+
+
+def test_missing_ratio_stays_missing() -> None:
+    """A saddle the model has no barrier at stays out of the summary."""
+    assert np.isnan(ratio_agreement(np.nan))
+
+
+@pytest.mark.parametrize(("factor", "percent"), [(0.9, -10.0), (1.1, 10.0)])
+def test_stiffness_is_signed_percent(factor: float, percent: float) -> None:
+    """
+    A model uniformly 10% softer than DFT reads -10, and 10% stiffer +10.
+
+    Parameters
+    ----------
+    factor
+        The model's eigenvalues over DFT's, on every mode.
+    percent
+        The stiffness that factor should read as.
+    """
+    model = [factor * value for value in REFERENCE_EIGENVALUES]
+    stiffness = stiffness_vs_dft(_structure(REFERENCE_EIGENVALUES, model))
+    assert stiffness == pytest.approx(percent)
+
+
+def test_stiffness_ignores_the_reaction_mode() -> None:
+    """A saddle's negative mode has its own metric, so it does not count here."""
+    reference = (-1.0, *REFERENCE_EIGENVALUES)
+    model = (-5.0, *REFERENCE_EIGENVALUES)
+    assert stiffness_vs_dft(_structure(reference, model)) == pytest.approx(0.0)
+
+
+def _failed_structure() -> Atoms:
+    """
+    Build a saddle as the calculation records one whose model Hessian failed.
+
+    Labels and NaN overlaps with no eigenvalues at all, as written by
+    ``calc_stationary_points.py``.
+
+    Returns
+    -------
+    ase.atoms.Atoms
+        A one-atom stand-in; only its info is read.
+    """
+    failed = Atoms("H")
+    failed.info.update(
+        molecule="ethanol",
+        kind="transition_state",
+        label="ts0_1_0",
+        mode_overlap_median=np.nan,
+        reaction_coordinate_overlap=np.nan,
+    )
+    return failed
+
+
+def test_only_a_structure_without_eigenvalues_counts_as_failed() -> None:
+    """A failed record is flagged, and one carrying eigenvalues is not."""
+    assert hessian_failed(_failed_structure())
+    assert not hessian_failed(_structure(REFERENCE_EIGENVALUES, REFERENCE_EIGENVALUES))
+
+
+@pytest.mark.parametrize(
+    "metric", [stiffness_vs_dft, soft_mode_error, reaction_curvature, reaction_overlap]
+)
+def test_failed_hessian_gives_nan_not_an_error(
+    metric: Callable[[Atoms], float],
+) -> None:
+    """
+    A failed Hessian gives a missing value rather than stopping the analysis.
+
+    Parameters
+    ----------
+    metric
+        One of the per-structure Hessian metrics.
+    """
+    assert np.isnan(metric(_failed_structure()))
+
+
+def _saddle(model: tuple[float, ...], reaction: float = -1.0) -> Atoms:
+    """
+    Build a transition state carrying the model's eigenvalues on the DFT modes.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes, reaction mode first, in eV/Å^2.
+    reaction
+        DFT's eigenvalue along its reaction mode, in eV/Å^2.
+
+    Returns
+    -------
+    ase.atoms.Atoms
+        A one-atom stand-in; only its info is read.
+    """
+    atoms = _structure((reaction, *REFERENCE_EIGENVALUES), model)
+    atoms.info.update(kind="transition_state", reaction_coordinate_overlap=0.9)
+    return atoms
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        pytest.param((-0.5, *REFERENCE_EIGENVALUES), id="one downhill direction"),
+        pytest.param((-0.5, -0.005, 1.0, 10.0), id="second a hundredth as steep"),
+        pytest.param((-0.4588, -0.00117, 1.0, 10.0), id="DFT's paracetamol ts0_1_0"),
+    ],
+)
+def test_a_flat_second_downhill_direction_keeps_the_reaction_mode(
+    model: tuple[float, ...],
+) -> None:
+    """
+    Downhill along DFT's reaction mode, nowhere else over a hundredth as steep.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes.
+    """
+    assert has_reaction_mode(_saddle(model))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        pytest.param((0.5, *REFERENCE_EIGENVALUES), id="uphill along it"),
+        pytest.param((-0.5, -0.006, 1.0, 10.0), id="second over a hundredth as steep"),
+        pytest.param((-0.01, -2.0, 1.0, 10.0), id="steeply downhill elsewhere"),
+    ],
+)
+def test_downhill_along_the_matched_mode_alone_is_not_the_reaction_mode(
+    model: tuple[float, ...],
+) -> None:
+    """
+    A surface curving downhill in several directions has no single reaction mode.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes.
+    """
+    assert not has_reaction_mode(_saddle(model))
+
+
+def test_no_reaction_mode_at_a_minimum_a_failed_hessian_or_without_dft_one() -> None:
+    """Only a saddle with a DFT reaction mode and a model Hessian can have one."""
+    minimum = _saddle((-0.5, *REFERENCE_EIGENVALUES))
+    minimum.info["kind"] = "minimum"
+    assert not has_reaction_mode(minimum)
+    assert not has_reaction_mode(_failed_structure())
+    assert not has_reaction_mode(_saddle((-0.5, *REFERENCE_EIGENVALUES), reaction=1.0))
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        (-0.5, *REFERENCE_EIGENVALUES),
+        (-0.5, -0.006, 1.0, 10.0),
+        (0.5, *REFERENCE_EIGENVALUES),
+    ],
+)
+def test_reaction_metrics_are_taken_where_the_model_has_the_reaction_mode(
+    model: tuple[float, ...],
+) -> None:
+    """
+    The overlap and curvature describe exactly the saddles with the reaction mode.
+
+    Parameters
+    ----------
+    model
+        The model's eigenvalues on the DFT modes.
+    """
+    saddle = _saddle(model)
+    expected = has_reaction_mode(saddle)
+    assert np.isfinite(reaction_overlap(saddle)) == expected
+    assert np.isfinite(reaction_curvature(saddle)) == expected
+
+
+def test_tied_softest_modes_still_give_a_soft_mode_error() -> None:
+    """
+    Ties at the bottom must not empty the softest third.
+
+    With the four softest modes tied, the 33rd percentile falls on their value,
+    so a strict comparison selects nothing.
+    """
+    reference = (1.0, 1.0, 1.0, 1.0, 2.0, 3.0)
+    model = tuple(value + 0.1 for value in reference)
+    assert soft_mode_error(_structure(reference, model)) == pytest.approx(0.1)
+
+
+def _tetrahedron() -> Atoms:
+    """
+    Build four atoms at the corners of a tetrahedron, with unequal masses.
+
+    Returns
+    -------
+    ase.atoms.Atoms
+        A non-linear structure with no symmetry-related zero rotations.
+    """
+    corners = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], dtype=float)
+    atoms = Atoms("HCNO", positions=0.8 * corners + [0.1, -0.2, 0.3])
+    atoms.info["kind"] = "minimum"
+    return atoms
+
+
+def _random_hessian(size: int) -> np.ndarray:
+    """
+    Build a random symmetric positive definite matrix.
+
+    Parameters
+    ----------
+    size
+        Matrix dimension.
+
+    Returns
+    -------
+    numpy.ndarray
+        A stand-in Hessian, in eV/Å^2.
+    """
+    random = np.random.default_rng(1).normal(size=(size, size))
+    return random @ random.T + size * np.eye(size)
+
+
+@pytest.mark.parametrize(
+    ("curvatures", "first_order"),
+    [
+        ([-1.0, 0.5, 2.0], True),
+        # A second downhill direction a twentieth as steep is not a second
+        # reaction, and one exactly at the ratio is still allowed.
+        ([-1.0, -0.05, 2.0], True),
+        ([-1.0, -0.1, 2.0], True),
+        ([-1.0, -0.2, 2.0], False),
+        # Too flat to be a reaction mode, down to the floor itself.
+        ([-5e-4, 0.5, 2.0], False),
+        ([-1e-3, 0.5, 2.0], False),
+        ([0.1, 0.5, 2.0], False),
+    ],
+)
+def test_first_order_rule(curvatures: list[float], first_order: bool) -> None:
+    """
+    A saddle is first order with one clear downhill direction and no second.
+
+    Parameters
+    ----------
+    curvatures
+        Internal curvatures, ascending, in eV/A^2.
+    first_order
+        The expected verdict.
+    """
+    assert is_first_order(np.array(curvatures)) is first_order
+
+
+def test_internal_basis_excludes_rigid_body_motion() -> None:
+    """Internal motion: 3N-6 orthonormal directions, none moving the whole molecule."""
+    atoms = _tetrahedron()
+    basis = internal_basis(atoms)
+    assert basis.shape == (12, 6)
+    assert np.allclose(basis.T @ basis, np.eye(6))
+    centred = atoms.get_positions() - atoms.get_center_of_mass()
+    for axis in np.eye(3):
+        translation = np.tile(axis, 4)
+        rotation = np.cross(axis, centred).ravel()
+        assert np.allclose(basis.T @ translation, 0.0, atol=1e-10)
+        assert np.allclose(basis.T @ rotation, 0.0, atol=1e-10)
+
+
+def test_match_modes_recovers_shuffled_flipped_modes() -> None:
+    """Each reference mode pairs with the model mode pointing its way, sign aside."""
+    reference, _ = np.linalg.qr(np.random.default_rng(0).normal(size=(6, 6)))
+    order = [2, 0, 1, 5, 3, 4]
+    overlap, partner = match_modes(reference, -reference[:, order])
+    assert np.allclose(overlap, 1.0)
+    assert list(partner) == [order.index(i) for i in range(6)]
+
+
+def test_compare_hessians_of_identical_hessians() -> None:
+    """The same Hessian twice gives full overlap and the same eigenvalues."""
+    atoms = _tetrahedron()
+    hessian = _random_hessian(12)
+    comparison = compare_hessians(hessian, hessian, atoms)
+    assert comparison["mode_overlap_median"] == pytest.approx(1.0)
+    assert np.allclose(
+        comparison["model_eigenvalues"], comparison["reference_eigenvalues"]
+    )
+    assert np.isnan(comparison["reaction_coordinate_overlap"])
+    atoms.info["kind"] = "transition_state"
+    comparison = compare_hessians(hessian, hessian, atoms)
+    assert comparison["reaction_coordinate_overlap"] == pytest.approx(1.0)
+
+
+def test_compare_hessians_feeds_the_stiffness() -> None:
+    """A model Hessian 6% softer everywhere reads -6% stiffness."""
+    atoms = _tetrahedron()
+    hessian = _random_hessian(12)
+    atoms.info.update(compare_hessians(hessian, 0.94 * hessian, atoms))
+    assert not hessian_failed(atoms)
+    assert stiffness_vs_dft(atoms) == pytest.approx(-6.0)
+
+
+def test_compare_hessians_pairs_eigenvalues_by_mode() -> None:
+    """A model that swaps two modes' stiffness is compared mode by mode, not sorted."""
+    atoms = _tetrahedron()
+    basis = internal_basis(atoms)
+    modes, _ = np.linalg.qr(np.random.default_rng(2).normal(size=(6, 6)))
+    stiffness = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    swapped = stiffness[[0, 1, 4, 3, 2, 5]]
+    reference = basis @ modes @ np.diag(stiffness) @ modes.T @ basis.T
+    model = basis @ modes @ np.diag(swapped) @ modes.T @ basis.T
+    comparison = compare_hessians(reference, model, atoms)
+    assert np.allclose(comparison["reference_eigenvalues"], stiffness)
+    assert np.allclose(comparison["model_eigenvalues"], swapped)
+
+
+def _write_records(path: Path, molecule: str, labels: list[str]) -> None:
+    """
+    Write one-atom records as the calculation labels them.
+
+    Parameters
+    ----------
+    path
+        File to write.
+    molecule
+        Molecule key every record carries.
+    labels
+        One label per record.
+    """
+    frames = [
+        Atoms("H", info={"molecule": molecule, "label": label}) for label in labels
+    ]
+    write(path, frames)
+
+
+def test_records_are_read_by_structure_id(tmp_path: Path) -> None:
+    """
+    Records are keyed by molecule and label, in file order.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for a model's outputs.
+    """
+    _write_records(tmp_path / "b_points.extxyz", "b", ["min00"])
+    _write_records(tmp_path / "a_points.extxyz", "a", ["min00", "ts0_1_0"])
+    records = read_by_id(tmp_path, "*_points.extxyz")
+    assert list(records) == ["a_min00", "a_ts0_1_0", "b_min00"]
+
+
+def test_truncated_file_gives_none_not_an_error(tmp_path: Path) -> None:
+    """
+    A file cut off mid-record leaves the model's records unread, with a warning.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for a model's outputs.
+    """
+    path = tmp_path / "a_points.extxyz"
+    _write_records(path, "a", ["min00", "min01"])
+    lines = path.read_text().splitlines(keepends=True)
+    path.write_text("".join(lines[:-1]))
+    with pytest.warns(UserWarning, match="Could not read"):
+        assert read_by_id(tmp_path, "*_points.extxyz") is None
+
+
+def test_a_repeated_structure_gives_none_not_an_error(tmp_path: Path) -> None:
+    """
+    A structure written twice, here across two files, leaves the records unread.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for a model's outputs.
+    """
+    _write_records(tmp_path / "a_points.extxyz", "a", ["min00"])
+    _write_records(tmp_path / "b_points.extxyz", "a", ["min00"])
+    with pytest.warns(UserWarning, match="appears twice"):
+        assert read_by_id(tmp_path, "*_points.extxyz") is None
+
+
+def test_complete_records_follow_the_reference_order() -> None:
+    """The model's records come back in the reference's order, not file order."""
+    hydrogen, helium = Atoms("H"), Atoms("He")
+    found = {"b_min00": hydrogen, "a_min00": helium}
+    records = complete_records(found, ["a_min00", "b_min00"], "model")
+    assert len(records) == 2
+    assert records[0] is helium
+    assert records[1] is hydrogen
+
+
+def test_a_structure_outside_the_reference_voids_the_records() -> None:
+    """A record the reference lacks means the reference is short, so nothing scores."""
+    found = {"a_min00": Atoms("H"), "a_min01": Atoms("H")}
+    with pytest.warns(UserWarning, match="1 not in the reference"):
+        assert complete_records(found, ["a_min00"], "model") is None
+
+
+def test_a_missing_structure_voids_the_records() -> None:
+    """One structure absent means no records, so nothing is scored on the rest."""
+    found = {"a_min00": Atoms("H")}
+    with pytest.warns(UserWarning, match="1 of 2 structures missing"):
+        assert complete_records(found, ["a_min00", "a_min01"], "model") is None
+
+
+def test_unread_records_stay_unread() -> None:
+    """Records that could not be read are passed on as missing."""
+    assert complete_records(None, ["a_min00"], "model") is None
+
+
+def test_a_missing_output_directory_voids_the_records(tmp_path: Path) -> None:
+    """
+    A model that wrote no outputs at all has no records, rather than an error.
+
+    Parameters
+    ----------
+    tmp_path
+        Parent of the absent directory.
+    """
+    found = read_by_id(tmp_path / "absent", "*_points.extxyz")
+    with pytest.warns(UserWarning, match="2 of 2 structures missing"):
+        assert complete_records(found, ["a_min00", "a_min01"], "model") is None
+
+
+def test_a_complete_reference_passes_the_count_check(tmp_path: Path) -> None:
+    """
+    A reference holding every structure of every molecule passes.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for the mock's outputs.
+    """
+    _write_records(tmp_path / "a_points.extxyz", "a", ["min00", "ts0_1_0"])
+    _write_records(tmp_path / "b_points.extxyz", "b", ["min00"])
+    records = read_by_id(tmp_path, "*_points.extxyz")
+    check_reference_counts(records, {"a": 2, "b": 1}, "The points")
+
+
+@pytest.mark.parametrize(
+    ("molecules", "message"),
+    [
+        ({"a": ["min00", "ts0_1_0"]}, "b has 0 of 1"),
+        ({"a": ["min00"], "b": ["min00"]}, "a has 1 of 2"),
+        ({"a": ["min00", "min01", "ts0_1_0"], "b": ["min00"]}, "a has 3 of 2"),
+        ({"a": ["min00", "ts0_1_0"], "b": ["min00"], "c": ["min00"]}, "c is not"),
+    ],
+)
+def test_a_reference_with_the_wrong_counts_raises(
+    tmp_path: Path, molecules: dict[str, list[str]], message: str
+) -> None:
+    """
+    A reference short of a molecule or a structure, or with extra ones, raises.
+
+    Parameters
+    ----------
+    tmp_path
+        Directory standing in for the mock's outputs.
+    molecules
+        Labels written for each molecule.
+    message
+        What the error must say.
+    """
+    for molecule, labels in molecules.items():
+        _write_records(tmp_path / f"{molecule}_points.extxyz", molecule, labels)
+    records = read_by_id(tmp_path, "*_points.extxyz")
+    with pytest.raises(RuntimeError, match=message):
+        check_reference_counts(records, {"a": 2, "b": 1}, "The points")
+
+
+def test_landscape17_v2_counts_add_up() -> None:
+    """The six molecules hold 28 minima, 67 transition states and 11,173 path frames."""
+    assert sum(LANDSCAPE17_V2_MINIMA.values()) == 28
+    assert sum(LANDSCAPE17_V2_TRANSITION_STATES.values()) == 67
+    assert sum(LANDSCAPE17_V2_PATH_FRAMES.values()) == 11173
+    molecules = set(LANDSCAPE17_V2_MINIMA)
+    assert len(molecules) == 6
+    assert set(LANDSCAPE17_V2_TRANSITION_STATES) == molecules
+    assert set(LANDSCAPE17_V2_PATH_FRAMES) == molecules
