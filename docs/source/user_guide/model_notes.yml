@@ -59,10 +59,16 @@ families:
   SO3LR:
     class_names: [So3lrCalculator]
     notes: |
-      Install the original SO3LR backend with ``uv sync --extra so3lr`` using
-      Python 3.12 or 3.13. Its public source is pinned to an immutable revision.
-      Use the SO3LR and ``mlipaudit`` extras in separate environments because
-      their JAX/JAX-MD requirements differ.
+      .. TODO: switch to ``--extra so3lr`` once a so3lr release carries the original
+         legacy checkpoint (see the so3lr entry in pyproject.toml
+         [dependency-groups]).
+
+      Install the original SO3LR backend with ``uv sync --group so3lr`` using
+      Python 3.12 or 3.13. Installing with pip is not currently supported: no
+      so3lr release carries the original legacy checkpoint, so ML-PEG pins its
+      public source to an immutable git revision that only uv applies.
+      Install SO3LR and ``mlipaudit`` in separate environments because their
+      JAX/JAX-MD requirements differ.
       This installs JAX for CPU; for NVIDIA GPUs install the matching JAX CUDA
       plugin separately (for example ``uv pip install "jax[cuda12]==0.10.2"``
       on a compatible CUDA 12 Linux system).
