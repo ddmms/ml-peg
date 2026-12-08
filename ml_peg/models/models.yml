@@ -662,7 +662,7 @@ so3lr-v1:
   class_name: So3lrCalculator
   device: auto
   trained_on_dispersion: true
-  additional_supported_elements: [H, C, N, O, F, P, S, Cl]
+  additional_supported_elements: ["H", "C", "N", "O", "F", "P", "S", "Cl"]
   level_of_theory: PBE0+MBD
   kwargs:
     model: so3lr
