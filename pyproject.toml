@@ -108,10 +108,6 @@ uma = [
 upet = [
     "upet==0.2.4",
 ]
-# Public backend revision retaining the original legacy checkpoint explicitly.
-so3lr = [
-    "so3lr @ git+https://github.com/general-molecular-simulations/so3lr.git@900a0f04fcf09a3c5d56c6ea33f76f542333f487 ; python_version >= '3.12'",
-]
 
 sevenn = [
     "sevenn==0.12.1",
@@ -155,6 +151,12 @@ thermal-conductivity = [
 #      notes in docs/source/user_guide/model_notes.yml and drop the pip caveat.
 aimnet = [
     "aimnet[ase]",
+]
+
+# No release carries the original legacy checkpoint, and a Git reference in an extra
+# lands in Requires-Dist, which PyPI rejects, so pin the revision as a group instead.
+so3lr = [
+    "so3lr @ git+https://github.com/general-molecular-simulations/so3lr.git@900a0f04fcf09a3c5d56c6ea33f76f542333f487 ; python_version >= '3.12'",
 ]
 
 dev = [
@@ -271,11 +273,11 @@ override-dependencies = [
     "mpich; sys_platform != 'win32'",
 ]
 
-# aimnet is a group, not an extra, until a fixed release becomes available (see [dependency-groups]).
+# aimnet and so3lr are groups, not extras (see [dependency-groups]).
 conflicts = [
     # SO3LR requires its pinned JAX-MD fork and JAX <0.11.
     [
-        { extra = "so3lr" },
+        { group = "so3lr" },
         { extra = "mlipaudit" },
     ],
     # deepmd-kit 3.2.0 pins torch==2.11.0.
