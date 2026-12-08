@@ -145,6 +145,7 @@ please add it to this table when making a pull request for your benchmark or mod
 
 - ``PBE``
 - ``PBE+D3``
+- ``optB88-vdW``
 - ``r2SCAN``
 - ``r2SCAN-3c``
 - ``ωB97X/6-31G(d)``
@@ -158,6 +159,7 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``DMC``
 - ``ph-AFQMC``
 - ``wb97md3 + 1b CCSD(T)``
+- ``GGA-PW91``
 - ``Experimental`` (see :ref:`special values <special-values>`)
 - ``null`` (see :ref:`special values <special-values>`)
 

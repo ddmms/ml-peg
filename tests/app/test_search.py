@@ -116,6 +116,104 @@ def test_search_matches_benchmark_category(ready_page: Page) -> None:
     ).to_be_visible(timeout=TIMEOUT)
 
 
+def test_search_matches_level_of_theory(ready_page: Page) -> None:
+    """A level of theory matches the benchmarks measured against it."""
+    page = ready_page
+    page.locator("#sidebar-search").fill("theory:experimental name:oxidation")
+
+    result = page.locator(
+        '.mlpeg-search-result[href="/category/physicality#Iron%20Oxidation%20States"]'
+    )
+    expect(result).to_be_visible(timeout=TIMEOUT)
+    expect(result).to_contain_text("Experimental")
+
+
+def test_search_restricted_term_ignores_other_fields(ready_page: Page) -> None:
+    """A restricted term matches its own field only."""
+    page = ready_page
+    search = page.locator("#sidebar-search")
+    ionpi = page.locator(
+        '.mlpeg-search-result[href="/category/non-covalent-interactions#IONPI19"]'
+    )
+
+    # A bare term reaches the new metadata as well as names and descriptions
+    search.fill("ionpi ccsd")
+    expect(ionpi).to_be_visible(timeout=TIMEOUT)
+    search.fill("ionpi theory:ccsd")
+    expect(ionpi).to_be_visible(timeout=TIMEOUT)
+
+    # "interaction" is in this benchmark's description, but not in its level of
+    # theory, so a term restricted to the theory field no longer matches it
+    search.fill("ionpi interaction")
+    expect(ionpi).to_be_visible(timeout=TIMEOUT)
+    search.fill("ionpi theory:interaction")
+    expect(page.locator(".mlpeg-search-empty")).to_be_visible(timeout=TIMEOUT)
+
+
+def test_search_matches_theory_family(ready_page: Page) -> None:
+    """A benchmark referenced to CCSD(T) matches the family name too."""
+    page = ready_page
+    page.locator("#sidebar-search").fill('theory:"coupled cluster" name:IONPI')
+
+    expect(
+        page.locator(
+            '.mlpeg-search-result[href="/category/non-covalent-interactions#IONPI19"]'
+        )
+    ).to_be_visible(timeout=TIMEOUT)
+
+
+def test_search_matches_metric_tooltip(ready_page: Page) -> None:
+    """A metric term matches the text documenting a benchmark's metrics.
+
+    "oxidation" appears in no metric name of this benchmark, only in the
+    tooltip of its Fe-O RDF Peak Split metric.
+    """
+    page = ready_page
+    page.locator("#sidebar-search").fill("metric:oxidation")
+
+    expect(
+        page.locator(
+            '.mlpeg-search-result[href="/category/physicality#Iron%20Oxidation%20States"]'
+        )
+    ).to_be_visible(timeout=TIMEOUT)
+
+
+def test_search_hint_follows_focus_and_query(ready_page: Page) -> None:
+    """The syntax hint shows once the box is in use, and not before.
+
+    Its CSS has to reach inside the wrapper ``dcc.Input`` renders to tell an
+    empty box from a filled one, which is easy to get subtly wrong: a selector
+    matching the wrapper itself leaves the hint permanently visible.
+    """
+    page = ready_page
+    hint = page.locator(".mlpeg-search-hint")
+    elsewhere = page.locator("h1").first
+
+    expect(hint).to_be_hidden(timeout=TIMEOUT)
+
+    page.locator("#sidebar-search").focus()
+    expect(hint).to_be_visible(timeout=TIMEOUT)
+
+    # A query keeps it up, so clicking away does not shift the results list
+    page.locator("#sidebar-search").fill("oxid")
+    elsewhere.click()
+    expect(hint).to_be_visible(timeout=TIMEOUT)
+
+    page.locator("#sidebar-search").fill("")
+    elsewhere.click()
+    expect(hint).to_be_hidden(timeout=TIMEOUT)
+
+
+def test_search_badges_name_the_level_of_theory(ready_page: Page) -> None:
+    """A summarised theory badge keeps the exact level as hover text."""
+    page = ready_page
+    page.locator("#sidebar-search").fill("ionpi")
+
+    badge = page.locator(".mlpeg-search-badge", has_text="Coupled cluster").first
+    expect(badge).to_be_visible(timeout=TIMEOUT)
+    expect(badge).to_have_attribute("title", "CCSD(T)")
+
+
 def test_search_target_direct_link(ready_page: Page) -> None:
     """A bookmarked hash opens its card on initial page load too."""
     url = urlsplit(ready_page.url)

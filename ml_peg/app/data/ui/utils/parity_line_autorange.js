@@ -1,9 +1,9 @@
 /* Keep a parity plot's y=x guide inside the visible data.
 
-The guide is written into the figure at analysis time spanning every model, so
-on its own it holds the axes at the full range and hiding a model with the
-legend changes nothing. Shrinking it to the models still shown lets Plotly
-autorange to the current selection. */
+The guide is written into the figure at analysis time spanning every model, and
+both axes are clipped to the span it covers, so on their own they hold the axes
+at the full range and hiding a model with the legend changes nothing. Moving the
+guide and the clip together lets Plotly autorange to the current selection. */
 (function () {
   "use strict";
 
@@ -61,13 +61,18 @@ autorange to the current selection. */
     );
   }
 
+  // A single distinct value has no span to scale the padding by. Matches the
+  // fallback in parity_limits, so the ends do not move on the first toggle.
   function paddedEnds(low, high, logarithmic) {
     if (logarithmic) {
-      const decades = high > low ? Math.log10(high / low) : 1;
+      const lowDecade = Math.log10(low);
+      const highDecade = Math.log10(high);
+      const decades =
+        high > low ? highDecade - lowDecade : Math.max(Math.abs(highDecade), 1);
       const factor = Math.pow(10, PAD_FRACTION * decades);
       return [low / factor, high * factor];
     }
-    const pad = PAD_FRACTION * (high > low ? high - low : 1);
+    const pad = PAD_FRACTION * (high > low ? high - low : Math.max(Math.abs(high), 1));
     return [low - pad, high + pad];
   }
 
@@ -83,6 +88,15 @@ autorange to the current selection. */
     const guide = traces[guideIndex];
     if (guide.x[0] === ends[0] && guide.x[1] === ends[1]) return;
     window.Plotly.restyle(plotNode, {x: [ends], y: [ends]}, [guideIndex]);
+    // Plotly sizes its autorange padding in pixels, so the clip, rather than the
+    // guide, is what keeps the guide reaching the corners of the plot. The clip
+    // only bounds autoranging, so a zoomed axis keeps the range it was given.
+    window.Plotly.relayout(plotNode, {
+      "xaxis.autorangeoptions.clipmin": ends[0],
+      "xaxis.autorangeoptions.clipmax": ends[1],
+      "yaxis.autorangeoptions.clipmin": ends[0],
+      "yaxis.autorangeoptions.clipmax": ends[1],
+    });
   }
 
   // Pages are rebuilt as the user navigates, so plots are bound on first

@@ -32,7 +32,7 @@ def get_app() -> StabilityApp:
     """
     return StabilityApp(
         name=BENCHMARK_NAME,
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Stability of short molecular dynamics simulations, penalising "
             "explosions and hydrogen loss, across small molecules, peptides and "

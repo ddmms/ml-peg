@@ -16,7 +16,7 @@ from ml_peg.utils.citations import (
     BenchmarkCredits,
     Citation,
     Contributor,
-    add_framework_citations,
+    add_test_suite_citations,
     format_authors,
 )
 
@@ -156,7 +156,7 @@ def _contributor(contributor: Contributor) -> list[Component]:
 
 def build_benchmark_credit_components(
     credits: BenchmarkCredits | None,
-    framework_ids: Iterable[str] = (),
+    test_suite_ids: Iterable[str] = (),
     name: str = "benchmark",
 ) -> Component:
     """
@@ -169,8 +169,8 @@ def build_benchmark_credit_components(
     ----------
     credits
         Validated benchmark credit metadata, or None when no ``citations.yml`` exists.
-    framework_ids
-        Source frameworks or papers whose BibTeX is also included.
+    test_suite_ids
+        Source test suites or papers whose BibTeX is also included.
     name
         Benchmark name used for the download filename.
 
@@ -179,11 +179,11 @@ def build_benchmark_credit_components(
     Component
         Credit box for the benchmark header.
     """
-    framework_ids = tuple(framework_ids)
+    test_suite_ids = tuple(test_suite_ids)
     bibtex = build_bibtex_controls(
-        collect_bibtex(credits, framework_ids, label=name), name, preview=True
+        collect_bibtex(credits, test_suite_ids, label=name), name, preview=True
     )
-    credits = add_framework_citations(credits, framework_ids)
+    credits = add_test_suite_citations(credits, test_suite_ids)
     if credits is None or not credits.citations:
         citation_line = Details(
             [

@@ -15,7 +15,7 @@ from dash.html import Div
 from ml_peg.app import APP_ROOT
 from ml_peg.app.utils.build_components import build_test_layout
 from ml_peg.app.utils.load import read_json, rebuild_table
-from ml_peg.app.utils.utils import normalize_framework_id
+from ml_peg.app.utils.utils import normalize_test_suite_id
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.utils.citations import (
     CitationMetadataError,
@@ -40,14 +40,14 @@ class BaseApp(ABC):
         List of other Dash components to add to app.
     docs_url
         URL for online documentation. Default is None.
-    framework_ids
-        Extra framework identifiers used for benchmark attribution tags, as a single
+    test_suite_ids
+        Extra test suite identifiers used for benchmark attribution tags, as a single
         string or a sequence of strings. If `include_ml_peg` is True, the  `"ml_peg"`
-        tag is also included, so this need only list additional frameworks (e.g.
+        tag is also included, so this need only list additional test suites (e.g.
         `"mace-multihead"`).
     include_ml_peg
         Whether to add the default `"ml_peg"` tag. Set to `False` to opt a
-        benchmark out and show only its explicit `framework_ids`. Default is True.
+        benchmark out and show only its explicit `test_suite_ids`. Default is True.
     info_path
         Path to json file containing additional info for filtering. Default is None.
     disclaimer
@@ -63,7 +63,7 @@ class BaseApp(ABC):
         table_path: Path,
         extra_components: list[Component],
         docs_url: str | None = None,
-        framework_ids: str | Sequence[str] = (),
+        test_suite_ids: str | Sequence[str] = (),
         include_ml_peg: bool = True,
         info_path: Path | None = None,
         disclaimer: str | list[str | Component] | None = None,
@@ -83,14 +83,14 @@ class BaseApp(ABC):
             List of other Dash components to add to app.
         docs_url
             URL to online documentation. Default is None.
-        framework_ids
-            Extra framework identifiers used for benchmark attribution tags, as a
+        test_suite_ids
+            Extra test suite identifiers used for benchmark attribution tags, as a
             single string or a sequence of strings. If `include_ml_peg` is True, the
             `"ml_peg"` tag is also included, so this need only list additional
-            frameworks (e.g. `"mace-multihead"`).
+            test suites (e.g. `"mace-multihead"`).
         include_ml_peg
             Whether to add the default `"ml_peg"` tag. Set to `False` to opt a
-            benchmark out and show only its explicit `framework_ids`. Default is True.
+            benchmark out and show only its explicit `test_suite_ids`. Default is True.
         info_path
             Path to json file containing additional info for filtering. Default is None.
         disclaimer
@@ -105,15 +105,15 @@ class BaseApp(ABC):
         self.docs_url = docs_url
         self.disclaimer = disclaimer
         # The "ml_peg" tag is shown on every benchmark by default; any extra
-        # frameworks (e.g. "mace-multihead") are displayed alongside it.
-        self.framework_ids = [
-            normalize_framework_id(framework_id)
-            for framework_id in (
-                [framework_ids] if isinstance(framework_ids, str) else framework_ids
+        # test suites (e.g. "mace-multihead") are displayed alongside it.
+        self.test_suite_ids = [
+            normalize_test_suite_id(test_suite_id)
+            for test_suite_id in (
+                [test_suite_ids] if isinstance(test_suite_ids, str) else test_suite_ids
             )
         ]
-        if include_ml_peg and "ml_peg" not in self.framework_ids:
-            self.framework_ids.insert(0, "ml_peg")
+        if include_ml_peg and "ml_peg" not in self.test_suite_ids:
+            self.test_suite_ids.insert(0, "ml_peg")
         self.table_id = f"{self.name}-table"
         self.table = rebuild_table(
             self.table_path, id=self.table_id, description=description
@@ -184,7 +184,7 @@ class BaseApp(ABC):
             name=self.name,
             description=self.description,
             docs_url=self.docs_url,
-            framework_ids=self.framework_ids,
+            test_suite_ids=self.test_suite_ids,
             table=self.table,
             column_widths=getattr(self.table, "column_widths", None),
             speed=getattr(self.table, "speed", None),
