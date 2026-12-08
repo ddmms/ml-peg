@@ -500,7 +500,7 @@ Reference data:
 
 
 Surface Alloy Reorganisation
-=============================
+============================
 
 Summary
 -------
@@ -520,8 +520,24 @@ Metrics
    Mean Absolute Error (compared to PBE DFT reference data) for the reaction barrier of all reactions.
    Reaction barriers are calculated as the energy of the transition state minus the energy of the initial state for each mechanism.
 
+Thresholds
+----------
+
+The barriers and energies are assessed to identify the contribution of each mechanism to
+the overall surface reorganisation, following
+`Nanoscale (2026) 18(18), 9709-9722 <https://doi.org/10.1039/d5nr05517b>`_.
+
+The diffusion barrier is itself on the order of 5 kJ/mol, so an error of that magnitude
+is expected to make little difference to the frequency at which a mechanism occurs, and
+is taken as the ``good`` threshold. An error of 40 kJ/mol in a barrier, by contrast,
+substantially changes how often the mechanism occurs and is likely to lead to incorrect
+conclusions about the structure of the surface, and is taken as the ``bad`` threshold.
+Reaction energies are assessed against the same thresholds; note that reaction energies
+and barriers have different magnitudes and different error distributions, so this is a
+choice of a common scale rather than a separately derived one.
+
 Benchmark speed
-------------------
+---------------
 
 Fast: tests are likely to take roughly a minute (about 20 seconds on a NVIDIA GeForce RTX 5080 for mace-mh-1-omat).
 

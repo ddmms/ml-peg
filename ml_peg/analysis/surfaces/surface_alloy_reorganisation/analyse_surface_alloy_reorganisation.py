@@ -283,8 +283,8 @@ def model_energies() -> dict[str, dict[str, list[float]]]:
 @plot_parity(
     filename=OUT_PATH / "figure_surface_alloy_energies.json",
     title="Surface Alloy Reorganisation Reaction Energies",
-    x_label="Predicted reaction energy / kJ/mol",
-    y_label="Reference reaction energy / kJ/mol",
+    x_label="Reference reaction energy / kJ/mol",
+    y_label="Predicted reaction energy / kJ/mol",
     hoverdata={
         "System": ENERGY_SYSTEMS,
     },
@@ -325,8 +325,8 @@ def reaction_energies(model_energies) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_surface_alloy_barriers.json",
     title="Surface Alloy Reorganisation Reaction Barriers",
-    x_label="Predicted reaction barrier / kJ/mol",
-    y_label="Reference reaction barrier / kJ/mol",
+    x_label="Reference reaction barrier / kJ/mol",
+    y_label="Predicted reaction barrier / kJ/mol",
     hoverdata={
         "System": BARRIER_SYSTEMS,
     },
@@ -414,6 +414,7 @@ def reaction_barrier_errors(reaction_barriers) -> dict[str, float]:
     filename=OUT_PATH / "surface_alloy_reorganisation_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
+    weights=DEFAULT_WEIGHTS,
     mlip_name_map=None,
 )
 def metrics(
