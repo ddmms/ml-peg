@@ -190,41 +190,6 @@ Benchmark speed
 Fast: single-point energy and force calculations for 934 structures. Expect minutes
 per model on a GPU.
 
-Running and local development
------------------------------
-
-Using an already installed model, the normal ML-PEG commands are:
-
-.. code-block:: bash
-
-   ml_peg calc --category amorphous_materials --test AM26 --models <model-id>
-   ml_peg analyse --category amorphous_materials --test AM26 --models <model-id>
-
-By default, analysis overwrites the saved table, diagnostics and heatmaps with
-results for the selected models only. To add a model to existing results while
-keeping previously analysed models, pass ``--update``:
-
-.. code-block:: bash
-
-   ml_peg analyse --category amorphous_materials --test AM26 --models <model-id> --update
-
-Calculation writes ``outputs/<model-id>/am26_results.extxyz`` under the benchmark
-calculation directory. Analysis verifies full alignment against the independent
-canonical reference and generates the standard two-metric table, ``info.json``,
-``system_metrics.json`` and both heatmap JSON files under
-``ml_peg/app/data/amorphous_materials/AM26``. Predictions retain the original DFT
-energy, energy per atom, forces, labels, systems and input indices separately.
-
-Tool and computational resource disclosure
-------------------------------------------
-
-OpenAI Codex was used to assist repository inspection, implementation, test generation,
-and documentation drafting. Natascia L. Fragapane defined the scientific benchmark and
-requirements, provided the dataset, provenance, and authoritative validation targets,
-and reviewed the implementation and scientific behaviour. The implementation was
-validated by fresh end-to-end MACE-MP-0b3 inference over all 934 structures against the
-original AM26 results.
-
 AM26 references
 ---------------
 
