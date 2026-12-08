@@ -195,6 +195,17 @@ def test_so3lr_invalid_or_missing_device(backend, device):
         SO3LRCalc(device=device).get_calculator(precision="low")
 
 
+@pytest.mark.parametrize(
+    "kwargs", [{"device": "cuda"}, {"kwargs": {"lr_cuttof": 8}}, {"device": "mps"}]
+)
+def test_so3lr_failed_load_leaves_x64_off(backend, kwargs):
+    """A request that never yields a calculator cannot change process-wide dtypes."""
+    backend.gpu = False
+    with pytest.raises((ValueError, RuntimeError)):
+        SO3LRCalc(**kwargs).get_calculator(precision="high")
+    assert not backend.x64
+
+
 def test_so3lr_dtype_override_and_low_precision_preserve_global_x64(backend):
     """An override wins, and float32 construction does not turn global x64 off."""
     SO3LRCalc(default_dtype="float64").get_calculator(precision="low")

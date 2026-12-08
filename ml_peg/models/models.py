@@ -1449,9 +1449,6 @@ class SO3LRCalc(SumCalc):
         # Lazy imports let the registry and analysis work without this extra installed.
         import jax
 
-        if dtype == "float64":
-            jax.config.update("jax_enable_x64", True)
-
         requested = self.device or "auto"
         if requested == "auto":
             selected = jax.devices()[0]
@@ -1476,6 +1473,10 @@ class SO3LRCalc(SumCalc):
             reserved=("device", "default_dtype", "dtype", "precision"),
         )
         calculate_stress = options.pop("calculate_stress", False)
+
+        # Process-wide, so only once nothing above can still reject this request.
+        if dtype == "float64":
+            jax.config.update("jax_enable_x64", True)
 
         @cache
         def make_backend(stress):
