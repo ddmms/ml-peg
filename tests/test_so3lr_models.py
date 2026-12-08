@@ -230,6 +230,16 @@ def test_so3lr_invalid_precision(backend):
         SO3LRCalc().get_calculator(precision="mixed")
 
 
+def test_so3lr_real_backend_energy_and_forces():
+    """Check the installed backend against the configured kwargs, not a mock."""
+    pytest.importorskip("so3lr")
+    calc = load_models("so3lr-v1")["so3lr-v1"].get_calculator(precision="high")
+    atoms = molecule("H2O")
+    atoms.calc = calc
+    assert np.isfinite(atoms.get_potential_energy())
+    assert atoms.get_forces().shape == (3, 3)
+
+
 def test_so3lr_default_registry_and_no_additional_dispersion():
     """The public entry selects legacy weights and already contains dispersion."""
     model = load_models("so3lr-v1")["so3lr-v1"]
