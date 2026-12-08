@@ -25,6 +25,7 @@ from warnings import warn
 from ase.calculators.calculator import Calculator, PropertyNotImplementedError
 from mlipx import GenericASECalculator as MlipxGenericASECalc
 from mlipx.nodes.generic_ase import Device
+import numpy as np
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -1281,6 +1282,40 @@ class MockCalc(SumCalc):
         return MockCalculator()
 
 
+def _pair_count(
+    positions: np.ndarray, cell: np.ndarray | None, cutoff: float, chunk: int = 256
+) -> int:
+    """
+    Count directed pairs within a cutoff, minimum image when periodic.
+
+    Parameters
+    ----------
+    positions
+        Cartesian positions of every atom.
+    cell
+        Cell as row vectors, or None for an isolated structure.
+    cutoff
+        Maximum pair separation to count.
+    chunk
+        Rows of the distance matrix to build at once.
+
+    Returns
+    -------
+    int
+        Directed pairs closer than the cutoff, excluding self-pairs.
+    """
+    inverse = np.linalg.inv(cell) if cell is not None else None
+    within = 0
+    for start in range(0, len(positions), chunk):
+        delta = positions[start : start + chunk, None, :] - positions[None, :, :]
+        if inverse is not None:
+            fractional = delta @ inverse
+            delta = (fractional - np.rint(fractional)) @ cell
+        within += int(((delta**2).sum(-1) <= cutoff**2).sum())
+    # Every atom is trivially within the cutoff of itself
+    return within - len(positions)
+
+
 class _SO3LRCalculator(Calculator):
     """
     Route ASE calls to the periodic or isolated SO3LR backend on one device.
@@ -1318,6 +1353,7 @@ class _SO3LRCalculator(Calculator):
         self._device = device
         self._calculate_stress = calculate_stress
         self._backends = {}
+        self._cells = {}
         template = make_backend(calculate_stress)
         self.implemented_properties = [
             name
@@ -1366,17 +1402,58 @@ class _SO3LRCalculator(Calculator):
                 # compiled functions, but give each wrapper its own backend state.
                 self._backends[periodic] = copy.copy(self._make_backend(stress))
             backend = self._backends[periodic]
-            # The pinned SO3LR backend already checks the atom count on its
-            # exact-periodic path. GLP requires us to invalidate both caches.
-            if (
-                backend.neighbors is not None
-                and backend.neighbors.reference_positions.shape[0] != len(atoms)
-            ):
+            cell = np.array(atoms.cell) if periodic else None
+            if self._stale_glp_cache(backend, atoms, cell, self._cells.get(periodic)):
                 backend.neighbors = None
                 backend.spatial_partitioning = None
+            self._cells[periodic] = cell
 
             backend.calculate(atoms, properties, system_changes)
             self.results = backend.results
+
+    def _stale_glp_cache(
+        self,
+        backend: Calculator,
+        atoms: Atoms,
+        cell: np.ndarray | None,
+        built_for: np.ndarray | None,
+    ) -> bool:
+        """
+        Check whether the backend's GLP caches describe a different structure.
+
+        GLP rebuilds its list only when atoms move far enough, so a changed cell
+        silently reuses the old minimum image, and it drops the long-range
+        overflow flag, so a list too small for the new geometry is silently
+        truncated. Both yield finite but wrong energies, so check them here.
+
+        Parameters
+        ----------
+        backend
+            Backend whose neighbour caches are being reused.
+        atoms
+            Structure about to be evaluated.
+        cell
+            Cell of that structure, or None when it is not periodic.
+        built_for
+            Cell the cached list was built against.
+
+        Returns
+        -------
+        bool
+            Whether both GLP caches must be discarded.
+        """
+        neighbors = backend.neighbors
+        if neighbors is None:
+            return False
+        if neighbors.reference_positions.shape[0] != len(atoms):
+            return True
+        if not np.array_equal(cell, built_for):
+            return True
+        if backend.lr_cutoff <= 0:
+            return False
+        # GLP needs a free slot to report a complete list (glp.utils.boolean_mask_1d)
+        pairs = _pair_count(atoms.get_positions(), cell, backend.lr_cutoff)
+        return pairs + 1 > neighbors.idx_i_lr.shape[0]
 
     def __copy__(self) -> Calculator:
         """

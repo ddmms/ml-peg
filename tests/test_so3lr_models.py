@@ -10,6 +10,7 @@ from copy import copy, deepcopy
 import sys
 from types import ModuleType, SimpleNamespace
 
+from ase import Atoms
 from ase.build import molecule
 from ase.calculators.calculator import Calculator, PropertyNotImplementedError
 import numpy as np
@@ -51,11 +52,12 @@ def backend(monkeypatch):
     class Backend(Calculator):
         implemented_properties = ["energy", "forces", "stress"]
 
-        def __init__(self, precision, stress):
+        def __init__(self, precision, stress, lr_cutoff):
             super().__init__()
             self.precision = precision
             self.dtype = np.dtype(precision)
             self.stress = stress
+            self.lr_cutoff = lr_cutoff
             self.neighbors = self.spatial_partitioning = None
 
         def calculate(self, atoms, properties, system_changes):
@@ -63,7 +65,14 @@ def backend(monkeypatch):
             assert not self.stress or atoms.pbc.all()
             if self.spatial_partitioning is None:
                 assert self.neighbors is None
-                self.neighbors = SimpleNamespace(reference_positions=atoms.positions)
+                # Size the long-range list as GLP does, from the current geometry
+                delta = atoms.positions[:, None, :] - atoms.positions[None, :, :]
+                within = (delta**2).sum(-1) <= self.lr_cutoff**2
+                pairs = int(within.sum()) - len(atoms)
+                self.neighbors = SimpleNamespace(
+                    reference_positions=atoms.positions,
+                    idx_i_lr=np.zeros(int(pairs * 1.25 + 1)),
+                )
                 self.spatial_partitioning = object()
             else:
                 assert self.neighbors.reference_positions.shape == atoms.positions.shape
@@ -83,7 +92,7 @@ def backend(monkeypatch):
             {"model": model, "precision": precision, "device": state.current}
         )
 
-        return Backend(precision, calculate_stress)
+        return Backend(precision, calculate_stress, lr_cutoff)
 
     so3lr.So3lrCalculator = calculator
     monkeypatch.setitem(sys.modules, "jax", jax)
@@ -161,6 +170,21 @@ def test_so3lr_rebuilds_glp_cache_when_atom_count_changes(backend):
     assert partitions[0] is partitions[1]
     assert len(set(partitions)) == 3
     assert len(backend.calls) == 1
+
+
+def test_so3lr_rebuilds_glp_cache_when_cell_changes(backend):
+    """GLP reuses a list built for the old cell, so invalidate on any cell change."""
+    calc = SO3LRCalc().get_calculator(precision="high")
+    partitions = []
+    for cell in (30.0, 30.0, 28.0):
+        atoms = molecule("H2O")
+        atoms.set_cell([cell] * 3)
+        atoms.pbc = True
+        atoms.calc = calc
+        atoms.get_potential_energy()
+        partitions.append(backend.evaluations[-1][1].spatial_partitioning)
+    assert partitions[0] is partitions[1]
+    assert partitions[2] is not partitions[1]
 
 
 @pytest.mark.parametrize("clone", [copy, deepcopy])
@@ -249,6 +273,46 @@ def test_so3lr_real_backend_energy_and_forces():
     atoms.calc = calc
     assert np.isfinite(atoms.get_potential_energy())
     assert atoms.get_forces().shape == (3, 3)
+
+
+def _cl2(separation: float, cell: float | None = None) -> Atoms:
+    """Build a Cl2 pair, optionally inside a cubic periodic cell."""
+    atoms = Atoms("Cl2", positions=[[1, 1, 1], [1 + separation, 1, 1]])
+    if cell is not None:
+        atoms.set_cell([cell] * 3)
+        atoms.pbc = True
+    return atoms
+
+
+def test_so3lr_rebuilds_neighbours_when_cell_shrinks():
+    """A smaller cell brings a periodic image inside the cutoff (PR #1022)."""
+    pytest.importorskip("so3lr")
+    model = load_models("so3lr-v1")["so3lr-v1"]
+    reused = model.get_calculator(precision="high")
+    # 19 A apart: min image 16 A at 35 A, inside the 12 A cutoff at 30 A
+    for cell in (35.0, 30.0):
+        atoms = _cl2(19.0, cell)
+        atoms.calc = reused
+        forces = atoms.get_forces()
+    expected = _cl2(19.0, 30.0)
+    expected.calc = model.get_calculator(precision="high")
+    assert np.abs(forces).max() > 0
+    assert np.allclose(forces, expected.get_forces())
+
+
+def test_so3lr_rebuilds_neighbours_when_fragments_approach():
+    """GLP drops its long-range overflow flag, so a grown pair list is silently cut."""
+    pytest.importorskip("so3lr")
+    model = load_models("so3lr-v1")["so3lr-v1"]
+    reused = model.get_calculator(precision="high")
+    for separation in (20.0, 10.0):
+        atoms = _cl2(separation)
+        atoms.calc = reused
+        forces = atoms.get_forces()
+    expected = _cl2(10.0)
+    expected.calc = model.get_calculator(precision="high")
+    assert np.abs(forces).max() > 0
+    assert np.allclose(forces, expected.get_forces())
 
 
 def test_so3lr_default_registry_and_no_additional_dispersion():
