@@ -7,10 +7,13 @@ Benchmarks
 
     alloy_metallurgy
     amorphous_materials
+    aqueous_solutions
     biomolecules
     bulk_crystal
+    carbon
     conformers
     defects
+    electric_field
     electrolytes
     f_block
     fracture

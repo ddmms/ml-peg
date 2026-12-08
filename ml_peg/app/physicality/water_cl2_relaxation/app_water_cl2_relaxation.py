@@ -73,7 +73,7 @@ def get_app() -> WaterCl2RelaxationApp:
     """
     return WaterCl2RelaxationApp(
         name=BENCHMARK_NAME,
-        framework_ids="mace-polar-1",
+        test_suite_ids="mace-polar-1",
         description=("Performance in predicting water-Cl2 relaxation."),
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "water_cl2_metrics_table.json",

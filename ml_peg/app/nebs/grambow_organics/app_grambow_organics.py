@@ -81,7 +81,7 @@ def get_app() -> GrambowOrganicsApp:
     """
     return GrambowOrganicsApp(
         name="Grambow Organics",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Fraction of nudged elastic band simulations that converge for 100 "
             "elementary organic reactions sampled from the Grambow dataset. "

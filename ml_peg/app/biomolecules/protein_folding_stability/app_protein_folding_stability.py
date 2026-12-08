@@ -52,7 +52,7 @@ def get_app() -> ProteinFoldingStabilityApp:
     """
     return ProteinFoldingStabilityApp(
         name="Protein Folding Stability",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in keeping small solvated proteins folded during molecular "
             "dynamics started from their native conformation. The RMSD relative "

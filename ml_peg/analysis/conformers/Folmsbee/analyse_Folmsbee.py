@@ -129,8 +129,8 @@ def analyze_results() -> dict:
 @plot_parity(
     filename=OUT_PATH / "figure_folmsbee.json",
     title="Energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={
         "Labels": labels(),
     },
@@ -282,7 +282,7 @@ def metrics(get_mae: dict[str, float], get_score: dict[str, float]) -> dict[str,
     }
 
 
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 def test_folmsbee(metrics: dict[str, dict]) -> None:
     """
     Run Folmsbee analysis.

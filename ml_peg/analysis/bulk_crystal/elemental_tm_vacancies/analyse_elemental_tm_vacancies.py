@@ -43,8 +43,8 @@ REF_ENERGIES = INFO["ref"]
 @plot_parity(
     filename=OUT_PATH / "figure_vacancy_formation_energies.json",
     title="Elemental TM Vacancy Formation Energies",
-    x_label="Predicted Vacancy Formation Energy / eV",
-    y_label="Reference Vacancy Formation Energy / eV",
+    x_label="Reference Vacancy Formation Energy / eV",
+    y_label="Predicted Vacancy Formation Energy / eV",
     hoverdata={
         "System": INFO["system"],
     },

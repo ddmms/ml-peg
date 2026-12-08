@@ -3,7 +3,7 @@
  *
  * Dash renders the native tooltip (.dash-tooltip) inside the table's
  * .dash-spreadsheet-container, hence inside our .mlpeg-table-scroll wrapper. That
- * wrapper needs overflow-x:auto so a wide table (e.g. the MACE-POLAR-1 framework
+ * wrapper needs overflow-x:auto so a wide table (e.g. the MACE-POLAR-1 test suite
  * summary) scrolls inside its card rather than spanning the page — but per the
  * CSS Overflow spec, overflow-x:auto coerces overflow-y:visible to auto, so the
  * wrapper clips any tooltip that rises above / drops below a row. Worse, Dash

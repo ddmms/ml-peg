@@ -19,6 +19,7 @@ import yaml
 from ml_peg import __version__
 from ml_peg.analysis.utils.utils import Thresholds, calc_table_scores, get_table_style
 from ml_peg.app.utils.build_credits import build_benchmark_credit_components
+from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.register_callbacks import (
     register_category_table_callbacks,
     register_download_callbacks,
@@ -33,14 +34,16 @@ from ml_peg.app.utils.speed import (
     summarise_speeds,
 )
 from ml_peg.app.utils.utils import (
+    SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     apply_column_decimals,
     build_level_of_theory_warnings,
     build_threshold_input_style,
     calculate_column_widths,
-    get_framework_config,
     get_mlip_column_width,
+    get_test_suite_config,
     get_threshold_colours,
+    is_missing_score,
     load_model_registry_configs,
     row_has_no_results,
     weight_input_style,
@@ -71,11 +74,11 @@ def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
 
     The heavy benchmark body (table + plot + scoring controls) is mounted only
     when the card is expanded (injected by the ``toggle_benchmark`` callback), so
-    category and framework pages hydrate instantly instead of rendering every
+    category and test suite pages hydrate instantly instead of rendering every
     benchmark up front. Per-benchmark ``dcc.Store``s stay globally mounted, so
     the summary table and cross-benchmark callbacks keep working regardless.
 
-    Kept here (rather than in ``build_app``) so both category and framework pages
+    Kept here (rather than in ``build_app``) so both category and test suite pages
     can build lazy-mounted cards without a circular import.
 
     Parameters
@@ -124,7 +127,7 @@ def build_collapse_controls() -> Div:
     """
     Build the "Collapse all" button shown above benchmark cards.
 
-    Shared by category and framework pages (only one page is mounted at a time via
+    Shared by category and test suite pages (only one page is mounted at a time via
     the router, so the fixed button ids never collide).
 
     Returns
@@ -239,16 +242,20 @@ def build_summary_table(
             row[category_col] = summary_data[mlip].get(category_col, "NaN")
         data.append(row)
 
-    # Set weight to 0 if benchmark has no results, so it does not NaN every row's score.
-    empty_columns = [
-        f"{name} Score" for name, summarised in tables.items() if not summarised.data
-    ]
-    if empty_columns:
+    # Set weight to 0 if a column scores nothing, so it does not NaN every row's
+    # score. Judged on the projected rows, since a score belonging to a model
+    # this summary excludes still leaves the column empty here.
+    unscored_columns = {
+        column
+        for column in category_columns
+        if all(is_missing_score(row[column]) for row in data)
+    }
+    if unscored_columns:
         weights = dict(weights or {})
-        for empty_column in empty_columns:
-            weights[empty_column] = 0.0
+        for column in unscored_columns:
+            weights[column] = 0.0
 
-    data = calc_table_scores(data, weights=weights)
+    data = order_model_rows(calc_table_scores(data, weights=weights))
 
     columns_headers = ("MLIP", "Score") + tuple(key + " Score" for key in tables)
 
@@ -279,20 +286,30 @@ def build_summary_table(
     tooltip_header = {}
     for header, summarised in tables.items():
         tooltip = summarised.description
+        # A table with rows but no scores has results; its contents are just
+        # weighted 0, so it is not waiting on data.
         if not summarised.data:
-            no_results = (
+            note = (
                 "Data is still being collected for this benchmark, so it is weighted 0."
             )
-            tooltip = f"{tooltip} {no_results}" if tooltip else no_results
+        elif f"{header} Score" in unscored_columns:
+            note = "Nothing here contributes to a score, so it is weighted 0."
+        else:
+            note = ""
+        if note:
+            tooltip = f"{tooltip} {note}" if tooltip else note
         tooltip_header[header + " Score"] = tooltip
 
     for column in columns:
         column_id = column["id"]
         if column_id != "MLIP":
             column["type"] = "numeric"
-    columns = apply_column_decimals(columns, data)
+    # Every column is a 0-1 score, so all share one decimal count.
+    columns = apply_column_decimals(columns, data, decimals=SCORE_TABLE_DECIMALS)
 
-    style = get_table_style(data)
+    # Pass the weights so zero-weighted columns are dimmed in the first paint,
+    # rather than only once the sync callback re-styles the table on mount.
+    style = get_table_style(data, weights=weights)
     registry_configs = load_model_registry_configs()
     row_models: list[str] = []
     for row in data:
@@ -762,23 +779,23 @@ def build_weight_components(
             model_configs=model_configs,
             prefix=SUMMARY_TABLE_ID,
         )
-    elif table.id == "framework-summary-table":
+    elif table.id == "test-suite-summary-table":
         register_summary_table_callbacks(
             initial_rows=table.data,
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
-            prefix="framework-summary-table",
+            prefix="test-suite-summary-table",
         )
-    elif table.id.endswith("-framework-summary-table"):
+    elif table.id.endswith("-test-suite-summary-table"):
         register_category_table_callbacks(
             table_id=table.id,
             use_thresholds=use_thresholds,
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
-            scores_store_id="framework-summary-table-scores-store",
-            summary_suffix="-framework-summary-table",
+            scores_store_id="test-suite-summary-table-scores-store",
+            summary_suffix="-test-suite-summary-table",
         )
     else:
         register_category_table_callbacks(
@@ -789,14 +806,9 @@ def build_weight_components(
             model_configs=model_configs,
         )
 
-    # Callbacks to sync sliders, text boxes, and stored table weights
-    for column, input_id in zip(columns, input_ids, strict=True):
-        register_weight_callbacks(
-            input_id=input_id,
-            table_id=table.id,
-            column=column,
-            default_weights=getattr(table, "weights", None),
-        )
+    register_weight_callbacks(
+        table.id, columns, input_ids, getattr(table, "weights", None)
+    )
 
     register_download_callbacks(table.id)
 
@@ -1407,21 +1419,21 @@ def build_footer() -> html.Footer:
     )
 
 
-def build_framework_badge(framework_id: str) -> Component:
+def build_test_suite_badge(test_suite_id: str) -> Component:
     """
-    Build a visual framework attribution badge.
+    Build a visual test suite attribution badge.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier for the benchmark.
+    test_suite_id
+        Test suite identifier for the benchmark.
 
     Returns
     -------
     Component
-        Styled badge, wrapped as a link when framework docs URL is configured.
+        Styled badge, wrapped as a link when test suite docs URL is configured.
     """
-    config = get_framework_config(framework_id)
+    config = get_test_suite_config(test_suite_id)
     label = config["label"]
     color = config["color"]
     text_color = config["text_color"]
@@ -1749,7 +1761,7 @@ def build_disclaimer(text: str | list[str | Component]) -> Div:
 def build_test_layout(
     name: str,
     description: str,
-    framework_ids: Sequence[str],
+    test_suite_ids: Sequence[str],
     table: DataTable,
     thresholds: Thresholds,
     extra_components: list[Component] | None = None,
@@ -1771,8 +1783,8 @@ def build_test_layout(
         Name of test.
     description
         Description of test.
-    framework_ids
-        Framework identifiers used to render attribution badges.
+    test_suite_ids
+        Test suite identifiers used to render attribution badges.
     table
         Dash Table with metric results. Can include a `weights` attribute to be used by
         `build_weight_components`.
@@ -1806,8 +1818,8 @@ def build_test_layout(
             [
                 H2(name, style={"margin": "0"}),
                 *[
-                    build_framework_badge(framework_id)
-                    for framework_id in framework_ids
+                    build_test_suite_badge(test_suite_id)
+                    for test_suite_id in test_suite_ids
                 ],
             ],
             style={
@@ -1829,7 +1841,7 @@ def build_test_layout(
             *([build_disclaimer(disclaimer)] if disclaimer else []),
             build_benchmark_credit_components(
                 credits,
-                framework_ids=framework_ids,
+                test_suite_ids=test_suite_ids,
                 name=name,
             ),
         ]
@@ -2079,6 +2091,7 @@ def build_threshold_inputs(
             ),
             DCC_Input(
                 id=f"{table_id}-{metric}-good-threshold",
+                className="mlpeg-threshold-input",
                 type="number",
                 value=good_val,
                 step=0.0001,
@@ -2118,6 +2131,7 @@ def build_threshold_inputs(
             ),
             DCC_Input(
                 id=f"{table_id}-{metric}-bad-threshold",
+                className="mlpeg-threshold-input",
                 type="number",
                 value=bad_val,
                 step=0.0001,

@@ -21,13 +21,13 @@ from ml_peg.calcs import CALCS_ROOT
 from ml_peg.conftest import CitationReporter
 from ml_peg.utils import citations as citations_module
 from ml_peg.utils.citations import (
-    FRAMEWORKS_FILE,
     SUMMARY_WIDTH,
+    TEST_SUITES_FILE,
     BenchmarkCredits,
     Citation,
     CitationMetadataError,
     Contributor,
-    add_framework_citations,
+    add_test_suite_citations,
     app_citation_metadata_path,
     build_run_citations,
     citation_metadata_path,
@@ -35,7 +35,7 @@ from ml_peg.utils.citations import (
     format_authors,
     format_citation_summary,
     load_benchmark_credits,
-    load_framework_citations,
+    load_test_suite_citations,
 )
 
 
@@ -292,18 +292,18 @@ def test_et_al_is_not_accepted_as_an_author(tmp_path: Path) -> None:
         load_benchmark_credits(path)
 
 
-def test_invalid_framework_citation_is_a_metadata_error(
+def test_invalid_test_suite_citation_is_a_metadata_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A malformed frameworks.yml citation raises a clear metadata error."""
-    registry = tmp_path / "frameworks.yml"
+    """A malformed test_suites.yml citation raises a clear metadata error."""
+    registry = tmp_path / "test_suites.yml"
     registry.write_text(
-        "arena:\n  label: Arena\n  type: framework\n  citation: just a string\n"
+        "arena:\n  label: Arena\n  type: test_suite\n  citation: just a string\n"
     )
-    monkeypatch.setattr(citations_module, "FRAMEWORKS_FILE", registry)
+    monkeypatch.setattr(citations_module, "TEST_SUITES_FILE", registry)
 
     with pytest.raises(CitationMetadataError, match="arena.citation must be a mapping"):
-        load_framework_citations(["arena"])
+        load_test_suite_citations(["arena"])
 
 
 def test_invalid_citations_do_not_break_the_app(
@@ -357,21 +357,21 @@ def test_yaml_syntax_errors_are_metadata_errors(tmp_path: Path) -> None:
 
 
 def test_incomplete_notice_names_the_file_to_edit() -> None:
-    """Gaps point to citations.yml for benchmarks and frameworks.yml for frameworks."""
+    """Gaps point to citations.yml for benchmarks and test_suites.yml for suites."""
     empty = {"category/test": BenchmarkCredits(contributors=(), citations=())}
 
-    framework_only = format_citation_summary({}, frameworks={"MLIP Arena": None})
+    test_suite_only = format_citation_summary({}, test_suites={"MLIP Arena": None})
     benchmark_only = format_citation_summary(empty)
-    both = format_citation_summary(empty, frameworks={"MLIP Arena": None})
+    both = format_citation_summary(empty, test_suites={"MLIP Arena": None})
 
     def notice(summary: str) -> str:
         return " ".join(summary.split("! Citation metadata")[1].split())
 
-    assert "frameworks.yml" in notice(framework_only)
-    assert "citations.yml" not in notice(framework_only)
+    assert "test_suites.yml" in notice(test_suite_only)
+    assert "citations.yml" not in notice(test_suite_only)
     assert "citations.yml" in notice(benchmark_only)
-    assert "frameworks.yml" not in notice(benchmark_only)
-    assert "citations.yml and frameworks.yml" in notice(both)
+    assert "test_suites.yml" not in notice(benchmark_only)
+    assert "citations.yml and test_suites.yml" in notice(both)
 
 
 def test_empty_citations_load(tmp_path: Path) -> None:
@@ -423,33 +423,33 @@ def test_citation_metadata_is_owned_by_calculations(tmp_path: Path) -> None:
     )
 
 
-def test_framework_citations_cover_only_source_frameworks() -> None:
-    """Only frameworks registered as type: framework contribute a citation."""
-    registry = safe_load(FRAMEWORKS_FILE.read_text())
+def test_suite_citations_cover_only_source_test_suites() -> None:
+    """Only test suites registered as type: test_suite contribute a citation."""
+    registry = safe_load(TEST_SUITES_FILE.read_text())
     expected = {
         entry["label"]
         for name, entry in registry.items()
-        if name != "ml_peg" and entry.get("type") == "framework"
+        if name != "ml_peg" and entry.get("type") == "test_suite"
     }
 
-    citations = load_framework_citations(registry)
+    citations = load_test_suite_citations(registry)
 
-    # mace-* are registered as type: paper, and ML-PEG is never a source framework
+    # mace-* are registered as type: paper, and ML-PEG is never a source test suite
     assert set(citations) == expected
     assert "ML-PEG" not in citations
 
 
-def test_repository_framework_citations_are_valid() -> None:
-    """Every registered source framework has a complete, included citation."""
-    registry = safe_load(FRAMEWORKS_FILE.read_text())
+def test_repository_test_suite_citations_are_valid() -> None:
+    """Every registered source test suite has a complete, included citation."""
+    registry = safe_load(TEST_SUITES_FILE.read_text())
     source_ids = {
         name
         for name, entry in registry.items()
         if name != "ml_peg" and entry.get("type") != "paper"
     }
     for name in source_ids:
-        assert registry[name].get("type") == "framework", name
-    citations = load_framework_citations(source_ids)
+        assert registry[name].get("type") == "test_suite", name
+    citations = load_test_suite_citations(source_ids)
 
     assert set(citations) == {registry[name]["label"] for name in source_ids}
     for label, citation in citations.items():
@@ -472,42 +472,42 @@ def test_repository_benchmarks_have_citation_metadata() -> None:
     assert not missing, f"Benchmarks missing citations.yml: {missing}"
 
 
-def test_framework_references_are_added_to_benchmark_credits() -> None:
-    """Framework references supplement benchmark papers and preserve people."""
+def test_suite_references_are_added_to_benchmark_credits() -> None:
+    """Test suite references supplement benchmark papers and preserve people."""
     original = _credits(TEST_CITATION)
-    framework = load_framework_citations(["matbench-discovery"])["Matbench Discovery"]
+    test_suite = load_test_suite_citations(["matbench-discovery"])["Matbench Discovery"]
 
-    credits = add_framework_citations(original, ["matbench-discovery"])
+    credits = add_test_suite_citations(original, ["matbench-discovery"])
 
     assert credits is not None
-    assert credits.citations == (TEST_CITATION, framework)
+    assert credits.citations == (TEST_CITATION, test_suite)
     assert credits.implementers == original.implementers
     assert credits.contributors == original.contributors
     assert original.citations == (TEST_CITATION,)
 
 
 @pytest.mark.parametrize("matching_field", ["key", "title", "url", "doi"])
-def test_framework_references_preserve_existing_citations(matching_field: str) -> None:
+def test_suite_references_preserve_existing_citations(matching_field: str) -> None:
     """Matching publication identifiers retain the existing record and role."""
-    framework = load_framework_citations(["matbench-discovery"])["Matbench Discovery"]
-    assert framework is not None
+    test_suite = load_test_suite_citations(["matbench-discovery"])["Matbench Discovery"]
+    assert test_suite is not None
     existing = replace(
-        framework,
+        test_suite,
         key="benchmark-source",
         title="A different display title",
         role="reference_data",
         url=None,
     )
     if matching_field == "key":
-        existing = replace(existing, key=framework.key)
+        existing = replace(existing, key=test_suite.key)
     elif matching_field == "title":
-        existing = replace(existing, title=f"  {framework.title.upper()}.  ")
+        existing = replace(existing, title=f"  {test_suite.title.upper()}.  ")
     elif matching_field == "url":
-        existing = replace(existing, url=f"{framework.url}/")
+        existing = replace(existing, url=f"{test_suite.url}/")
     else:
         existing = replace(existing, doi="10.1038/S42256-025-01055-1")
 
-    credits = add_framework_citations(
+    credits = add_test_suite_citations(
         _credits(existing), ["matbench-discovery", "matbench-discovery"]
     )
 
@@ -515,25 +515,25 @@ def test_framework_references_preserve_existing_citations(matching_field: str) -
     assert credits.citations == (existing,)
 
 
-def test_paper_tags_are_not_added_as_framework_references(
+def test_paper_tags_are_not_added_as_test_suite_references(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Even paper tags with complete citation metadata are not added implicitly."""
-    registry = tmp_path / "frameworks.yml"
+    registry = tmp_path / "test_suites.yml"
     registry.write_text(
         "paper:\n  label: Paper\n  type: paper\n"
         "  citation:\n    title: Source paper\n    authors: [An Author]\n"
     )
-    monkeypatch.setattr(citations_module, "FRAMEWORKS_FILE", registry)
+    monkeypatch.setattr(citations_module, "TEST_SUITES_FILE", registry)
     original = _credits(TEST_CITATION)
 
-    assert add_framework_citations(original, ["paper", "ml_peg"]) == original
-    assert add_framework_citations(None, ["paper", "ml_peg"]) is None
+    assert add_test_suite_citations(original, ["paper", "ml_peg"]) == original
+    assert add_test_suite_citations(None, ["paper", "ml_peg"]) is None
 
 
-def test_missing_benchmark_credits_can_show_framework_references() -> None:
-    """A known framework can be cited before benchmark-specific metadata is added."""
-    credits = add_framework_citations(None, ["matbench-discovery"])
+def test_missing_benchmark_credits_can_show_test_suite_references() -> None:
+    """A known test suite can be cited before benchmark-specific metadata is added."""
+    credits = add_test_suite_citations(None, ["matbench-discovery"])
 
     assert credits is not None
     assert credits.implementers == ()
@@ -541,18 +541,18 @@ def test_missing_benchmark_credits_can_show_framework_references() -> None:
     assert [citation.key for citation in credits.citations] == ["matbench-discovery"]
 
 
-def test_run_citations_add_frameworks_to_their_own_benchmarks(tmp_path: Path) -> None:
-    """Per-script markers associate framework references with the correct benchmark."""
+def test_run_citations_add_test_suites_to_their_own_benchmarks(tmp_path: Path) -> None:
+    """Per-script markers associate test suite references with the correct benchmark."""
     first = tmp_path / "category" / "first" / "calc_first.py"
     second = tmp_path / "category" / "second" / "calc_second.py"
     _write_credits(first.parent / "citations.yml")
     _write_credits(second.parent / "citations.yml")
-    framework = load_framework_citations(["matbench-discovery"])["Matbench Discovery"]
-    assert framework is not None
+    test_suite = load_test_suite_citations(["matbench-discovery"])["Matbench Discovery"]
+    assert test_suite is not None
 
     summary = build_run_citations(
         [first, second],
-        framework_ids_by_script={
+        test_suite_ids_by_script={
             first: ["matbench-discovery"],
             second: ["mace-polar-1"],
             tmp_path / "not-run.py": ["mlip_audit"],
@@ -560,34 +560,36 @@ def test_run_citations_add_frameworks_to_their_own_benchmarks(tmp_path: Path) ->
     )
     summary = " ".join(summary.split())
 
-    assert summary.count(framework.title) == 1
-    assert summary.index("category/first") < summary.index(framework.title)
-    assert summary.index(framework.title) < summary.index("category/second")
-    assert "(source framework)" in summary
-    assert "SOURCE FRAMEWORKS" not in summary
+    assert summary.count(test_suite.title) == 1
+    assert summary.index("category/first") < summary.index(test_suite.title)
+    assert summary.index(test_suite.title) < summary.index("category/second")
+    assert "(source test suite)" in summary
+    assert "SOURCE TEST SUITES" not in summary
     assert "MLIPAudit" not in summary
 
 
 @pytest.mark.parametrize("already_cited", [False, True])
-def test_app_references_include_frameworks_once(already_cited: bool) -> None:
-    """Framework badges add one source reference to the app's benchmark references."""
-    framework = load_framework_citations(["matbench-discovery"])["Matbench Discovery"]
-    assert framework is not None
+def test_app_references_include_test_suites_once(already_cited: bool) -> None:
+    """Test suite badges add one source reference to the app's benchmark references."""
+    test_suite = load_test_suite_citations(["matbench-discovery"])["Matbench Discovery"]
+    assert test_suite is not None
     table = DataTable(
-        id="framework-credit-table",
+        id="test-suite-credit-table",
         columns=[{"id": "MLIP", "name": "MLIP"}],
         data=[],
         tooltip_header={},
     )
     table.weights = {}
     credits = (
-        _credits(TEST_CITATION, framework) if already_cited else _credits(TEST_CITATION)
+        _credits(TEST_CITATION, test_suite)
+        if already_cited
+        else _credits(TEST_CITATION)
     )
 
     layout = build_test_layout(
-        name="Framework credits",
-        description="Framework reference test",
-        framework_ids=["matbench-discovery", "mace-polar-1", "ml_peg"],
+        name="Test suite credits",
+        description="Test suite reference test",
+        test_suite_ids=["matbench-discovery", "mace-polar-1", "ml_peg"],
         table=table,
         thresholds={},
         credits=credits,
@@ -597,11 +599,11 @@ def test_app_references_include_frameworks_once(already_cited: bool) -> None:
         for component in _walk_components(layout)
         if type(component).__name__ == "A"
         and isinstance(component.children, Component)
-        and component.children.children == framework.title
+        and component.children.children == test_suite.title
     ]
 
     assert len(title_links) == 1
-    assert title_links[0].href == framework.link
+    assert title_links[0].href == test_suite.link
 
 
 @pytest.mark.parametrize("path", sorted(CALCS_ROOT.glob("*/*/citations.yml")))
@@ -770,12 +772,12 @@ def test_terminal_summary_flags_incomplete_metadata() -> None:
     summary = format_citation_summary(
         {},
         missing_benchmarks=("category/other",),
-        frameworks={"MLIP Arena": None},
+        test_suites={"MLIP Arena": None},
     )
 
     # The warning wraps, so compare against whitespace-normalised text
     flat = " ".join(summary.split())
-    assert "incomplete for 1 benchmark(s), 1 framework(s)" in flat
+    assert "incomplete for 1 benchmark(s), 1 test suite(s)" in flat
 
 
 def test_terminal_summary_does_not_split_names_at_hyphens() -> None:
@@ -807,7 +809,7 @@ def test_contributor_shown_and_references_collapsed() -> None:
     layout = build_test_layout(
         name="Credit test",
         description="Credit layout test",
-        framework_ids=[],
+        test_suite_ids=[],
         table=table,
         thresholds={},
         credits=_credits(TEST_CITATION),
@@ -857,7 +859,7 @@ def test_documentation_is_a_direct_link() -> None:
             build_test_layout(
                 name="Docs test",
                 description="Docs layout test",
-                framework_ids=[],
+                test_suite_ids=[],
                 table=table,
                 thresholds={},
                 docs_url=docs_url,
@@ -1114,15 +1116,15 @@ def test_citation_reporter_records_only_executed_benchmarks(tmp_path: Path) -> N
 
 
 class _Item:
-    """Minimal pytest item stub carrying an absolute path and framework markers."""
+    """Minimal pytest item stub carrying an absolute path and test suite markers."""
 
-    def __init__(self, path: Path, *framework_ids: str) -> None:
+    def __init__(self, path: Path, *test_suite_ids: str) -> None:
         self.path = path
-        self._framework_ids = framework_ids
+        self._test_suite_ids = test_suite_ids
 
     def iter_markers(self, name: str) -> list[object]:
         """
-        Return the framework markers applied to this item.
+        Return the test suite markers applied to this item.
 
         Parameters
         ----------
@@ -1134,13 +1136,13 @@ class _Item:
         list[object]
             Markers matching `name`.
         """
-        if name != "framework" or not self._framework_ids:
+        if name != "test_suite" or not self._test_suite_ids:
             return []
-        return [SimpleNamespace(args=self._framework_ids)]
+        return [SimpleNamespace(args=self._test_suite_ids)]
 
 
-def test_citation_reporter_records_framework_markers(tmp_path: Path) -> None:
-    """Source frameworks are taken from the framework markers of collected tests."""
+def test_citation_reporter_records_test_suite_markers(tmp_path: Path) -> None:
+    """Source test suites are taken from the test suite markers of collected tests."""
     reporter = CitationReporter(_Config(tmp_path))
 
     reporter.pytest_collection_modifyitems(
@@ -1152,12 +1154,12 @@ def test_citation_reporter_records_framework_markers(tmp_path: Path) -> None:
         ]
     )
 
-    assert reporter.framework_ids == {
+    assert reporter.test_suite_ids == {
         CALCS_ROOT / "conformers" / "ported" / "calc_ported.py": {"mlip_audit"}
     }
 
 
-def test_citation_reporter_includes_framework_in_benchmark_references(
+def test_citation_reporter_includes_test_suite_in_benchmark_references(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The reporter passes per-benchmark markers into the printed references."""
@@ -1180,8 +1182,8 @@ def test_citation_reporter_includes_framework_in_benchmark_references(
         "A framework to evaluate machine learning crystal stability predictions"
         in summary
     )
-    assert "(source framework)" in summary
-    assert "SOURCE FRAMEWORKS" not in summary
+    assert "(source test suite)" in summary
+    assert "SOURCE TEST SUITES" not in summary
 
 
 def test_citation_reporter_ignores_non_benchmark_tests(tmp_path: Path) -> None:

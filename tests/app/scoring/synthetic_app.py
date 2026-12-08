@@ -19,7 +19,9 @@ from ml_peg.app.base_app import BaseApp
 from ml_peg.app.utils import build_components, weight_presets
 from ml_peg.app.utils.head_scripts import inject_head_scripts
 
-MODELS = ["mace-mp-0a", "mace-mp-0b3", "mace-mpa-0"]
+# "mace-omat-0" is absent from B2 entirely, so an element filter that empties
+# B2 leaves its column holding nothing for any model.
+MODELS = ["mace-mp-0a", "mace-mp-0b3", "mace-mpa-0", "mace-omat-0"]
 
 
 class SyntheticBenchmark(BaseApp):
@@ -29,8 +31,20 @@ class SyntheticBenchmark(BaseApp):
         """Scoring callbacks are registered by the production layout builder."""
 
 
-def serve(root: Path):
-    """Build the fixed fixture under root and publish its ephemeral port."""
+def build_synthetic_app(root: Path) -> Dash:
+    """
+    Build the deterministic app for development or multi-worker WSGI tests.
+
+    Parameters
+    ----------
+    root
+        Directory in which to create the fixture assets.
+
+    Returns
+    -------
+    Dash
+        App using the production layout, stores and callbacks.
+    """
     assets = root / "assets"
     shutil.copytree(APP_ROOT / "data" / "ui", assets / "ui")
     app = Dash(
@@ -50,18 +64,24 @@ def serve(root: Path):
             "B1",
             ["mace-polar-1", "mace-multihead"],
             ["H"],
-            [(2, 8, 0.5), (6, 4, 0.5), (2, None, 0.8)],
+            [(2, 8, 0.5), (6, 4, 0.5), (2, None, 0.8), (2, 8, 0.5)],
         ),
         (
             "Alpha",
             "B2",
             ["mace-multihead"],
             ["O"],
-            [(7, 7, 0.3), (5, 5, 0.5), ("NaN", 7, "NaN")],
+            [(7, 7, 0.3), (5, 5, 0.5), ("NaN", 7, "NaN"), (None, None, None)],
         ),
-        ("Beta", "B3", ["mlip_audit"], ["C"], [(1, 1, 0.9), (3, 3, 0.7), (1, 1, 0.9)]),
+        (
+            "Beta",
+            "B3",
+            ["mlip_audit"],
+            ["C"],
+            [(1, 1, 0.9), (3, 3, 0.7), (1, 1, 0.9), (1, 1, 0.9)],
+        ),
     ]
-    apps, layouts, tables, frameworks, names = {}, {}, {}, {}, {}
+    apps, layouts, tables, test_suites, names = {}, {}, {}, {}, {}
     for category, name, tags, elements, values in specs:
         folder = assets / category / name
         folder.mkdir(parents=True)
@@ -87,24 +107,37 @@ def serve(root: Path):
             table_path=folder / "table.json",
             extra_components=[],
             info_path=folder / "info.json",
-            framework_ids=tags,
+            test_suite_ids=tags,
             include_ml_peg=False,
         )
         apps[name] = benchmark
         layouts.setdefault(category, {})[name] = benchmark.layout
         tables.setdefault(category, {})[name] = benchmark.table
-        frameworks.setdefault(category, {})[name] = tags
+        test_suites.setdefault(category, {})[name] = tags
         names.setdefault(category, {})[name] = name
 
     build_app.get_all_tests = lambda **kwargs: (
         apps,
         layouts,
         tables,
-        frameworks,
+        test_suites,
         names,
     )
     weight_presets.WEIGHT_PRESETS["Test Beta"] = ["Beta"]
     build_app.build_full_app(app)
+    return app
+
+
+def serve(root: Path) -> None:
+    """
+    Serve the fixed fixture and publish its ephemeral port.
+
+    Parameters
+    ----------
+    root
+        Directory for fixture assets and the server URL file.
+    """
+    app = build_synthetic_app(root)
     server = make_server("127.0.0.1", 0, app.server, threaded=True)
     url_tmp = root / "url.tmp"
     url_tmp.write_text(f"http://127.0.0.1:{server.server_port}")

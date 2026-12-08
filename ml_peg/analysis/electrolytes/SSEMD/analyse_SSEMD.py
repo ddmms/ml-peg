@@ -430,8 +430,8 @@ def compute_model_rdfs(model_name: str) -> dict[str, dict]:
 @plot_parity(
     filename=OUT_PATH / "figure_ssemd_scores.json",
     title="SSE-MD Scores",
-    x_label="Predicted RDF score",
-    y_label="Reference RDF score (ideal = 1)",
+    x_label="Reference RDF score (ideal = 1)",
+    y_label="Predicted RDF score",
     hoverdata={
         "System": SYSTEM_NAMES,
     },
