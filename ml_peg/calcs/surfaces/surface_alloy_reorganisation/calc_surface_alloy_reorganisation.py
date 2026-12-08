@@ -72,23 +72,24 @@ def test_surface_alloy_reorganisation(mlip: tuple[str, Any]) -> None:
             )
             continue
 
+        poscar = path_init / "POSCAR"
+        if not poscar.is_file():
+            raise FileNotFoundError(f"Missing input structure: {poscar}")
         try:
-            slab = read(path_init / "POSCAR", index=0, format="vasp")
+            slab = read(poscar, index=0, format="vasp")
         except Exception as exc:
-            warn(
-                f"Failed to read structure for {model_name} {filename}: {exc}",
-                stacklevel=2,
-            )
-            continue
+            raise ValueError(f"Invalid input structure {poscar}: {exc}") from exc
 
+        pot_en = path_init / "pot_en"
+        if not pot_en.is_file():
+            raise FileNotFoundError(f"Missing reference energy: {pot_en}")
         try:
-            ref = float(np.loadtxt(path_init / "pot_en"))
+            ref = float(np.loadtxt(pot_en))
         except Exception as exc:
-            warn(
-                f"Failed to read reference energy for {model_name} {filename}: {exc}",
-                stacklevel=2,
-            )
-            ref = np.nan
+            raise ValueError(f"Invalid reference energy in {pot_en}: {exc}") from exc
+
+        if not np.isfinite(ref):
+            raise ValueError(f"Non-finite reference energy in {pot_en}: {ref}")
 
         slab.info["charge"] = 0
         slab.info["spin"] = 1
