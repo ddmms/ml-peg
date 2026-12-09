@@ -87,9 +87,15 @@ def backend(monkeypatch):
         calculate_stress=False,
         lr_cutoff=12.0,
         dispersion_energy_cutoff_lr_damping=2.0,
+        neighbor_backend="auto",
     ):
         state.calls.append(
-            {"model": model, "precision": precision, "device": state.current}
+            {
+                "model": model,
+                "precision": precision,
+                "device": state.current,
+                "neighbor_backend": neighbor_backend,
+            }
         )
 
         return Backend(precision, calculate_stress, lr_cutoff)
@@ -107,7 +113,14 @@ def test_so3lr_precision_and_explicit_legacy_model(backend, precision, dtype):
     """Never select the upstream Tauri default when loading the v1 entry."""
     model = SO3LRCalc(device="cpu", kwargs={"model": "so3lr"})
     model.get_calculator(precision=precision)
-    assert backend.calls == [{"model": "so3lr", "precision": dtype, "device": "cpu:0"}]
+    assert backend.calls == [
+        {
+            "model": "so3lr",
+            "precision": dtype,
+            "device": "cpu:0",
+            "neighbor_backend": "auto",
+        }
+    ]
     assert backend.x64 is (precision == "high")
     assert model.kwargs == {"model": "so3lr"}
 
@@ -176,13 +189,16 @@ def test_so3lr_rebuilds_glp_cache_when_cell_changes(backend):
     """GLP reuses a list built for the old cell, so invalidate on any cell change."""
     calc = SO3LRCalc().get_calculator(precision="high")
     partitions = []
-    for cell in (30.0, 30.0, 28.0):
+    for index, cell in enumerate((30.0, 30.0, 28.0)):
         atoms = molecule("H2O")
+        # Displace, so ASE reports a change and does not serve a cached result
+        atoms.positions[0, 0] += 0.01 * index
         atoms.set_cell([cell] * 3)
         atoms.pbc = True
         atoms.calc = calc
         atoms.get_potential_energy()
         partitions.append(backend.evaluations[-1][1].spatial_partitioning)
+    assert len(backend.evaluations) == 3
     assert partitions[0] is partitions[1]
     assert partitions[2] is not partitions[1]
 
@@ -288,14 +304,15 @@ def test_so3lr_rebuilds_neighbours_when_cell_shrinks():
     """A smaller cell brings a periodic image inside the cutoff (PR #1022)."""
     pytest.importorskip("so3lr")
     model = load_models("so3lr-v1")["so3lr-v1"]
-    reused = model.get_calculator(precision="high")
+    # The registry uses `exact` for periodic structures; request GLP to cover the guard
+    reused = model.get_calculator(precision="high", neighbor_backend="glp")
     # 19 A apart: min image 16 A at 35 A, inside the 12 A cutoff at 30 A
     for cell in (35.0, 30.0):
         atoms = _cl2(19.0, cell)
         atoms.calc = reused
         forces = atoms.get_forces()
     expected = _cl2(19.0, 30.0)
-    expected.calc = model.get_calculator(precision="high")
+    expected.calc = model.get_calculator(precision="high", neighbor_backend="glp")
     assert np.abs(forces).max() > 0
     assert np.allclose(forces, expected.get_forces())
 
@@ -313,6 +330,33 @@ def test_so3lr_rebuilds_neighbours_when_fragments_approach():
     expected.calc = model.get_calculator(precision="high")
     assert np.abs(forces).max() > 0
     assert np.allclose(forces, expected.get_forces())
+
+
+def test_so3lr_rebuilds_neighbours_when_periodic_fragments_approach():
+    """An unchanged cell still outgrows the long-range buffer as fragments close."""
+    pytest.importorskip("so3lr")
+    model = load_models("so3lr-v1")["so3lr-v1"]
+    # The registry uses `exact` for periodic structures; request GLP to cover the guard
+    reused = model.get_calculator(precision="high", neighbor_backend="glp")
+    # In a 30 A cell the min image of 13 A is outside the 12 A long-range cutoff
+    for separation in (13.0, 5.0):
+        atoms = _cl2(separation, 30.0)
+        atoms.calc = reused
+        forces = atoms.get_forces()
+    expected = _cl2(5.0, 30.0)
+    expected.calc = model.get_calculator(precision="high", neighbor_backend="glp")
+    assert np.abs(forces).max() > 0
+    assert np.allclose(forces, expected.get_forces())
+
+
+def test_so3lr_accepts_options_forwarded_to_the_backend():
+    """`neighbor_backend` only reaches the backend via **kwargs, so must be allowed."""
+    pytest.importorskip("so3lr")
+    model = load_models("so3lr-v1")["so3lr-v1"]
+    calc = model.get_calculator(precision="high", neighbor_backend="exact")
+    atoms = _cl2(2.0, 30.0)
+    atoms.calc = calc
+    assert np.isfinite(atoms.get_potential_energy())
 
 
 def test_so3lr_default_registry_and_no_additional_dispersion():

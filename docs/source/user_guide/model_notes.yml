@@ -64,25 +64,31 @@ families:
          [dependency-groups]).
 
       Install the original SO3LR backend with ``uv sync --group so3lr`` using
-      Python 3.12 or 3.13. Installing with pip is not currently supported: no
-      so3lr release carries the original legacy checkpoint, so ML-PEG pins its
-      public source to an immutable git revision that only uv applies.
+      Python 3.12 or 3.13. No so3lr release carries the original legacy
+      checkpoint, so ML-PEG pins its public source to an immutable git revision.
+      That makes it a group rather than an extra, because PyPI rejects a package
+      whose published metadata contains a direct reference.
       Install SO3LR and ``mlipaudit`` in separate environments because their
       JAX/JAX-MD requirements differ.
       This installs JAX for CPU; for NVIDIA GPUs install the matching JAX CUDA
       plugin separately (for example ``uv pip install "jax[cuda12]==0.10.2"``
       on a compatible CUDA 12 Linux system).
-      ``device: auto`` follows JAX's default backend; ``cpu`` and ``cuda`` select
-      an explicit backend and fail if it is unavailable. A ``:index`` suffix is
-      supported. Construction and subsequent ASE evaluations use that device.
+      ``device: auto`` follows JAX's default backend; ``cpu`` and ``cuda`` (or
+      ``gpu``) select an explicit backend and fail if it is unavailable. A
+      ``:index`` suffix is supported. Construction and subsequent ASE
+      evaluations use that device.
       Low/high precision requests map to float32/float64; ``overwrite_dtype``
       overrides the mapping. A float64 request enables JAX x64 process-wide.
       The entry explicitly selects ``model: so3lr``: the original eight-element
       H/C/N/O/F/P/S/Cl model, not the current package's Tauri default.
       Electrostatics and dispersion are already included; no D3 is added.
-      Periodic calculations use the configured 12 Angstrom real-space cutoff
-      and 2 Angstrom dispersion damping. Stress is available for fully periodic
-      cells. Isolated structures use the nonperiodic backend for energy and
+      Periodic calculations use the configured 12 Angstrom long-range cutoff
+      (the model's own short-range cutoff is 4.5 Angstrom) and 2 Angstrom
+      dispersion damping, and build their neighbour lists from explicit
+      periodic images (``neighbor_backend: exact``) rather than from GLP's
+      minimum-image path, which returns wrong energies for some cell and
+      system sizes. Stress is available for fully periodic cells.
+      Isolated structures use the nonperiodic backend for energy and
       forces, even if they carry a bounding box. One calculator can evaluate
       molecules with different atom counts. The original code and weights are
       MIT licensed. SO3LR Tauri models are outside this entry's scope.
