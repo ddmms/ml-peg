@@ -4,4 +4,5 @@ metrics:
     bad: 10.0
     unit: meV
     tooltip: "Absolute energy difference between isolated and combined slab systems"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free

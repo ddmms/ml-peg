@@ -12,6 +12,7 @@ from collections.abc import Iterable
 # "qmc" inside "afqmc") is still attributed correctly.
 THEORY_FAMILIES: dict[str, tuple[str, ...]] = {
     "Experimental": ("experiment",),
+    "Reference free": ("reference free",),
     "Coupled cluster": ("ccsd", "cepa", "lno-cc", "pno-cc"),
     "Quantum Monte Carlo": ("qmc", "dmc", "fciqmc"),
     "DFT": (

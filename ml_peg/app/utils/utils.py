@@ -8,7 +8,7 @@ from functools import lru_cache
 import json
 from numbers import Number
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from dash.dash_table import DataTable
 import dash.dash_table.Format as TableFormat
@@ -37,6 +37,8 @@ class ThresholdEntry(TypedDict):
     good: float
     bad: float
     unit: str
+    level_of_theory: NotRequired[str]
+    level_of_theory_category: NotRequired[str]
 
 
 Thresholds = dict[str, ThresholdEntry]
@@ -486,6 +488,8 @@ def clean_thresholds(
         if level_val:
             entry["level_of_theory"] = level_val
 
+        if category := bounds.get("level_of_theory_category"):
+            entry["level_of_theory_category"] = category
         thresholds[metric] = entry
 
     return thresholds
@@ -813,7 +817,9 @@ def build_level_of_theory_warnings(
 
     model_theory_levels = model_theory_levels or {}
     metric_levels = {
-        metric: level for metric, level in (metric_levels or {}).items() if level
+        metric: level
+        for metric, level in (metric_levels or {}).items()
+        if level and level != "Reference free"
     }
     model_configs = model_configs or {}
 

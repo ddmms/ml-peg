@@ -5,6 +5,7 @@ metrics:
     unit: eV
     tooltip: Mean Absolute Error
     level_of_theory: PBE
+    level_of_theory_category: GGA
   U MAE:
     good: 0.1
     bad: 2.0
@@ -16,6 +17,7 @@ metrics:
       V and W). The reference calculations are PBE, without a Hubbard U correction.
       See Warford et al. (https://doi.org/10.1088/2632-2153/ae6be5)
     level_of_theory: PBE
+    level_of_theory_category: GGA
   non-U MAE:
     good: 0.1
     bad: 2.0
@@ -25,3 +27,4 @@ metrics:
       Mean Absolute Error for the remaining elements, which are not commonly given
       a Hubbard U correction in GGA+U training data
     level_of_theory: PBE
+    level_of_theory_category: GGA

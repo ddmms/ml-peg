@@ -5,4 +5,5 @@ metrics:
     unit: µs/atom
     weight: 1
     tooltip: Mean wall-clock time of a single model forward pass (energy + forces) per atom, averaged across structures. Hardware-dependent (H100 reference); lower is faster.
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free

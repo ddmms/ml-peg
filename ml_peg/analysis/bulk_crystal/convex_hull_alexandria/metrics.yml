@@ -11,24 +11,28 @@ metrics:
     unit: meV/atom
     tooltip: "Mean absolute error in the energy above the hull of each binary, with the hull of each system built from the model energies"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Stability F1:
     good: 1.0
     bad: 0.6
     unit: null
     tooltip: "F1 score for classifying binaries as stable (on the hull). Stable binaries are 18% of this set, far more than among all Alexandria binaries, so the score is higher than it would be on the full database and is meant for comparing models"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Failed systems:
     good: 0.0
     bad: 10.0
     unit: "%"
     tooltip: "Share of binary systems in which a calculation failed (including unsupported elements). These systems are left out of the other metrics"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Formation energy MAE:
     good: 10.0
     bad: 70.0
     unit: meV/atom
     tooltip: "Mean absolute error in the formation energy of each binary, relative to the elemental ground states. Not scored"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 0
   Formation energy RMSE:
     good: 20.0
@@ -36,6 +40,7 @@ metrics:
     unit: meV/atom
     tooltip: "Root-mean-square error in the formation energy of each binary. Not scored"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 0
   Formation energy R²:
     good: 1.0
@@ -43,4 +48,5 @@ metrics:
     unit: null
     tooltip: "Coefficient of determination of the formation energies. Not scored"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 0

@@ -10,7 +10,9 @@ from warnings import warn
 from dash.dash_table import DataTable
 from dash.dcc import Graph
 import orjson
+from yaml import safe_load
 
+from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.analysis.utils.utils import calc_metric_scores, get_table_style
 from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
@@ -145,6 +147,16 @@ def rebuild_table(
     model_levels = table_json.get("model_levels_of_theory") or {}
     saved_levels = table_json.get("metric_levels_of_theory") or {}
     metric_levels = {}
+    metric_categories = {}
+    # Recover declarations for tables published before categories were recorded.
+    directory = Path(filename).parent
+    config_path = ANALYSIS_ROOT / directory.parent.name / directory.name / "metrics.yml"
+    configured = {}
+    if (
+        any(not entry.get("level_of_theory_category") for entry in thresholds.values())
+        and config_path.is_file()
+    ):
+        configured = safe_load(config_path.read_text())["metrics"]
     for metric, threshold in table_json["thresholds"].items():
         level = saved_levels.get(
             metric, threshold.get("level_of_theory", threshold.get("level"))
@@ -154,7 +166,16 @@ def rebuild_table(
             method = level.get("level_of_theory")
             dispersion = level.get("dispersion_method")
             level = f"{method}+{dispersion}" if method and dispersion else method
+        category = threshold.get("level_of_theory_category")
+        declaration = configured.get(metric, {})
+        if not category and declaration:
+            declared_level = declaration.get("level_of_theory")
+            if not level or level == declared_level or level == "DFT":
+                level = declared_level or level
+                category = declaration.get("level_of_theory_category")
         metric_levels[metric] = level
+        if category:
+            metric_categories[metric] = category
     model_configs = table_json.get("model_configs") or {}
 
     # Add model configs and levels missing from older table metadata
@@ -242,6 +263,7 @@ def rebuild_table(
     table.weights = weights
     table.description = description
     table.model_levels_of_theory = model_levels
+    table.metric_reference_categories = metric_categories
     table.metric_levels_of_theory = metric_levels
     table.model_configs = model_configs
     table.tooltip_data = tooltip_rows

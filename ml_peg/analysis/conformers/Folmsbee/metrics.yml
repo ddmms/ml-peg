@@ -6,6 +6,7 @@ metrics:
     weight: 0
     tooltip: Mean Absolute Error for all systems of the relative energy to the lowest energy conformer.
     level_of_theory: DLPNO-CCSD(T)
+    level_of_theory_category: Coupled cluster
   Conformer Score:
     good: 1.0
     bad: 0.0
@@ -13,3 +14,4 @@ metrics:
     weight: 1
     tooltip: mlipaudit per-molecule soft-threshold score (MAE and RMSE, failed molecules score 0).
     level_of_theory: DLPNO-CCSD(T)
+    level_of_theory_category: Coupled cluster

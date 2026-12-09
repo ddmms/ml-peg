@@ -5,6 +5,7 @@ metrics:
         unit: null
         tooltip: "Global Min for Fe subset"
         level_of_theory: PBE
+        level_of_theory_category: GGA
         weight: 1
     Top 5 Spearman Fe:
         good: 1.0
@@ -12,6 +13,7 @@ metrics:
         unit: null
         tooltip: "Top 5 Spearman for Fe subset"
         level_of_theory: PBE
+        level_of_theory_category: GGA
         weight: 1
     Global Min CaWO4:
         good: 1.0
@@ -19,6 +21,7 @@ metrics:
         unit: null
         tooltip: "Global Min for CaWO4 subset"
         level_of_theory: PBE
+        level_of_theory_category: GGA
         weight: 1
     Top 5 Spearman CaWO4:
         good: 1.0
@@ -26,4 +29,5 @@ metrics:
         unit: null
         tooltip: "Top 5 Spearman for CaWO4 subset"
         level_of_theory: PBE
+        level_of_theory_category: GGA
         weight: 1
