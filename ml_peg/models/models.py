@@ -1551,7 +1551,9 @@ class SO3LRCalc(SumCalc):
         )
         calculate_stress = options.pop("calculate_stress", False)
 
-        # Process-wide, so only once nothing above can still reject this request.
+        # Process-wide, and check_kwargs validates names but not values, so the
+        # backend can still reject this request. Keep it only once it has not.
+        previous_x64 = jax.config.jax_enable_x64
         if dtype == "float64":
             jax.config.update("jax_enable_x64", True)
 
@@ -1574,7 +1576,11 @@ class SO3LRCalc(SumCalc):
             with jax.default_device(selected):
                 return target(precision=dtype, calculate_stress=stress, **options)
 
-        return _SO3LRCalculator(make_backend, selected, calculate_stress)
+        try:
+            return _SO3LRCalculator(make_backend, selected, calculate_stress)
+        except Exception:
+            jax.config.update("jax_enable_x64", previous_x64)
+            raise
 
     @property
     def available(self) -> bool:

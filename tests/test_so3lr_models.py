@@ -26,9 +26,15 @@ def backend(monkeypatch):
     state = SimpleNamespace(current=None, x64=False, calls=[], evaluations=[], gpu=True)
     jax = ModuleType("jax")
 
-    def update(key, value):
-        assert key == "jax_enable_x64"
-        state.x64 = value
+    class Config:
+        """Record the process-wide dtype flag the way jax.config exposes it."""
+
+        jax_enable_x64 = False
+
+        def update(self, key, value):
+            """Set a JAX configuration flag."""
+            assert key == "jax_enable_x64"
+            self.jax_enable_x64 = state.x64 = value
 
     def devices(platform=None):
         if platform == "gpu" and not state.gpu:
@@ -44,7 +50,7 @@ def backend(monkeypatch):
         finally:
             state.current = previous
 
-    jax.config = SimpleNamespace(update=update)
+    jax.config = Config()
     jax.devices = devices
     jax.default_device = default_device
     so3lr = ModuleType("so3lr")
@@ -89,6 +95,8 @@ def backend(monkeypatch):
         dispersion_energy_cutoff_lr_damping=2.0,
         neighbor_backend="auto",
     ):
+        if neighbor_backend not in ("auto", "glp", "exact"):
+            raise ValueError(f"bad neighbor_backend {neighbor_backend!r}")
         state.calls.append(
             {
                 "model": model,
@@ -236,7 +244,14 @@ def test_so3lr_invalid_or_missing_device(backend, device):
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"device": "cuda"}, {"kwargs": {"lr_cuttof": 8}}, {"device": "mps"}]
+    "kwargs",
+    [
+        {"device": "cuda"},
+        {"kwargs": {"lr_cuttof": 8}},
+        {"device": "mps"},
+        # Valid name, invalid value: only the backend itself can reject this
+        {"kwargs": {"neighbor_backend": "nope"}},
+    ],
 )
 def test_so3lr_failed_load_leaves_x64_off(backend, kwargs):
     """A request that never yields a calculator cannot change process-wide dtypes."""
