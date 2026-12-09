@@ -31,7 +31,7 @@ minima 2 and 3 are 0.34 Angstrom apart -- since the first could take a found
 structure the second needed.
 
 Coverage and accuracy are reported separately throughout. A model that finds
-two of twenty eight minima and places both perfectly is not a good model, and
+two of twenty-nine minima and places both perfectly is not a good model, and
 one number that mixes the two would say it was.
 
 A model whose search outputs are incomplete -- a search missing, one the
@@ -80,12 +80,12 @@ from ml_peg.calcs.landscapes.landscape_search.calc_landscape_search import (
     FOUND_SUFFIX,
     MOLECULES,
     STARTS,
-    _data_dir,
     _Molecule,
     _unit_path,
 )
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
     SETTLED_FORCE,
+    _data_dir,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -126,7 +126,7 @@ MATCH_RADIUS = 0.3
 # under half the closest separation of two distinct reference structures of
 # the same kind, so that a model's counterparts of two references are never
 # taken for one structure and left to match only one of them: paracetamol's
-# minima 2 and 3 are 0.340 A apart, aspirin's saddles 30 and 34 0.186 A.
+# minima 2 and 3 are 0.340 A apart, aspirin's ts6_9_1 and ts6_7_1 0.195 A.
 # Grouping at MATCH_RADIUS would merge both pairs.
 MINIMA_GROUP_RADIUS = 0.15
 SADDLE_GROUP_RADIUS = 0.09
@@ -161,7 +161,7 @@ BOND_CUTOFF_SCALE = 1.2
 # How far a bond may stray from its length in the reference minima before the
 # minimum holding it is called distorted, as a fraction of that length. The
 # bonding graph cannot see this at all: MACE-OFF-23-L converges paracetamol
-# minima with C7-O8 crushed to 0.86 A against DFT's 1.36, and they come back
+# minima with C7-O8 crushed to 0.86 A against DFT's 1.37, and they come back
 # with the reference's twenty bonds, none added and none lost, because a bond
 # at two thirds of its length is still a bond.
 #
@@ -183,10 +183,13 @@ DISTORTED_SUBDIR = "distorted_minima"
 ALIGNMENT_SEED = 0
 # Reference saddles left out of Connectivity preserved, by molecule, as (minimum,
 # minimum, index) in the reference network's own numbering: the ``ts<a>_<b>_<k>``
-# of the data. Azobenzene's ts0_1_0 is recorded as joining minima 0 and 1, but
-# its own DFT steepest-descent path ends on two other saddles, ts0_0_0 and
-# ts1_1_0 (0.002 and 0.007 Å from them), so the reference shows no connection
-# for a search to reproduce. It still counts as a saddle to recover.
+# of the data. Azobenzene's ts0_1_0, where one nitrogen inverts through a linear
+# C-N=N, is recorded as joining minima 0 and 1. It and its reaction mode are
+# mirror-symmetric, and a descent that keeps the mirror plane stops on two other
+# saddles, ts0_0_0 on the cis side and ts1_1_0 on the trans side, both symmetric
+# bifurcation points: DFT reaches minima 0 and 1 only by breaking the symmetry.
+# A search cannot be expected to show the connection, so it still counts as a
+# saddle to recover but not as one to connect.
 UNCONNECTABLE_SADDLES: dict[str, frozenset[tuple[int, int, int]]] = {
     "azobenzene": frozenset({(0, 1, 0)}),
 }
@@ -851,7 +854,7 @@ def _reference_lengths(
     Get the length of each of the molecule's bonds, averaged over its DFT minima.
 
     The structure the bonding is read from is not a stationary point:
-    paracetamol's C7-O8 is 1.279 A there against 1.360-1.365 in every DFT
+    paracetamol's C7-O8 is 1.279 A there against 1.363-1.368 in every DFT
     minimum, which would put a model that reproduces DFT 7% off before it had
     made any error. The minima store their atoms in more than one labelling, so
     each is put in the reference's order first.
@@ -1477,7 +1480,7 @@ def _pooled(comparison: dict | None, numerator: str, denominator: str) -> float:
     Pool a count over molecules.
 
     Pooled rather than averaged over molecules, so each reference structure
-    counts once. Aspirin holds 11 of the 28 minima and 37 of the 67 saddles,
+    counts once. Aspirin holds 11 of the 29 minima and 37 of the 67 saddles,
     and averaging per molecule would give ethanol's two minima the same weight
     as all of aspirin's.
 

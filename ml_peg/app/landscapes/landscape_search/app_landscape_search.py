@@ -70,7 +70,7 @@ def get_app() -> LandscapeSearchApp:
             "Each of six molecules is searched from five rMD17 starting "
             "conformers with basin hopping and eigenvector following, with "
             "no reference geometry supplied, and what the search finds is "
-            "matched against the 28 DFT minima and 67 transition states. "
+            "matched against the 29 DFT minima and 67 transition states. "
             "This asks a harder question than reconverging a known "
             "structure: a model can hold every DFT stationary point it is "
             "handed and still fail to locate them unaided, and it can also "

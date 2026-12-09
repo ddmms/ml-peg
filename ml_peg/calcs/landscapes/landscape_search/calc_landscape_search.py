@@ -75,6 +75,7 @@ import pytest
 from tqdm.auto import tqdm
 
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
+    DATA_URI,
     _model_hessian,
     _SellaSaddleSearch,
 )
@@ -118,10 +119,7 @@ FAILED_SEARCHES_SUFFIX = "_failed_saddle_searches.extxyz"
 # reading it means setting it, for every thread of the process, and back.
 _UMASK = os.umask(0)
 os.umask(_UMASK)
-DATA_URI = (
-    "https://github.com/VladCarare/mlp-landscapes/releases/download/landscape17-data-v2"
-)
-DATA_FILENAME = "Landscape17_v2.zip"
+# The starting conformers ship in the same release as the reference, at DATA_URI.
 STARTS_FILENAME = "landscape17_starts.zip"
 
 CHARGE = 0
@@ -159,7 +157,7 @@ ENERGY_CRITERION = 5e-3
 # apart rather than merged into one node, so that a saddle between two copies
 # can be proposed: pair selection never pairs a node with itself. Of the
 # reference's 15 saddles recorded as joining a minimum to itself, 2 end in a
-# relabelled copy and need this (azobenzene ts1_1_0, malonaldehyde ts1_1_1);
+# relabelled copy and need this (azobenzene ts1_1_0, malonaldehyde ts2_2_0);
 # the other 13 join a conformer to its mirror image, which the search keeps
 # apart anyway, as its comparison does not allow inversion. This departs from
 # the published runs, which merged copies.
@@ -189,7 +187,7 @@ class _Molecule:
     key
         Name used for outputs and metrics.
     directory
-        Directory name inside the archive.
+        Directory name inside the reference archive.
     xyz
         Basename of the structure the search starts from. It does not always
         match the directory name.
@@ -208,25 +206,6 @@ MOLECULES: tuple[_Molecule, ...] = (
     _Molecule("azobenzene", "azobenzene", "azobenzene.xyz"),
     _Molecule("aspirin", "aspirin", "aspirin.xyz"),
 )
-
-
-# Cached because the shared downloader re-extracts the whole archive on
-# every call rather than checking whether it is already unpacked. This is
-# called once per molecule per model, which without the cache meant 36 full
-# extractions, and the better part of a quarter hour, in one analysis run.
-@cache
-def _data_dir() -> Path:
-    """
-    Fetch and extract the Landscape17 archive.
-
-    Returns
-    -------
-    pathlib.Path
-        Directory holding the six molecule directories.
-    """
-    return download_github_data(filename=DATA_FILENAME, github_uri=DATA_URI) / (
-        "Landscape17_v2"
-    )
 
 
 @cache

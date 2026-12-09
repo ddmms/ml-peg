@@ -67,11 +67,10 @@ from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
 )
 
 # Paracetamol's phenol fragment, the three atoms MACE-OFF-23-L gets wrong.
-# Real numbers throughout: the DFT minima have C7-O8 at 1.3601-1.3647 Å (mean
-# 1.3623) and O8-H17 at about 0.94, the model's good minima put C7-O8 at
-# 1.3635-1.3690, and the minima it converges with the bond crushed put it at
-# 0.8572-0.8605.
-REFERENCE_CO = 1.3623
+# Real numbers throughout: the DFT minima have C7-O8 at 1.3629-1.3678 Å (mean
+# 1.3653), the model's good minima put C7-O8 at 1.3635-1.3690, and the minima
+# it converges with the bond crushed put it at 0.8572-0.8605.
+REFERENCE_CO = 1.3653
 GOOD_CO = (1.3635, 1.3689, 1.3690)
 CRUSHED_CO = (0.8572, 0.8573, 0.8574, 0.8605)
 # Displacement of H from O, 0.937 Å long and far enough off the C-O axis that
@@ -1587,13 +1586,13 @@ def test_a_group_never_stretches_past_its_radius(plain_rmsd) -> None:
 
 def test_neighbouring_saddles_each_keep_their_reference(plain_rmsd) -> None:
     """
-    Aspirin's saddles 30 and 34 are 0.186 Å apart; a model can find both.
+    Aspirin's ts6_9_1 and ts6_7_1 are 0.195 Å apart; a model can find both.
 
-    Its two saddles, each 0.02 Å from one reference, are 0.146 Å apart:
+    Its two saddles, each 0.03 Å from one reference, are 0.136 Å apart:
     grouped at the minima's radius they would be one.
     """
-    second = _turn(0.186)
-    near = _turn(0.02)
+    second = _turn(0.195)
+    near = _turn(0.03)
     reference = _reference([0.0, np.pi], [0.0, second], [(0, 1), (0, 1)])
     minima = [_minimum(np.pi / 2, 0, 0), _minimum(-np.pi / 2, 0, 1)]
     saddles = [_saddle(near, 0, (0, 1)), _saddle(second - near, 1, (0, 1))]
@@ -2487,6 +2486,32 @@ def test_charge_and_spin_match_the_stationary_points_benchmark() -> None:
     here = (calc_landscape_search.CHARGE, calc_landscape_search.SPIN)
     assert here == (calc_stationary_points.CHARGE, calc_stationary_points.SPIN)
     assert here == NEUTRAL_SINGLET
+
+
+def test_both_benchmarks_read_one_landscape17_release(monkeypatch) -> None:
+    """
+    Fetch the starts and the reference from one Landscape17 release.
+
+    The stationary points benchmark's, so that both benchmarks judge a model
+    against the same data.
+    """
+    from ml_peg.calcs.landscapes.stationary_points import calc_stationary_points
+
+    fetched = []
+
+    def fetch(filename: str, github_uri: str) -> Path:
+        fetched.append((filename, github_uri))
+        return Path("unused")
+
+    monkeypatch.setattr(calc_landscape_search, "download_github_data", fetch)
+    monkeypatch.setattr(calc_stationary_points, "download_github_data", fetch)
+    calc_landscape_search._starts_dir.__wrapped__()
+    analyse_landscape_search._data_dir.__wrapped__()
+    release = calc_stationary_points.DATA_URI
+    assert fetched == [
+        ("landscape17_starts.zip", release),
+        (f"{calc_stationary_points.DATA_NAME}.zip", release),
+    ]
 
 
 def test_saddles_are_converged_by_the_stationary_points_sella_search(

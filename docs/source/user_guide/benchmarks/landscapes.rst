@@ -284,7 +284,7 @@ The five searches find most structures several times, so copies are merged and
 each structure counts once. Two found structures are copies when they are
 closer than 0.15 Å for minima or 0.09 Å for saddles: just under half the gap
 between the two closest distinct DFT structures of each kind (paracetamol's
-minima 2 and 3, 0.340 Å apart; aspirin's two closest saddles, 0.186 Å apart),
+minima 2 and 3, 0.340 Å apart; aspirin's two closest saddles, 0.195 Å apart),
 so that a model that finds both of such a pair is not taken to have found one.
 A merged structure is compared with DFT through its closest copy, and a
 structure the model does not hold is never merged with ones it does.
@@ -315,11 +315,13 @@ structure the model does not hold is never merged with ones it does.
    itself, a rearrangement between symmetry-equivalent copies, the model is
    credited when its saddle joins two distinct copies of that minimum.
 
-   Azobenzene's ts0_1_0 is left out. The reference records it as joining
-   minima 0 and 1, but its own DFT steepest-descent path ends on two other
-   saddles, ts0_0_0 and ts1_1_0, so the reference shows no connection for a
-   search to reproduce. It still counts towards the transition states
-   recovered.
+   Azobenzene's ts0_1_0 is left out. It is the saddle where one nitrogen
+   inverts through a linear C-N=N, recorded as joining minima 0 and 1. It and
+   its reaction mode are mirror-symmetric, and a descent that keeps the mirror
+   plane stops on two other saddles, ts0_0_0 on the cis side and ts1_1_0 on
+   the trans side, both symmetric bifurcation points: DFT reaches minima 0
+   and 1 only by breaking the symmetry. A search cannot be expected to show
+   the connection. It still counts towards the transition states recovered.
 
 4. Extra minima and transition states
 
@@ -437,8 +439,8 @@ The settings are fixed in ``calc_landscape_search.py``:
   found file has changed since.
 * Every saddle guess that came to nothing is written, with where Sella left it
   and why, beside the structures found; the analysis does not read it.
-* Every structure is a neutral singlet, and no dispersion correction is added,
-  as the reference has none.
+* Every structure is a neutral singlet, and no dispersion correction is added
+  to any model.
 
 A search that raises is recorded as failed rather than stopping the run, and is
 retried the next time the calculation runs. Every output is written whole or
@@ -470,8 +472,9 @@ Input structures:
 
 Reference data:
 
-* The 28 minima and 67 transition states of Landscape17, ωB97X/6-31G(d) in
-  Psi4: Cărare, V. et al. Global properties of the energy landscape: a testing
-  and training arena for machine learned potentials. npj Comput. Mater. (2025).
-  https://doi.org/10.1038/s41524-025-01878-x
-  (Landscape17 v2; see the stationary points data availability above)
+* The 29 minima and 67 transition states of Landscape17 v3, the release the
+  stationary points benchmark uses (see its data availability above),
+  reconverged at the OMol25 level of theory by Luke Dicks (Xyme) from those of
+  Landscape17: Cărare, V. et al. Global properties of the energy landscape: a
+  testing and training arena for machine learned potentials. npj Comput.
+  Mater. (2025). https://doi.org/10.1038/s41524-025-01878-x
