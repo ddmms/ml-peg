@@ -95,7 +95,8 @@ def values_from_parity(
     Read per-system values back out of a parity plot.
 
     `plot_parity` stores one full-precision trace per model, labelling each point
-    through its `customdata`, so this is lossless.
+    through its `customdata`, so this is lossless. Points a model failed are returned
+    as NaN, as the metric functions expect, rather than the null the figure holds.
 
     Which axis holds the reference is taken from the data rather than assumed: every
     trace shares the reference values, so the reference is the axis they agree on.
@@ -183,6 +184,12 @@ def values_from_parity(
 
     values = {"ref": next(iter(traces.values()))[ref_index]}
     values |= {name: trace[pred_index] for name, trace in traces.items()}
+
+    # Failed points are plotted as NaN, which the figure JSON stores as null
+    values = {
+        name: [float("nan") if value is None else value for value in value_list]
+        for name, value_list in values.items()
+    }
 
     return labels, values
 

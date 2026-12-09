@@ -44,7 +44,7 @@ def plot_parity(
     title: str | None = None,
     x_label: str | None = None,
     y_label: str | None = None,
-    hoverdata: dict | None = None,
+    hoverdata: dict | Callable[[], dict] | None = None,
     filename: str = "parity.json",
     symbol_by: list | None = None,
     symbol_labels: dict[str, str] | None = None,
@@ -66,7 +66,9 @@ def plot_parity(
     y_label
         Label for the predicted (y) axis. Default is `None`.
     hoverdata
-        Hover data dictionary. Default is `{}`.
+        Hover data dictionary, or a callable returning one, called when the plot is
+        built. Pass a callable to defer reading calculation outputs until then, so
+        the module can be imported without them. Default is `{}`.
     filename
         Filename to save plot as JSON. Default is "parity.json".
     symbol_by
@@ -128,11 +130,13 @@ def plot_parity(
 
             hovertemplate = "<b>Ref: </b>%{x}<br>" + "<b>Pred: </b>%{y}<br>"
 
+            hover = hoverdata() if callable(hoverdata) else hoverdata
+
             customdata = []
-            if hoverdata:
-                for i, key in enumerate(hoverdata):
+            if hover:
+                for i, key in enumerate(hover):
                     hovertemplate += f"<b>{key}: </b>%{{customdata[{i}]}}<br>"
-                customdata = list(zip(*hoverdata.values(), strict=True))
+                customdata = list(zip(*hover.values(), strict=True))
 
             fig = go.Figure()
             marker_kwargs = {}

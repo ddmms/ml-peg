@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+from math import isnan
 from pathlib import Path
 
 from dash._utils import to_json
@@ -12,7 +13,8 @@ import plotly.graph_objects as go
 import pytest
 
 from ml_peg import analysis
-from ml_peg.analysis.utils.utils import calc_table_scores
+from ml_peg.analysis.utils.decorators import plot_parity
+from ml_peg.analysis.utils.utils import calc_table_scores, mae
 from ml_peg.app.base_app import BaseApp
 from ml_peg.app.utils.filtering import (
     drop_unavailable_models,
@@ -84,6 +86,17 @@ def test_values_from_parity_accepts_dict_figure() -> None:
     assert values_from_parity(figure.to_plotly_json()) == values_from_parity(figure)
 
 
+def test_values_from_parity_restores_failed_points_as_nan() -> None:
+    """Points a model failed come back as NaN, not the null the figure stores."""
+    figure = _parity_figure(extras=False)
+    figure.data[0].y = [1.5, float("nan"), 2.0]
+
+    _, values = values_from_parity(json.loads(figure.to_json()))
+
+    assert isnan(values["model_a"][1])
+    assert isnan(mae(values["ref"], values["model_a"]))
+
+
 def test_values_from_parity_rejects_mismatched_systems() -> None:
     """Traces covering different systems cannot share a mask."""
     figure = _parity_figure(extras=False)
@@ -100,6 +113,31 @@ def test_values_from_parity_rejects_unshared_axes() -> None:
 
     with pytest.raises(ValueError, match="No parity axis is shared"):
         values_from_parity(figure)
+
+
+def test_plot_parity_defers_callable_hoverdata(tmp_path: Path) -> None:
+    """Hover data is read when the plot is built, not when the module is imported.
+
+    Apps import the analysis' metric functions, so reading the calculation
+    outputs at import would break the app wherever they are absent.
+    """
+    calls = []
+
+    def read_outputs() -> dict[str, list]:
+        calls.append(None)
+        return {"System": SYSTEMS}
+
+    @plot_parity(filename=tmp_path / "parity.json", hoverdata=read_outputs)
+    def results() -> dict[str, list]:
+        return {"ref": REF} | PREDS
+
+    assert not calls
+
+    results()
+    assert calls == [None]
+
+    figure = json.loads((tmp_path / "parity.json").read_text())
+    assert values_from_parity(figure) == (SYSTEMS, {"ref": REF} | PREDS)
 
 
 def test_write_values_round_trip(tmp_path: Path) -> None:

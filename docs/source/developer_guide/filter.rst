@@ -164,6 +164,20 @@ function instead of assigning it to a module-level constant:
         return get_struct_info(...)
 
 
+Decorator arguments are evaluated at import, so anything reading that info must be
+deferred too. ``plot_parity`` accepts a callable for ``hoverdata``, called when the
+plot is built:
+
+.. code-block:: python
+
+    @pytest.fixture
+    @plot_parity(
+        ...,
+        hoverdata=lambda: {"System": get_info()["system"]},
+    )
+    def lattice_energies() -> dict[str, list]: ...
+
+
 Second, the app needs the per-system values. Where the benchmark writes a parity
 plot, nothing more is needed, as the values can be read back from it. Otherwise,
 write them out with ``write_values``:

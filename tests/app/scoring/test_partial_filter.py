@@ -11,6 +11,9 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 import pytest
 
+# Apply button label while the staged selection is uncommitted, from `flag_unapplied`
+PENDING_LABEL = "Apply •"
+
 A = "mace-mp-0a"
 B = "mace-mp-0b3"
 C = "mace-mpa-0"
@@ -24,6 +27,18 @@ def visit(page, path) -> None:
     expect(page.locator("#page-content h1").first).to_be_visible()
 
 
+def commit(page) -> None:
+    """Apply the staged selection, once staging it has actually registered.
+
+    Apply reads the pending selection as State and does nothing if it still
+    matches the committed one, so clicking too early would silently no-op. The
+    button is marked while the two differ, and unmarked once they agree.
+    """
+    expect(page.locator("#element-filter-apply")).to_have_text(PENDING_LABEL)
+    page.locator("#element-filter-apply").click()
+    expect(page.locator("#element-filter-apply")).to_have_text("Apply")
+
+
 def apply_filter(page, *elements: str) -> None:
     """Deselect elements through the real filter controls."""
     # Clicking the summary toggles, so re-opening a panel left open closes it
@@ -31,13 +46,13 @@ def apply_filter(page, *elements: str) -> None:
         page.locator("#element-filter-details summary").click()
     for element in elements:
         page.get_by_role("button", name=element, exact=True).click()
-    page.locator("#element-filter-apply").click()
+    commit(page)
 
 
 def clear_filter(page) -> None:
     """Clear the filter through the real controls."""
     page.locator("#element-filter-clear").click()
-    page.locator("#element-filter-apply").click()
+    commit(page)
 
 
 def score(page, table, expected, model=A) -> None:
