@@ -219,7 +219,7 @@ class BaseApp(ABC):
     @property
     def partial_elements(self) -> list[set[str]] | None:
         """
-        Elements of each system, for benchmarks supporting partial filtering.
+        Get the elements of each system, for benchmarks supporting partial filtering.
 
         Returns
         -------
