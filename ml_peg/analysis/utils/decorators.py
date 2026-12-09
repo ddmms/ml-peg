@@ -33,6 +33,7 @@ from ml_peg.analysis.utils.utils import (
     symlog_transform,
 )
 from ml_peg.app.utils.plot_helpers import add_parity_line
+from ml_peg.app.utils.theory import validate_metric_reference
 from ml_peg.app.utils.utils import Thresholds
 from ml_peg.models.get_models import get_model_names, load_model_configs
 
@@ -2506,6 +2507,7 @@ def build_table(
                         f"'{metric_name}' must be provided as a mapping containing "
                         "'good', 'bad', and 'unit' entries."
                     )
+                validate_metric_reference(threshold_info, f"{filename} [{metric_name}]")
                 for required_key in ("good", "bad", "unit"):
                     if required_key not in threshold_info:
                         raise KeyError(

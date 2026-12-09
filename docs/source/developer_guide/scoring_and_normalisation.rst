@@ -32,6 +32,7 @@ For developers to specify custom default weights, you can do so in the benchmark
        unit: kJ/mol
        tooltip: "Mean Absolute Error for all systems"
        level_of_theory: DMC
+       level_of_theory_category: Quantum Monte Carlo
 
 
 See :doc:`Levels of theory </developer_guide/levels_of_theory>` for the full list of accepted

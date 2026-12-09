@@ -11,7 +11,15 @@ from ml_peg.analysis.utils.decorators import build_table
 
 pytestmark = pytest.mark.usefixtures("fake_models")
 
-THRESHOLDS = {"MAE": {"good": 0.0, "bad": 10.0, "unit": "eV"}}
+THRESHOLDS = {
+    "MAE": {
+        "good": 0.0,
+        "bad": 10.0,
+        "unit": "eV",
+        "level_of_theory": "PBE",
+        "level_of_theory_category": "GGA",
+    }
+}
 
 
 def build(filename, results, mlip_name_map=None):

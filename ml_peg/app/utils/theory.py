@@ -4,6 +4,49 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+# Ordered headings available to benchmark authors in metrics.yml.
+REFERENCE_CATEGORIES = (
+    "LDA",
+    "GGA",
+    "GGA + U",
+    "Meta-GGA",
+    "Hybrid DFT",
+    "Nonlocal vdW functionals",
+    "Other DFT",
+    "Perturbation theory",
+    "Coupled cluster",
+    "Quantum Monte Carlo",
+    "Mixed references",
+    "Other references",
+    "Experiment",
+    "Reference free",
+)
+
+
+def validate_metric_reference(metadata: dict, source: str) -> None:
+    """
+    Check the reference metadata on a benchmark metric.
+
+    Parameters
+    ----------
+    metadata
+        Metric definition or table threshold entry.
+    source
+        Filename and metric name to report in validation errors.
+    """
+    level = metadata.get("level_of_theory")
+    if not isinstance(level, str) or level.strip().casefold() in {"", "unspecified"}:
+        raise ValueError(f"{source}: specify level_of_theory or use 'Reference free'")
+    category = metadata.get("level_of_theory_category")
+    if category not in REFERENCE_CATEGORIES:
+        raise ValueError(
+            f"{source}: level_of_theory_category must be one of "
+            f"{', '.join(REFERENCE_CATEGORIES)} (got {category!r})"
+        )
+    if (level == "Reference free") != (category == "Reference free"):
+        raise ValueError(f"{source}: use 'Reference free' for both method and category")
+
+
 # Levels of theory are free text in each benchmark's `metrics.yml`, so a search
 # for "coupled cluster" or "DFT" cannot match them directly. Each family lists
 # the lowercase fragments that identify it; a label matching fragments from more
