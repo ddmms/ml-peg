@@ -1,5 +1,7 @@
 metrics:
   Cl-C Bonds Formed:
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
     good: 0.0
     bad: 1.0
     unit: null

@@ -4,4 +4,5 @@ metrics:
     bad: False
     unit: null
     tooltip: "Whether Cl2 is stable (non-dissociated) or dissociated after relaxation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free

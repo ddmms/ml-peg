@@ -5,12 +5,14 @@ metrics:
     unit: kcal/mol
     tooltip: "Absolute lattice energy MAEs for all polymorphs of all crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Relative MAE:
     good: 0.0
     bad: 10.0
     unit: kcal/mol
     tooltip: "Relative lattice energy MAEs for all polymorphs of all crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Absolute MAE small rigid molecules:
     good: 0.5
     bad: 50.0
@@ -18,6 +20,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Absolute lattice energy MAEs for all polymorphs of small rigid molecule crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Relative MAE small rigid molecules:
     good: 0.0
     bad: 10.0
@@ -25,6 +28,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Relative lattice energy MAEs for all polymorphs of small rigid molecule crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Absolute MAE carbamazepine family:
     good: 0.5
     bad: 50.0
@@ -32,6 +36,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Absolute lattice energy MAEs for all polymorphs of carbamazepine family crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Relative MAE carbamazepine family:
     good: 0.0
     bad: 10.0
@@ -39,6 +44,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Relative lattice energy MAEs for all polymorphs of carbamazepine family crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Absolute MAE fenamate family:
     good: 0.5
     bad: 50.0
@@ -46,6 +52,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Absolute lattice energy MAEs for all polymorphs of fenamate family crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Relative MAE fenamate family:
     good: 0.0
     bad: 10.0
@@ -53,6 +60,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Relative lattice energy MAEs for all polymorphs of fenamate family crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Absolute MAE small drug molecules:
     good: 0.5
     bad: 50.0
@@ -60,6 +68,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Absolute lattice energy MAEs for all polymorphs of small drug molecule crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references
   Relative MAE small drug molecules:
     good: 0.0
     bad: 10.0
@@ -67,3 +76,4 @@ metrics:
     unit: kcal/mol
     tooltip: "Relative lattice energy MAEs for all polymorphs of small drug molecule crystals"
     level_of_theory: wb97md3 + 1b CCSD(T)
+    level_of_theory_category: Mixed references

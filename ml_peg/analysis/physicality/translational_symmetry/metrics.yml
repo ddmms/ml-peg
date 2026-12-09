@@ -4,70 +4,82 @@ metrics:
     bad: 1.0
     unit: meV/atom
     tooltip: "Mean absolute energy change per atom across 10 diverse structures after a 1 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Max ΔE (1 Å):
     good: 0.0
     bad: 1.0
     unit: meV/atom
     tooltip: "Worst-case (max) absolute energy change per atom across 10 diverse structures after a 1 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Mean ΔF (1 Å):
     good: 0.0
     bad: 1.0
     unit: meV/Å
     tooltip: "Mean, across 10 diverse structures, of the largest absolute force component change after a 1 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Max ΔF (1 Å):
     good: 0.0
     bad: 1.0
     unit: meV/Å
     tooltip: "Worst-case (max), across 10 diverse structures, of the largest absolute force component change after a 1 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Mean ΔE (40 Å):
     good: 0.0
     bad: 1.0
     unit: meV/atom
     tooltip: "Mean absolute energy change per atom across 10 diverse structures after a 40 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Max ΔE (40 Å):
     good: 0.0
     bad: 1.0
     unit: meV/atom
     tooltip: "Worst-case (max) absolute energy change per atom across 10 diverse structures after a 40 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Mean ΔF (40 Å):
     good: 0.0
     bad: 1.0
     unit: meV/Å
     tooltip: "Mean, across 10 diverse structures, of the largest absolute force component change after a 40 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Max ΔF (40 Å):
     good: 0.0
     bad: 1.0
     unit: meV/Å
     tooltip: "Worst-case (max), across 10 diverse structures, of the largest absolute force component change after a 40 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Mean ΔE (1000 Å):
     good: 0.0
     bad: 1.0
     unit: meV/atom
     tooltip: "Mean absolute energy change per atom across 10 diverse structures after a 1000 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Max ΔE (1000 Å):
     good: 0.0
     bad: 1.0
     unit: meV/atom
     tooltip: "Worst-case (max) absolute energy change per atom across 10 diverse structures after a 1000 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Mean ΔF (1000 Å):
     good: 0.0
     bad: 1.0
     unit: meV/Å
     tooltip: "Mean, across 10 diverse structures, of the largest absolute force component change after a 1000 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Max ΔF (1000 Å):
     good: 0.0
     bad: 1.0
     unit: meV/Å
     tooltip: "Worst-case (max), across 10 diverse structures, of the largest absolute force component change after a 1000 Å rigid translation"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free

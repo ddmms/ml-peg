@@ -5,6 +5,7 @@ metrics:
     unit: eV/Å
     tooltip: "Weighted Root Mean Square Deviation of Intra-Forces"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1
   Inter-Forces:
     good: 0.1
@@ -12,6 +13,7 @@ metrics:
     unit: eV/Å
     tooltip: "Weighted Root Mean Square Deviation of Inter-Forces"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1
   Intra-Energy:
     good: 1
@@ -19,6 +21,7 @@ metrics:
     unit: meV/atom
     tooltip: "Weighted Root Mean Square Deviation of Intra-Energy"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1
   Inter-Energy:
     good: 1
@@ -26,6 +29,7 @@ metrics:
     unit: meV/atom
     tooltip: "Weighted Root Mean Square Deviation of Inter-Energy"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1
   Intra-Virial:
     good: 1
@@ -33,6 +37,7 @@ metrics:
     unit: meV/atom
     tooltip: "Weighted Root Mean Square Deviation of Intra-Virial"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1
   Inter-Virial:
     good: 1.0
@@ -40,4 +45,5 @@ metrics:
     unit: meV/atom
     tooltip: "Weighted Root Mean Square Deviation of Inter-Virial"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1

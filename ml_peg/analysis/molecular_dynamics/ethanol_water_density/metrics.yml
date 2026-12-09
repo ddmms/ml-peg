@@ -6,6 +6,7 @@ metrics:
     unit: g cm^-3
     tooltip: "RMSE between model and reference densities at the sampled compositions"
     level_of_theory: Experimental
+    level_of_theory_category: Experiment
 
   RMSE excess volume:
     good: 0.02  # approximate error of the reference on the coarse, sampled grid
@@ -13,6 +14,7 @@ metrics:
     unit: cm^3 mol^-1
     tooltip: "RMSE of excess (non-ideal) volume"
     level_of_theory: Experimental
+    level_of_theory_category: Experiment
 
   Peak x error:
     good: 0.026  # approximate error of the reference on the coarse, sampled grid
@@ -20,3 +22,4 @@ metrics:
     unit: mole fraction
     tooltip: "Absolute error in the mole-fraction location of minimal excess volume"
     level_of_theory: Experimental
+    level_of_theory_category: Experiment

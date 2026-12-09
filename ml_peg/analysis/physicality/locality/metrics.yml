@@ -4,16 +4,19 @@ metrics:
     bad: 5.0
     unit: meV/Å
     tooltip: "Maximum force difference on solute atoms due to ghost atoms"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Random hydrogen mean ΔF:
     good: 0.0
     bad: 5.0
     unit: meV/Å
     tooltip: "Mean force difference on solute atoms due to random hydrogen atoms"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Random hydrogen std ΔF:
     good: 0.0
     bad: 5.0
     unit: meV/Å
     tooltip: "Standard deviation of force difference on solute atoms due to random hydrogen atoms"
-    level_of_theory: null
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free

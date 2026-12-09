@@ -5,15 +5,18 @@ metrics:
         unit: meV/Å²
         tooltip: "Mean Absolute Error for all systems"
         level_of_theory: PBE
+        level_of_theory_category: GGA
     Displacement:
         good: 0.0
         bad: 0.1
         unit: Å
         tooltip: "Mean Atom displacement"
         level_of_theory: PBE
+        level_of_theory_category: GGA
     Ranking Error:
         good: 0.0
         bad: 1.0
         unit: null
         tooltip: "Error in ranking stability across neighboring triplets"
         level_of_theory: PBE
+        level_of_theory_category: GGA

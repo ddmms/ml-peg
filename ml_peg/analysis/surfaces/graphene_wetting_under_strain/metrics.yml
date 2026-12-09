@@ -6,6 +6,7 @@ metrics:
     weight: 1.0
     tooltip: Mean Absolute Error across all orientations, distances, and strains
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Binding Energies MAE:
     good: 15.0
     bad: 60.0
@@ -13,6 +14,7 @@ metrics:
     weight: 1.0
     tooltip: Mean Absolute Error of binding energies across all orientations and strains
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Binding Lengths MAE:
     good: 0.0
     bad: 1.0
@@ -20,3 +22,4 @@ metrics:
     weight: 1.0
     tooltip: Mean Absolute Error of binding lengths across all orientations and strains
     level_of_theory: PBE
+    level_of_theory_category: GGA

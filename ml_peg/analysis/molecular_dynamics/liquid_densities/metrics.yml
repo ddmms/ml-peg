@@ -5,3 +5,4 @@ metrics:
     unit: g/cm^3
     tooltip: Mean Absolute Error for all systems
     level_of_theory: Experimental
+    level_of_theory_category: Experiment

@@ -5,33 +5,39 @@ metrics:
     unit: eV
     tooltip: "Diffusion barrier error for MoS2"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   MoSe2 barrier error:
     good: 0.05
     bad: 0.4
     unit: eV
     tooltip: "Diffusion barrier error for MoSe2"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   MoTe2 barrier error:
     good: 0.05
     bad: 0.4
     unit: eV
     tooltip: "Diffusion barrier error for MoTe2"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   WS2 barrier error:
     good: 0.05
     bad: 0.4
     unit: eV
     tooltip: "Diffusion barrier error for WS2"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   WSe2 barrier error:
     good: 0.05
     bad: 0.4
     unit: eV
     tooltip: "Diffusion barrier error for WSe2"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   WTe2 barrier error:
     good: 0.05
     bad: 0.4
     unit: eV
     tooltip: "Diffusion barrier error for WTe2"
     level_of_theory: PBE
+    level_of_theory_category: GGA

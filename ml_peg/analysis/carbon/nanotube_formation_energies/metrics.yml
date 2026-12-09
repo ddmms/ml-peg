@@ -5,6 +5,7 @@ metrics:
     unit: "meV/atom"
     tooltip: "Mean absolute error in strain energy relative to graphene for the ten (n,n) armchair nanotubes, n = 5..14"
     level_of_theory: optB88-vdW
+    level_of_theory_category: Nonlocal vdW functionals
     weight: 1
   Zigzag strain energy MAE:
     good: 5.0
@@ -12,4 +13,5 @@ metrics:
     unit: "meV/atom"
     tooltip: "Mean absolute error in strain energy relative to graphene for the ten (n,0) zigzag nanotubes, n = 5..14"
     level_of_theory: optB88-vdW
+    level_of_theory_category: Nonlocal vdW functionals
     weight: 1

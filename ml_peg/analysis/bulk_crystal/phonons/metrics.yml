@@ -6,6 +6,7 @@ metrics:
     tooltip: "MAE of the maximum phonon frequency across all materials."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   ω_avg:
     good: 0.0
     bad: 50.0
@@ -13,6 +14,7 @@ metrics:
     tooltip: "MAE of the average phonon frequency across all materials."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   ω_min:
     good: 0.0
     bad: 50.0
@@ -20,6 +22,7 @@ metrics:
     tooltip: "MAE of the minimum phonon frequency across all materials (imaginary-mode sensitivity)."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   S:
     good: 0.0
     bad: 50.0
@@ -27,6 +30,7 @@ metrics:
     tooltip: "MAE of vibrational entropy at 300 K."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   F:
     good: 0.0
     bad: 50.0
@@ -34,6 +38,7 @@ metrics:
     tooltip: "MAE of vibrational Helmholtz free energy at 300 K."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   C_V:
     good: 0.0
     bad: 50.0
@@ -41,6 +46,7 @@ metrics:
     tooltip: "MAE of constant-volume heat capacity at 300 K."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Avg BZ MAE:
     good: 0.0
     bad: 50.0
@@ -48,6 +54,7 @@ metrics:
     tooltip: "Average absolute error of the phonon dispersion across the entire Brillouin zone."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Stability F1:
     good: 1.0
     bad: 0.0
@@ -55,3 +62,4 @@ metrics:
     tooltip: "F1 score for predicting the presence of imaginary modes (|ω| < 2.4 K)."
     weight: 1.0
     level_of_theory: PBE
+    level_of_theory_category: GGA

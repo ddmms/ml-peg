@@ -5,6 +5,7 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 3-atom clusters, compared to ωB97M-V reference forces calculated with ORCA, using settings consistent with the OMol25 dataset. Models not trained on dispersion-corrected data include a D3 correction."
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1
   Force MAE (4 atoms):
     good: 0.283
@@ -12,6 +13,7 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 4-atom clusters, compared to ωB97M-V reference forces calculated with ORCA, using settings consistent with the OMol25 dataset. Models not trained on dispersion-corrected data include a D3 correction."
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1
   Force MAE (5 atoms):
     good: 0.299
@@ -19,6 +21,7 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 5-atom clusters, compared to ωB97M-V reference forces calculated with ORCA, using settings consistent with the OMol25 dataset. Models not trained on dispersion-corrected data include a D3 correction."
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1
   Force MAE (6 atoms):
     good: 0.315
@@ -26,6 +29,7 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 6-atom clusters, compared to ωB97M-V reference forces calculated with ORCA, using settings consistent with the OMol25 dataset. Models not trained on dispersion-corrected data include a D3 correction."
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1
   Force MAE (7 atoms):
     good: 0.319
@@ -33,6 +37,7 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 7-atom clusters, compared to ωB97M-V reference forces calculated with ORCA, using settings consistent with the OMol25 dataset. Models not trained on dispersion-corrected data include a D3 correction."
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1
   Force MAE (8 atoms):
     good: 0.325
@@ -40,4 +45,5 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 8-atom clusters, compared to ωB97M-V reference forces calculated with ORCA, using settings consistent with the OMol25 dataset. Models not trained on dispersion-corrected data include a D3 correction."
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1

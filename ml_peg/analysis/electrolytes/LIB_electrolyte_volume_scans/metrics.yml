@@ -5,6 +5,7 @@ metrics:
     unit: meV/atom
     tooltip: "Weighted Root Mean Square Deviation of Solvent Volume Scan energies"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1
   Electrolyte:
     good: 1
@@ -12,4 +13,5 @@ metrics:
     unit: meV/atom
     tooltip: "Weighted Root Mean Square Deviation of Electrolyte Volume Scan energies"
     level_of_theory: PBE
+    level_of_theory_category: GGA
     weight: 1

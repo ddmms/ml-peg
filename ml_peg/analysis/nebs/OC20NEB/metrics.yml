@@ -5,21 +5,25 @@ metrics:
     unit: eV
     tooltip: "all barrier mae"
     level_of_theory: RPBE
+    level_of_theory_category: GGA
   Converged Barrier MAE:
     good: 0.5
     bad: 1.0
     unit: eV
     tooltip: "converged barrier mae"
     level_of_theory: RPBE
+    level_of_theory_category: GGA
   Reaction Energy MAE:
     good: 0.2
     bad: 0.6
     unit: eV
     tooltip: "delta_E mae"
     level_of_theory: RPBE
+    level_of_theory_category: GGA
   Unconverged Percentage:
     good: 20
     bad: 50
     unit: percent
     tooltip: "convergence"
     level_of_theory: RPBE
+    level_of_theory_category: GGA

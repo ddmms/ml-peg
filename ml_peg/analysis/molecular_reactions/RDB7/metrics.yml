@@ -5,3 +5,4 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)-F12/cc-pVDZ-F12
+    level_of_theory_category: Coupled cluster

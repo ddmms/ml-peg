@@ -6,6 +6,7 @@ metrics:
     tooltip: "Mean absolute error of phonon frequencies for diamond over all sampled q-points and phonon branches along the chosen band path."
     weight: 2.0
     level_of_theory: RSCAN
+    level_of_theory_category: Meta-GGA
 
   Δγ:
     good: 0.0
@@ -14,6 +15,7 @@ metrics:
     tooltip: "Absolute error in the mean Grüneisen parameter relative to the DFT reference computed at V₀±1% volumetric strain."
     weight: 1
     level_of_theory: RSCAN
+    level_of_theory_category: Meta-GGA
 
   Δθ_D (K):
     good: 0.0
@@ -22,6 +24,7 @@ metrics:
     tooltip: "Absolute error in the Debye temperature (estimated from maximum mesh frequency) relative to the DFT reference."
     weight: 1
     level_of_theory: RSCAN
+    level_of_theory_category: Meta-GGA
 
   Δκ_L (W/m/K):
     good: 0.0
@@ -30,3 +33,4 @@ metrics:
     tooltip: "Absolute error in the Slack-formula lattice thermal conductivity at 300 K relative to the DFT reference. Both prediction and reference use the same Slack formula, so this isolates MLIP error in the force constants rather than Slack approximation error."
     weight: 1
     level_of_theory: RSCAN
+    level_of_theory_category: Meta-GGA
