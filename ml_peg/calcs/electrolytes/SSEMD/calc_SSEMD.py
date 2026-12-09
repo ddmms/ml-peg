@@ -31,6 +31,9 @@ MODELS: dict[str, Any] = load_models(models=current_models)
 
 OUT_PATH: Path = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Benchmark parameters
 TOTAL_TIME_NS: float = 1.0  # ns
 DELTA_T_FS: float = 0.5

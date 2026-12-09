@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from functools import lru_cache
+from functools import cache, lru_cache
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, packages_distributions, version
 import json
@@ -57,6 +57,9 @@ CORE_PACKAGES = ("ase", "numpy", "torch")
 #: option can reach.
 DISABLE_ENV_VAR = "ML_PEG_NO_RUN_LOG"
 
+#: Name of the constant each calculation declares its protocol version with.
+CALC_VERSION_NAME = "CALC_VERSION"
+
 
 def logging_disabled() -> bool:
     """
@@ -91,6 +94,72 @@ def benchmark_id(path: Path) -> str | None:
     if len(parts) != 2:
         return None
     return "/".join(parts)
+
+
+def calc_script(path: Path) -> Path | None:
+    """
+    Get the script a benchmark's calculations are defined in.
+
+    Parameters
+    ----------
+    path
+        Path to a ``calc_*.py`` script, or to the benchmark directory containing it.
+
+    Returns
+    -------
+    Path | None
+        Path to the script, or `None` if `path` is not a benchmark.
+    """
+    if benchmark_id(path) is None:
+        return None
+    return path if path.suffix == ".py" else path / f"calc_{path.name}.py"
+
+
+@cache
+def calc_protocol(script: Path) -> dict[str, Any]:
+    """
+    Describe the calculation protocol a benchmark currently defines.
+
+    Read from the source rather than imported, as importing a benchmark loads
+    every model it is parametrised over.
+
+    Parameters
+    ----------
+    script
+        Path to the benchmark's ``calc_*.py`` script.
+
+    Returns
+    -------
+    dict[str, Any]
+        Declared protocol version, and a digest of the script declaring it. The
+        version is `None` where the script declares none, or cannot be read.
+    """
+    import ast
+
+    try:
+        source = script.read_bytes()
+    except OSError:
+        return {"version": None, "script_sha256": None}
+
+    protocol: dict[str, Any] = {
+        "version": None,
+        "script_sha256": sha256(source).hexdigest(),
+    }
+    try:
+        module = ast.parse(source)
+    except SyntaxError:
+        return protocol
+
+    # Only module level assignments are read, keeping the version static
+    for node in module.body:
+        targets = getattr(node, "targets", [getattr(node, "target", None)])
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id == CALC_VERSION_NAME:
+                try:
+                    protocol["version"] = ast.literal_eval(node.value)
+                except ValueError:
+                    protocol["version"] = None
+    return protocol
 
 
 def _timestamp() -> str:
@@ -586,9 +655,51 @@ def _case_state(run: dict[str, Any], models_file: Path | str | None = None) -> s
     return status if status in CASE_STATES else "failed"
 
 
+def stale_reasons(
+    run: dict[str, Any], models_file: Path | str | None = None
+) -> list[str]:
+    """
+    Check whether anything determining a run's results has since changed.
+
+    Parameters
+    ----------
+    run
+        Logged run to check.
+    models_file
+        Path to model definitions YAML file to compare against. Default is `None`,
+        using models.yml.
+
+    Returns
+    -------
+    list[str]
+        Why the run no longer reflects the current benchmark, empty if nothing it
+        depends on has changed.
+    """
+    reasons = []
+
+    logged_version = (run.get("protocol") or {}).get("version")
+    script = calc_script(CALCS_ROOT / str(run.get("benchmark")))
+    current_version = calc_protocol(script)["version"] if script else None
+    # A run logged before either version was declared cannot be compared
+    if (
+        logged_version is not None
+        and current_version is not None
+        and logged_version != current_version
+    ):
+        reasons.append(f"protocol v{logged_version} -> v{current_version}")
+
+    logged_config = (run.get("model_config") or {}).get("config_sha256")
+    if logged_config is not None and logged_config != model_config(
+        run["model"], models_file
+    ).get("config_sha256"):
+        reasons.append("model definition changed")
+
+    return reasons
+
+
 def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool:
     """
-    Check whether a model's definition has changed since it was run.
+    Check whether a run's results no longer reflect the current benchmark.
 
     Parameters
     ----------
@@ -601,12 +712,9 @@ def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool
     Returns
     -------
     bool
-        Whether the model is still defined as it was when the run was logged.
+        Whether the protocol or the model definition have since changed.
     """
-    logged = (run.get("model_config") or {}).get("config_sha256")
-    if logged is None:
-        return False
-    return logged != model_config(run["model"], models_file).get("config_sha256")
+    return bool(stale_reasons(run, models_file))
 
 
 def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
@@ -628,7 +736,20 @@ def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
         log = json.loads(path.read_text(encoding="utf8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    cases = log.get("cases", {}) if isinstance(log, dict) else {}
+    if not isinstance(log, dict):
+        return {}
+
+    # Written by a newer ml_peg, so its cases may not mean what is expected here
+    schema = log.get("schema_version", SCHEMA_VERSION)
+    if isinstance(schema, int) and schema > SCHEMA_VERSION:
+        warnings.warn(
+            f"Ignoring {path}, written in run log schema v{schema}, newer than the "
+            f"v{SCHEMA_VERSION} this version of ml_peg reads",
+            stacklevel=2,
+        )
+        return {}
+
+    cases = log.get("cases", {})
     return cases if isinstance(cases, dict) else {}
 
 
@@ -696,12 +817,17 @@ def start_run(
     out_path = Path(out_path)
     path = log_path(out_path, model_name)
     case = case_id(case, params)
+    benchmark = benchmark if benchmark else benchmark_id(out_path.parent)
+    # Found through the benchmark, as a benchmark need not write below its own
+    # directory, and the protocol belongs to the script rather than the outputs
+    script = calc_script(CALCS_ROOT / benchmark) if benchmark else None
 
     cases = _read_cases(path)
     cases[case] = {
-        "benchmark": benchmark if benchmark else benchmark_id(out_path.parent),
+        "benchmark": benchmark,
         "model": model_name,
         "params": params or {},
+        "protocol": dict(calc_protocol(script)) if script else {"version": None},
         "status": "running",
         "started": _timestamp(),
         "finished": None,

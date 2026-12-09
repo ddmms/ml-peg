@@ -26,6 +26,9 @@ MODELS = load_models(current_models)
 # Local directory to store output data
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 # OC157 benchmark node
 class OC157Benchmark(zntrack.Node):

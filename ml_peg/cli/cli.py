@@ -568,7 +568,7 @@ def describe_run(
 
     states, example = summarise_cases(cases, models_file)
     state = _worst_state(states)
-    return state, _case_note(state, states, example)
+    return state, _case_note(state, states, example, models_file)
 
 
 def _worst_state(states: Counter) -> str:
@@ -590,7 +590,12 @@ def _worst_state(states: Counter) -> str:
     return next(state for state in CASE_STATES if states[state])
 
 
-def _case_note(state: str, states: Counter, example: dict | None) -> str:
+def _case_note(
+    state: str,
+    states: Counter,
+    example: dict | None,
+    models_file: Path | str | None = None,
+) -> str:
     """
     Explain why a model is in the state it is.
 
@@ -602,12 +607,17 @@ def _case_note(state: str, states: Counter, example: dict | None) -> str:
         Number of cases in each state.
     example
         A case in that state, to report the reason from.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
 
     Returns
     -------
     str
         Note explaining the state, naming how many cases are in it if not all are.
     """
+    from ml_peg.calcs.utils.run_log import stale_reasons
+
     total = sum(states.values())
     count = states[state]
     # Only worth saying when the model did not run as one case, or not all agree
@@ -619,8 +629,8 @@ def _case_note(state: str, states: Counter, example: dict | None) -> str:
         return f"{prefix}{error.get('type', 'error')}: {message[:60]}"
     if state == "incomplete" and example:
         return f"{prefix}started {format_timestamp(example.get('started'))}"
-    if state == "stale":
-        return f"{prefix}model definition changed since run"
+    if state == "stale" and example:
+        return f"{prefix}{', '.join(stale_reasons(example, models_file))}"
     return prefix.rstrip(", ")
 
 

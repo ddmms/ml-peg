@@ -226,6 +226,9 @@ class RunLogger:
         nodeid
             Identifier of the test that raised it.
         """
+        # Most tests are never logged, and their counters would never be freed
+        if nodeid not in self.log_paths:
+            return
         self.warnings[nodeid][
             format_warning(
                 warning_message.category.__name__, str(warning_message.message)

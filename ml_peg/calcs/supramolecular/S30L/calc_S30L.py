@@ -25,6 +25,9 @@ MODELS = load_models(current_models)
 # Local directory to store output data
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Constants
 KCAL_PER_MOL_TO_EV = units.kcal / units.mol
 EV_TO_KCAL_PER_MOL = 1.0 / KCAL_PER_MOL_TO_EV

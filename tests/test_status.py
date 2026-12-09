@@ -14,6 +14,7 @@ import yaml
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
     DEFAULT_CASE,
+    calc_protocol,
     collect_runs,
     end_run,
     format_error,
@@ -21,6 +22,7 @@ from ml_peg.calcs.utils.run_log import (
     log_path,
     model_config,
     read_cases,
+    stale_reasons,
     start_run,
 )
 from ml_peg.cli.cli import app, describe_run, format_duration, format_timestamp
@@ -29,6 +31,7 @@ from ml_peg.models import get_models
 #: Benchmark written into the calculations tree, as only those are reported.
 TEMPORARY_BENCHMARK = CALCS_ROOT / "tmp_status_category" / "tmp_status_test"
 BENCHMARK_ID = "tmp_status_category/tmp_status_test"
+SCRIPT = TEMPORARY_BENCHMARK / "calc_tmp_status_test.py"
 
 runner = CliRunner()
 
@@ -86,9 +89,7 @@ def logged_runs(fake_model_names):
         Output directory the temporary benchmark logged its runs to.
     """
     TEMPORARY_BENCHMARK.mkdir(parents=True)
-    (TEMPORARY_BENCHMARK / "calc_tmp_status_test.py").write_text(
-        '"""Temporary benchmark used to test status reporting."""\n', encoding="utf8"
-    )
+    write_script(version=1)
     out_path = TEMPORARY_BENCHMARK / "outputs"
 
     end_run(
@@ -108,6 +109,25 @@ def logged_runs(fake_model_names):
         yield out_path
     finally:
         shutil.rmtree(TEMPORARY_BENCHMARK.parent)
+        calc_protocol.cache_clear()
+
+
+def write_script(version: int) -> None:
+    """
+    Write the temporary benchmark, declaring a protocol version.
+
+    Parameters
+    ----------
+    version
+        Protocol version to declare.
+    """
+    SCRIPT.write_text(
+        '"""Temporary benchmark used to test status reporting."""\n\n'
+        f"CALC_VERSION = {version}\n",
+        encoding="utf8",
+    )
+    # Protocols are cached by path, which each test writes afresh
+    calc_protocol.cache_clear()
 
 
 def status(*options: str) -> str:
@@ -425,7 +445,57 @@ def test_status_stale(logged_runs):
 
     output = status("--test", "tmp_status_test", "--detail")
     assert "model_1 stale" in output
-    assert "model definition changed since run" in output
+    assert "model definition changed" in output
+
+
+def test_stale_protocol(logged_runs):
+    """
+    Test detecting results produced by a since-changed calculation protocol.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    run = read_cases(logged_runs, "model_1")[DEFAULT_CASE]
+    assert run["protocol"]["version"] == 1
+    assert not stale_reasons(run)
+
+    write_script(version=2)
+    assert stale_reasons(run) == ["protocol v1 -> v2"]
+
+
+def test_stale_protocol_undeclared(logged_runs):
+    """
+    Test that runs logged before a protocol was declared are not reported stale.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    run = read_cases(logged_runs, "model_1")[DEFAULT_CASE]
+    run["protocol"] = {"version": None}
+
+    write_script(version=2)
+    # Nothing can be concluded from a version that was never recorded
+    assert not stale_reasons(run)
+
+
+def test_status_reports_protocol_bump(logged_runs):
+    """
+    Test reporting results produced by a superseded calculation protocol.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    write_script(version=2)
+
+    output = status("--test", "tmp_status_test", "--detail")
+    assert "model_1 stale" in output
+    assert "protocol v1 -> v2" in output
 
 
 def test_status_no_tests():

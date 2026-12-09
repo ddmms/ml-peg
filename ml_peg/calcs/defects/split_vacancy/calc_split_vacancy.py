@@ -29,6 +29,9 @@ DATA_PATH = (
 )
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # based on MatBench settings, see https://github.com/janosh/matbench-discovery/issues/230
 # note we choose theshold stol for match in analysis
 STRUCTURE_MATCHER = StructureMatcher(

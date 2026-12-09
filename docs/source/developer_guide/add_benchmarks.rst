@@ -257,6 +257,9 @@ the same calculation is run for each model name-model pair:
     MODELS = load_models(current_models)
     OUT_PATH = Path(__file__).parent / "outputs"
 
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
+
 
     @pytest.mark.parametrize("mlip", MODELS.items())
     def test_benchmark(mlip: tuple[str, Any]) -> None:
@@ -294,6 +297,12 @@ the same calculation is run for each model name-model pair:
         write(write_dir / "struct.extxyz", struct)
 
 
+.. note::
+
+    Every benchmark must declare ``CALC_VERSION``, recorded each time it runs.
+    Bump it whenever a change would alter the results produced, so existing
+    results are reported as needing to be re-run. See :ref:`calc-version`.
+
 
 b. Defining a ``ZnTrack`` node to run via ``mlipx``
 +++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -330,6 +339,9 @@ run identified and run using ``pytest``.
 
     # Local directory to store output data
     OUT_PATH = Path(__file__).parent / "outputs"
+
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
 
     # New benchmark node
     class NewBenchmark(zntrack.Node):

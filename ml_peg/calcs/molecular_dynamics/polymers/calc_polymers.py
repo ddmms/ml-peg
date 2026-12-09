@@ -21,6 +21,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 
 OUT_PATH = pathlib.Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 REFERENCE_PATH = OUT_PATH / "reference"
 
 REFERENCE_TEMP_K: ty.Final[float] = 300.0

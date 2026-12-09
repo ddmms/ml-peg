@@ -14,12 +14,15 @@ import pytest
 
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
+    CALC_VERSION_NAME,
     DEFAULT_CASE,
     DISABLE_ENV_VAR,
     MAX_UNIQUE_WARNINGS,
     SCHEMA_VERSION,
     _module_version,
     benchmark_id,
+    calc_protocol,
+    calc_script,
     case_id,
     end_run,
     log_path,
@@ -46,6 +49,8 @@ from warnings import warn
 import pytest
 
 OUT_PATH = Path(r"{out_path}")
+
+CALC_VERSION = 3
 
 
 @pytest.mark.parametrize("mlip", [("passes", None), ("warns", None), ("fails", None)])
@@ -186,6 +191,69 @@ def test_benchmark_id():
     assert benchmark_id(script.parent) == "supramolecular/S30L"
     assert benchmark_id(CALCS_ROOT / "supramolecular") is None
     assert benchmark_id(Path("/elsewhere/calc_S30L.py")) is None
+
+
+def test_calc_script():
+    """Test locating the script a benchmark's calculations are defined in."""
+    script = CALCS_ROOT / "supramolecular" / "S30L" / "calc_S30L.py"
+    assert calc_script(script) == script
+    assert calc_script(script.parent) == script
+    assert calc_script(CALCS_ROOT / "supramolecular") is None
+
+
+def test_every_benchmark_declares_a_version():
+    """Test that each benchmark declares the version of its calculation protocol."""
+    missing = [
+        benchmark_id(script)
+        for script in sorted(CALCS_ROOT.glob("*/*/calc_*.py"))
+        if calc_protocol(script)["version"] is None
+    ]
+    assert not missing, (
+        f"Benchmarks not declaring {CALC_VERSION_NAME}: {', '.join(missing)}"
+    )
+
+
+def test_newer_schema_ignored(tmp_path):
+    """
+    Test that a log written by a newer ml_peg is not misread.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    end_run(*start_run(tmp_path, "model"), "completed")
+    path = log_path(tmp_path, "model")
+
+    log = json.loads(path.read_text(encoding="utf8"))
+    log["schema_version"] = SCHEMA_VERSION + 1
+    path.write_text(json.dumps(log), encoding="utf8")
+
+    with pytest.warns(UserWarning, match="newer than"):
+        assert read_cases(tmp_path, "model") == {}
+
+
+def test_calc_protocol_undeclared(tmp_path):
+    """
+    Test reading a script that declares no version.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    script = tmp_path / "calc_nothing.py"
+    script.write_text('"""Nothing."""\n', encoding="utf8")
+
+    protocol = calc_protocol(script)
+    assert protocol["version"] is None
+    assert protocol["script_sha256"]
+
+    # A script that cannot be read is reported without a digest
+    assert calc_protocol(tmp_path / "calc_missing.py") == {
+        "version": None,
+        "script_sha256": None,
+    }
 
 
 def test_start_and_end_run(tmp_path):
@@ -405,6 +473,9 @@ def test_plugin_records_environment(benchmark):
     assert run["benchmark"] == "tmp_run_log_category/tmp_run_log_test"
     assert run["model"] == "passes"
     assert run["environment"]["ml_peg_version"]
+    # Records the protocol the results were produced by, to detect re-runs needed
+    assert run["protocol"]["version"] == 3
+    assert run["protocol"]["script_sha256"]
     assert run["environment"]["packages"]["ase"]
     # Unknown models are logged without a configuration digest
     assert run["model_config"] == {"name": "passes", "config_sha256": None}
@@ -435,6 +506,8 @@ from pathlib import Path
 import pytest
 
 OUT_PATH = Path(r"{out_path}")
+
+CALC_VERSION = 3
 
 
 @pytest.mark.parametrize("compound", ["c1", "c2", "c3"])
@@ -548,6 +621,8 @@ from pathlib import Path
 from ml_peg.calcs.utils.run_log import log_run
 
 OUT_PATH = Path(r"{out_path}")
+
+CALC_VERSION = 3
 
 
 def test_tmp_log_run():
