@@ -13,7 +13,9 @@ from ml_peg.app.utils.utils import (
 )
 
 
-def _weight_row(table: DataTable, column: str) -> Div:
+def _weight_row(
+    table: DataTable, column: str, theory_labels: list[str] | None = None
+) -> Div:
     """
     Build a labelled input connected to its existing table store.
 
@@ -23,6 +25,8 @@ def _weight_row(table: DataTable, column: str) -> Div:
         Summary table owning the weight store.
     column
         Weighted column identifier.
+    theory_labels
+        Reference levels to display beside the benchmark name.
 
     Returns
     -------
@@ -33,9 +37,12 @@ def _weight_row(table: DataTable, column: str) -> Div:
     defaults = default_weight_store_data(table)
     control = build_weight_input(f"{prefix}-input", defaults.get(column, 1.0))
     control.style.update(width="76px", flexShrink="0")
+    label = column.removesuffix(" Score")
+    if theory_labels:
+        label += f" [{', '.join(theory_labels)}]"
     return Div(
         [
-            Label(column.removesuffix(" Score"), htmlFor=f"{prefix}-input"),
+            Label(label, htmlFor=f"{prefix}-input"),
             control,
         ],
         className="mlpeg-global-weight-row",
@@ -72,7 +79,13 @@ def build_global_weights(summary_table: DataTable, category_views: dict) -> Deta
             for col in table.columns
             if col["id"] not in RESERVED_TABLE_COLUMNS
         ]
-        benchmarks = [_weight_row(table, col) for col in columns]
+        levels_by_column = {
+            f"{test['name']} Score": test["metric_metadata"]["theory_labels"]
+            for test in view["tests"]
+        }
+        benchmarks = [
+            _weight_row(table, col, levels_by_column.get(col)) for col in columns
+        ]
         register_weight_callbacks(
             table.id,
             columns,
