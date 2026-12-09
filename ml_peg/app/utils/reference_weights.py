@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 
 from dash import Input, Output, State, callback, clientside_callback
 from dash.dcc import Dropdown
-from dash.html import Button, Details, Div, Label, Summary
+from dash.html import Button, Details, Div, Label, Span, Summary
+
+from ml_peg.app.utils.theory import REFERENCE_CATEGORIES
 
 if TYPE_CHECKING:
     from ml_peg.app.base_app import BaseApp
@@ -32,6 +34,38 @@ _ALIASES = {
     label.casefold(): group
     for group, labels in _REFERENCE_GROUPS.items()
     for label in labels
+}
+
+
+# Fallback for older result tables without an available benchmark definition.
+_METHOD_FAMILIES = {
+    "LDA": {"lda"},
+    "GGA": {"pbe", "pbesol", "rpbe", "revpbe", "revpbe-d3", "gga-pw91", "pw91"},
+    "GGA + U": {"pbe+u"},
+    "Meta-GGA": {"rscan", "scan", "r²scan", "tpss"},
+    "Hybrid DFT": {"b3lyp-d3(bj)", "wb97x-d3", "ωb97m-v"},
+    "Nonlocal vdW functionals": {"optb86b+vdw", "optb88-vdw"},
+    "Other DFT": {"dft", "perdew-wang"},
+    "Perturbation theory": {"mp2"},
+    "Coupled cluster": {
+        "ccsd(t)",
+        "ccsd(t)-f12",
+        "ccsdt(q)",
+        "dlpno-ccsd(t)",
+        "pno-lccsd(t)-f12",
+    },
+    "Quantum Monte Carlo": {"dmc", "ph-afqmc", "fciqmc"},
+    "Mixed references": {"wb97md3 + 1b ccsd(t)", "ωb97m + 1b ccsd(t)+d3"},
+    "Other references": set(),
+    "Experiment": {"experimental"},
+    "Reference free": {"reference free"},
+    "Unspecified": {"unspecified"},
+}
+
+
+_REFERENCE_DESCRIPTIONS = {
+    "Unspecified": "No reference level is recorded for this metric.",
+    "Reference free": "This metric uses no external reference data.",
 }
 
 
@@ -115,22 +149,47 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
     """
     groups: list[list[str]] = []
     labels: dict[str, set[str]] = {}
+    declared_categories = {}
     for app in apps.values():
         benchmark = []
         levels = app.table.metric_levels_of_theory
         for metric in app.metrics:
             level = levels.get(metric)
             group = reference_group(level)
+            if category := app.table.metric_reference_categories.get(metric):
+                declared_categories[group] = category
             benchmark.append(group)
-            labels.setdefault(group, set()).add(level or "Unspecified")
+            labels.setdefault(group, set()).add(
+                _REFERENCE_DESCRIPTIONS.get(group, level)
+            )
         groups.append(benchmark)
 
-    options = [
-        {"label": group, "value": group, "title": ", ".join(sorted(labels[group]))}
-        for group in sorted(
-            labels, key=lambda group: (group not in _REFERENCE_GROUPS, group)
+    # Basis sets follow a slash. Preserve the full label in the option and only
+    # use the method part to look up its family.
+    family_lookup = {
+        method: family
+        for family, methods in _METHOD_FAMILIES.items()
+        for method in methods
+    }
+    by_family = {family: [] for family in (*REFERENCE_CATEGORIES, "Unspecified")}
+    for group in sorted(labels, key=str.casefold):
+        method = group.partition("/")[0].strip().casefold()
+        family = declared_categories.get(group) or family_lookup.get(
+            method, "Other references"
         )
-    ]
+        by_family[family].append(group)
+
+    options = []
+    for family, methods in by_family.items():
+        for group in methods:
+            options.append(
+                {
+                    "label": Span(group, **{"data-reference-family": family}),
+                    "value": group,
+                    "search": f"{group} {family}",
+                    "title": ", ".join(sorted(labels[group])),
+                }
+            )
 
     @callback(
         Output("reference-preview", "children"),
@@ -176,8 +235,9 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             const included = Array.isArray(stored)
                 ? (stored.length ? stored : groups) : (stored?.included ?? groups);
             const selected = groups.filter(group => included.includes(group));
-            const summary = selected.length === groups.length ? 'Reference level'
-                : 'Reference level · ' + (selected.join(', ') || 'None');
+            const title = 'Reference level weights';
+            const summary = selected.length === groups.length ? title
+                : title + ' · ' + (selected.join(', ') || 'None');
             return [summary, selected];
         }""",
         Output("reference-summary", "children"),
@@ -187,11 +247,15 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
     )
     return Details(
         [
-            Summary("Reference level", id="reference-summary", style=label_style),
+            Summary(
+                "Reference level weights", id="reference-summary", style=label_style
+            ),
             Div(
                 [
                     Label(
-                        "Tick the reference levels to score, then click Apply.",
+                        "Untick a reference method to exclude its metrics from the "
+                        "score (zero weight). Tick it to restore their default or "
+                        "custom weights, then click Apply.",
                         htmlFor="reference-picker",
                     ),
                     Dropdown(
@@ -199,6 +263,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                         value=[option["value"] for option in options],
                         multi=True,
                         maxHeight=600,
+                        search_order="original",
                         id="reference-picker",
                         placeholder="No reference levels selected",
                     ),
