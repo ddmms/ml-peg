@@ -6,11 +6,13 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
+from dash._utils import to_json
 from dash.html import Div
 import plotly.graph_objects as go
 import pytest
 
 from ml_peg import analysis
+from ml_peg.analysis.utils.utils import calc_table_scores
 from ml_peg.app.base_app import BaseApp
 from ml_peg.app.utils.filtering import (
     drop_unavailable_models,
@@ -157,6 +159,7 @@ class _StubApp(BaseApp):
     """Benchmark app recomputing a metric as the number of systems kept."""
 
     partial = True
+    recomputed: dict[str, dict] | None = None
 
     def register_callbacks(self) -> None:
         """Register no callbacks."""
@@ -167,6 +170,8 @@ class _StubApp(BaseApp):
         """Report how many systems survived, for each model."""
         if not self.partial:
             return None
+        if self.recomputed is not None:
+            return self.recomputed
         return {"MAE": {"model_a": float(sum(keep))}}
 
 
@@ -227,6 +232,26 @@ def test_filter_round_trip_restores_originals(stub_app: _StubApp) -> None:
     # Recomputing must not consume the values it filters
     assert stub_app.table.data == original
     assert stub_app.original_data == original
+
+
+def test_failed_metrics_survive_the_store_round_trip(stub_app: _StubApp) -> None:
+    """A failed metric stays a failure after being stored and rescored."""
+    stub_app.recomputed = {"MAE": {"model_a": float("nan")}}
+
+    rows = stub_app.filter_table(["Fe"])
+    assert rows[0]["MAE"] == "NaN"
+
+    round_tripped = json.loads(to_json(rows))
+    assert round_tripped[0]["MAE"] == "NaN"
+
+    # With a model that holds a value, so the column is still scored
+    scored = calc_table_scores(
+        [*round_tripped, {"MLIP": "model_b", "id": "model_b", "MAE": 2.0}],
+        {"MAE": 1.0},
+        None,
+    )
+    assert scored[0]["Score"] == "NaN"
+    assert scored[1]["Score"] == 2.0
 
 
 def test_filter_blanks_without_partial_support(stub_app: _StubApp) -> None:

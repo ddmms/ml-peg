@@ -59,8 +59,7 @@ def write_values(
 
     if analysis.update_results and path.exists():
         saved_labels, saved_values = values_from_json(path)
-        # Values saved against a different set of systems cannot be filtered
-        # alongside these ones
+        # Values for a different set of systems cannot share a mask
         if saved_labels == list(labels):
             payload = {key: saved_values[key] for key in saved_values} | payload
 
@@ -126,8 +125,7 @@ def values_from_parity(
         If the figure holds no model traces, if traces disagree on their systems, or
         if neither axis is shared by every trace.
     """
-    # Figures reach the app as dictionaries, and rebuilding a `go.Figure` from one
-    # costs an order of magnitude more than reading the values out of it
+    # Rebuilding a `go.Figure` costs ~100x reading the values out of the dict
     if isinstance(figure, Figure):
         figure = figure.to_plotly_json()
 
@@ -143,8 +141,7 @@ def values_from_parity(
         if customdata is None or len(customdata) == 0:
             continue
 
-        # Models without results are plotted as an empty trace that still carries
-        # every system's hoverdata, so report them as missing
+        # Models without results get an empty trace, so report them as missing
         x_values = list(trace.get("x") or [])
         y_values = list(trace.get("y") or [])
         if not x_values or not y_values:

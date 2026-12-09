@@ -619,8 +619,7 @@ def calc_table_scores(
             weight_sum += weight
 
         if missing and weight_sum == 0 and all(value is None for value in missing):
-            # Every metric was filtered out rather than failing, so the score is
-            # reported as filtered too, instead of as a failure
+            # Filtered out rather than failed, so the score is filtered too
             metrics_row["Score"] = None
         elif missing:
             metrics_row["Score"] = "NaN"

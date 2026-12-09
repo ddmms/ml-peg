@@ -162,8 +162,7 @@ def adsorption_energies() -> dict[str, list]:
                 compute_adsorption_energy(surface_e, mol_surf_e, molecule_e)
             )
 
-    # Periodic tables store symlog-transformed values, so unlike a parity plot
-    # they cannot be read back for partial filtering
+    # Periodic tables store symlog-transformed values, so cannot be read back
     write_values(VALUES_PATH, info["filenames"], results)
 
     return results

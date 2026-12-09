@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from copy import deepcopy
+from math import isnan
 from pathlib import Path
 import warnings
 
@@ -312,11 +313,14 @@ class BaseApp(ABC):
             return table_data
 
         for row in table_data:
-            # Rows are keyed by display name, which may differ from the model name
-            # the analysis uses (e.g. mace-mp-0a-D3 against mace-mp-0a)
+            # Display name may differ from the analysis' (e.g. a -D3 suffix)
             model = row.get("id", row["MLIP"])
             for metric in self.metrics:
-                row[metric] = new_metrics.get(metric, {}).get(model)
+                value = new_metrics.get(metric, {}).get(model)
+                # NaN serialises to the store as null, reading back as filtered
+                if isinstance(value, float) and isnan(value):
+                    value = "NaN"
+                row[metric] = value
 
         return table_data
 

@@ -24,10 +24,8 @@ from ml_peg.app.utils.head_scripts import inject_head_scripts
 # B2 leaves its column holding nothing for any model.
 MODELS = ["mace-mp-0a", "mace-mp-0b3", "mace-mpa-0", "mace-omat-0"]
 
-# Systems of the partial-filtering benchmark, and their absolute errors. MAE over
-# all four is 4, 6, 5 and 6, scoring 0.6, 0.4, 0.5 and 0.4. Dropping the systems
-# containing oxygen leaves 2, 4, 0 and 6, scoring 0.8, 0.6, 1.0 and 0.4, while
-# dropping those containing hydrogen leaves the MAEs unchanged.
+# Absolute errors giving MAEs of 4, 6, 5, 6; dropping oxygen leaves 2, 4, 0, 6,
+# and dropping hydrogen leaves them unchanged.
 PARTIAL_SYSTEMS = ["s1", "s2", "s3", "s4"]
 PARTIAL_ELEMENTS = [["H"], ["H", "O"], ["C"], ["C", "O"]]
 PARTIAL_VALUES = {
