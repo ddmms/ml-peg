@@ -315,6 +315,7 @@ def test_standard_table_config_and_visible_columns(pipeline):
             "bad": 100.0,
             "unit": "%",
             "level_of_theory": "PBE",
+            "level_of_theory_category": "GGA",
         }
         assert saved["metric_levels_of_theory"][metric] == "PBE"
     table = rebuild_table(path, id="AM26-test-table")
