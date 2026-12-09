@@ -693,7 +693,10 @@ def build_weight_components(
     if has_link:
         tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
     if has_hide:
-        tracks.insert(0, f"minmax({HIDE_COLUMN_WIDTH}px,{HIDE_COLUMN_WIDTH}fr)")
+        # Fixed, not minmax(px,fr): hide_cell_conditional pins the table column,
+        # so a growable track would take a share of a fill_width table's stretch
+        # that the column never gets, pushing every box right of its column.
+        tracks.insert(0, f"{HIDE_COLUMN_WIDTH}px")
     grid_template = " ".join(tracks)
     hide_spacer = [_spacer()] if has_hide else []
     link_spacer = [_spacer()] if has_link else []
@@ -2013,10 +2016,9 @@ def build_threshold_inputs(
     grid_template = grid_template_from_widths(widths, table_columns)
 
     # Benchmark tables lead with a "hide" column; the spacer filling this
-    # track is the first cell appended below.
-    grid_template = (
-        f"minmax({HIDE_COLUMN_WIDTH}px,{HIDE_COLUMN_WIDTH}fr) {grid_template}"
-    )
+    # track is the first cell appended below. Fixed width, matching the pinned
+    # table column.
+    grid_template = f"{HIDE_COLUMN_WIDTH}px {grid_template}"
 
     container_style = {
         "display": "grid",

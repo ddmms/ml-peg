@@ -16,6 +16,7 @@ from matplotlib import colormaps
 import numpy as np
 import yaml
 
+from ml_peg import models as ml_peg_models
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
@@ -663,7 +664,11 @@ def hide_disabled_style(selected_models: Sequence[str] | None = None) -> list[di
         A single ``style_data_conditional`` rule, or an empty list while more
         than one model is selected.
     """
-    selected = selected_models if selected_models is not None else get_model_names()
+    if selected_models is None:
+        # Bare get_model_names() returns the whole YAML, ignoring --models.
+        selected = get_model_names(ml_peg_models.current_models)
+    else:
+        selected = selected_models
     if len(selected) > 1:
         return []
     return [

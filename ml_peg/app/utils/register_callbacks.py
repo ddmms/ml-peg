@@ -129,6 +129,17 @@ def enforce_threshold_direction(
 # a table reached by each would otherwise raise DuplicateCallback.
 _HIDE_CALLBACKS_REGISTERED: set[str] = set()
 
+# `active_cell` after a hide click. Must change, or re-clicking the control
+# after restoring the model never fires; must not be None, which would chain
+# into the other consumers past their `is_hide_cell` guards. Row -1 matches no
+# rendered cell, so no cross is left looking active.
+HIDE_CELL_CONSUMED = {
+    "row": -1,
+    "column": -1,
+    "column_id": HIDE_COLUMN_ID,
+    "row_id": None,
+}
+
 
 def remaining_after_hide(
     active_cell: dict[str, Any] | None,
@@ -193,6 +204,7 @@ def register_hide_model_callbacks(table_id: str) -> None:
     @callback(
         Output("selected-models-store", "data", allow_duplicate=True),
         Output(table_id, "active_cell", allow_duplicate=True),
+        Output(table_id, "selected_cells", allow_duplicate=True),
         Input(table_id, "active_cell"),
         State("selected-models-store", "data"),
         prevent_initial_call=True,
@@ -200,7 +212,7 @@ def register_hide_model_callbacks(table_id: str) -> None:
     def hide_model(
         active_cell: dict[str, Any] | None,
         selected_models: list[str] | None,
-    ) -> tuple[list[str], Any]:
+    ) -> tuple[list[str], Any, list]:
         """
         Remove the clicked row's model from the global selection.
 
@@ -213,19 +225,16 @@ def register_hide_model_callbacks(table_id: str) -> None:
 
         Returns
         -------
-        tuple[list[str], Any]
-            Remaining models, and ``no_update`` for ``active_cell``.
+        tuple[list[str], dict[str, Any], list]
+            Remaining models, ``HIDE_CELL_CONSUMED``, and an empty selection.
         """
         remaining = remaining_after_hide(active_cell, selected_models)
         if remaining is None:
             raise PreventUpdate
-        # Must not clear `active_cell`: Dash chains a callback whose input is
-        # another callback's output, so writing None here fires every other
-        # `active_cell` consumer a second time, past their `is_hide_cell`
-        # guards, resetting the plots and structure viewers being read. The
-        # clicked row disappears, so the next click on the control is a
-        # different cell and re-fires regardless.
-        return remaining, no_update
+        # `selected_cells` draws the highlight, `active_cell` only the focus
+        # ring, so both have to go or the control stays lit on the row that
+        # moved up into its place.
+        return remaining, dict(HIDE_CELL_CONSUMED), []
 
 
 def apply_level_of_theory_warnings(

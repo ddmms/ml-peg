@@ -201,9 +201,8 @@ class CopperWaterInterfaceApp(BaseApp):
             hint = Div(TABLE_HINT, style=INSTRUCTION_STYLE)
             if not active_cell:
                 return hint, no_update, None
-            # The hide control owns its own click. Without this the rows carry
-            # no "hide" key, so the fall-through below replaces the bar plot
-            # with "No data available for this model."
+            # The hide control owns its own click; rows carry no "hide" key, so
+            # the fall-through below would show "No data available".
             if is_hide_cell(active_cell):
                 raise PreventUpdate
 
