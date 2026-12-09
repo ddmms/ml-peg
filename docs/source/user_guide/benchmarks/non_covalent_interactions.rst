@@ -340,8 +340,8 @@ is used. Base pairs that were optimised with Cs symmetry in the reference work a
 planar; the other base pairs are randomly displaced by 0.01 Å, so that they can leave a
 planar starting structure. The binding energy is the energy of the relaxed base pair minus
 the energies of the two relaxed bases, so it includes the energy needed to deform the bases
-on binding. A base pair is counted as failed if a relaxation does not converge or changes
-covalent bonds.
+on binding. The energies of relaxations that do not converge or that change covalent bonds
+are used as they are, so these base pairs are included in the error.
 
 This is compared to the reference RI-MP2/CBS binding energy (aug-cc-pVDZ -> aug-cc-pVTZ,
 Helgaker extrapolation, counterpoise-corrected, including the monomer deformation energy).

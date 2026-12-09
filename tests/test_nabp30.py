@@ -388,20 +388,25 @@ def test_energies_of_toy_model(analysis_module: ModuleType):
         assert analysis_module.get_binding_energy(frames) == pytest.approx(expected)
 
 
-def test_failed_relaxation_only_removes_binding_energy(
+def test_unconverged_relaxation_keeps_binding_energy(
     analysis_module: ModuleType, tmp_path: Path
 ):
-    """Test a failed relaxation gives NaN binding energy, but keeps the interaction."""
+    """Test the energy of a relaxation that did not converge is used as it is."""
     path = calc_outputs_path(tmp_path) / "size" / "AT_planar.xyz"
     frames = read(path, ":")
-    # The relaxation of the pair (fourth frame) did not converge
+    # The relaxation of the pair (fourth frame) did not converge and changed bonds,
+    # and ended 0.1 eV lower
     frames[3].info["converged"] = False
+    frames[3].info["bonds_unchanged"] = False
+    frames[3].info["model_energy"] -= 0.1
     write(path, frames)
 
     frames = analysis_module.read_frames("size", "AT_planar")
     expected = size_energy("AT_planar")
     assert analysis_module.get_interaction_energy(frames) == pytest.approx(expected)
-    assert np.isnan(analysis_module.get_binding_energy(frames))
+    assert analysis_module.get_binding_energy(frames) == pytest.approx(
+        expected - 0.1 * EV_TO_KCAL
+    )
 
 
 def test_failed_model_gives_nan(analysis_module: ModuleType):

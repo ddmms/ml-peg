@@ -182,17 +182,13 @@ def get_binding_energy(frames: dict[str, list[Atoms]] | None) -> float:
     Returns
     -------
     float
-        Binding energy in kcal/mol, or NaN if any relaxation did not converge or
-        changed covalent bonds.
+        Binding energy in kcal/mol, or NaN if the calculation failed. The energies of
+        relaxations that did not converge or changed covalent bonds are used as they
+        are.
     """
     if frames is None:
         return np.nan
-    relaxed = frames["relaxed"]
-    if not all(
-        f.info.get("converged") and f.info.get("bonds_unchanged") for f in relaxed
-    ):
-        return np.nan
-    return energy_difference(relaxed)
+    return energy_difference(frames["relaxed"])
 
 
 @pytest.fixture
