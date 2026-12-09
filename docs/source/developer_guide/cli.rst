@@ -47,9 +47,15 @@ totalling the state of each model per benchmark::
 
     ml_peg status --category supramolecular
 
-Passing ``--detail`` reports each model separately, with the time it finished, how
-long it took, how many warnings it raised, and why it is in the state it is. To look
-only at calculations that need attention::
+Benchmarks are often parametrised over more than the model, so each case is recorded
+separately, keyed by the pytest node id that ran it. Re-running a case replaces its
+own result, and a model is reported by the worst state any of its cases is in, so a
+case that succeeded cannot hide one that failed.
+
+Passing ``--detail`` reports each model separately, with how many cases it ran, the
+time the last finished, how long they took together, how many warnings they raised,
+and why the model is in the state it is. To look only at calculations that need
+attention::
 
     ml_peg status --state failed,incomplete
 
@@ -61,15 +67,22 @@ otherwise be most of the table. To list them::
 A calculation is reported as:
 
 ``completed``
-    Ran to the end. It may still have warned about individual structures, so check
-    the warning count.
+    Every case ran to the end. They may still have warned about individual
+    structures, so check the warning count.
 ``failed``
-    Raised an exception, which is reported alongside it.
+    A case raised an exception, which is reported alongside it.
 ``incomplete``
-    Started but never finished, so was interrupted, by a scheduler timeout or an
-    out-of-memory kill. A calculation currently running also appears this way.
+    A case started but never finished, so was interrupted, by a scheduler timeout
+    or an out-of-memory kill. A calculation currently running also appears this way.
 ``stale``
     Completed, but the model has since been redefined in the models file, so the
     results were produced by a different model.
 ``not run``
     Has no log, so was never started.
+
+Where only some cases are in the reported state, the note says how many, such as
+``2/12 cases``.
+
+Logging can be turned off with ``--no-run-log``, or by exporting
+``ML_PEG_NO_RUN_LOG=1``. The environment variable is what reaches benchmarks that
+dvc runs in a subprocess, which the pytest option cannot.

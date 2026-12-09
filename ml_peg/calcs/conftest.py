@@ -37,6 +37,24 @@ if TYPE_CHECKING:
 MODEL_PARAMS = ("mlip", "model_name")
 
 
+def _case(item: Item) -> str:
+    """
+    Get the case a test is logged under.
+
+    Parameters
+    ----------
+    item
+        Test being logged.
+
+    Returns
+    -------
+    str
+        Node id of the test, without the script it is defined in, which the log
+        already identifies.
+    """
+    return item.nodeid.split("::", 1)[-1]
+
+
 @fixture(autouse=True)
 def release_gpu_memory() -> Iterator[None]:
     """
@@ -113,7 +131,7 @@ class RunLogger:
 
     def __init__(self) -> None:
         """Initialise an empty record of in-progress runs."""
-        self.log_paths: dict[str, Path] = {}
+        self.log_paths: dict[str, tuple[Path, str]] = {}
         self.warnings: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
         self.errors: dict[str, dict[str, str]] = {}
         self.statuses: dict[str, Status] = {}
@@ -186,8 +204,10 @@ class RunLogger:
         if target is None:
             return
         out_path, model_name, benchmark, params = target
+        # Logged under the node id, so that each parametrised case, and each test
+        # function in the same benchmark, keeps its own result
         self.log_paths[item.nodeid] = start_run(
-            out_path, model_name, benchmark, params or None
+            out_path, model_name, benchmark, params or None, case=_case(item)
         )
 
     def pytest_warning_recorded(
@@ -299,12 +319,13 @@ class RunLogger:
         nodeid
             Identifier of the test that ran.
         """
-        path = self.log_paths.pop(nodeid, None)
+        logged = self.log_paths.pop(nodeid, None)
         warning_counts = self.warnings.pop(nodeid, Counter())
         error = self.errors.pop(nodeid, None)
         status = self.statuses.pop(nodeid, "failed")
-        if path is not None:
-            end_run(path, status, error, warning_counts)
+        if logged is not None:
+            path, case = logged
+            end_run(path, case, status, error, warning_counts)
 
 
 def pytest_configure(config: Config) -> None:

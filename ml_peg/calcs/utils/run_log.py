@@ -28,6 +28,14 @@ SCHEMA_VERSION = 1
 #: Name of the log file written within each model's output directory.
 RUN_LOG_NAME = "run_log.json"
 
+#: Key used for a benchmark that runs a model only once, so has no parameters to
+#: distinguish its cases by.
+DEFAULT_CASE = "default"
+
+#: States a case is reported in, worst first, so that a model running many cases is
+#: reported by the worst of them rather than by whichever finished last.
+CASE_STATES = ("failed", "incomplete", "stale", "skipped", "completed")
+
 #: Status of a calculation. A log left as "running" indicates the process died
 #: without ever reaching `end_run`, such as a scheduler timeout or an OOM kill.
 Status = Literal["running", "completed", "failed", "skipped"]
@@ -398,9 +406,34 @@ def log_path(out_path: Path | str, model_name: str) -> Path:
     return Path(out_path) / model_name / RUN_LOG_NAME
 
 
-def read_runs(out_path: Path | str, model_name: str) -> list[dict[str, Any]]:
+def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> str:
     """
-    Read every run logged for a model, oldest first.
+    Get the key a run is logged under.
+
+    Parameters
+    ----------
+    case
+        Identifier of the case, such as a pytest node id. Default is `None`,
+        deriving one from `params`.
+    params
+        Parameters distinguishing this case from others of the same benchmark and
+        model. Default is `None`.
+
+    Returns
+    -------
+    str
+        Key identifying the case within its model's log.
+    """
+    if case:
+        return case
+    if params:
+        return ",".join(f"{key}={value}" for key, value in sorted(params.items()))
+    return DEFAULT_CASE
+
+
+def read_cases(out_path: Path | str, model_name: str) -> dict[str, dict[str, Any]]:
+    """
+    Read the most recent run of each case logged for a model.
 
     Parameters
     ----------
@@ -411,30 +444,11 @@ def read_runs(out_path: Path | str, model_name: str) -> list[dict[str, Any]]:
 
     Returns
     -------
-    list[dict[str, Any]]
-        Logged runs. Empty if the model has never been run.
+    dict[str, dict[str, Any]]
+        Most recent run of each case, keyed by case. Empty if the model has never
+        been run.
     """
-    return _read_runs(log_path(out_path, model_name))
-
-
-def latest_run(out_path: Path | str, model_name: str) -> dict[str, Any] | None:
-    """
-    Read the most recent run logged for a model.
-
-    Parameters
-    ----------
-    out_path
-        Output directory of the benchmark, containing one directory per model.
-    model_name
-        Name of the model.
-
-    Returns
-    -------
-    dict[str, Any] | None
-        Most recent run, or `None` if the model has never been run.
-    """
-    runs = read_runs(out_path, model_name)
-    return runs[-1] if runs else None
+    return _read_cases(log_path(out_path, model_name))
 
 
 def collect_runs(
@@ -442,9 +456,13 @@ def collect_runs(
     test: str = "*",
     models: str | None = None,
     models_file: Path | str | None = None,
-) -> dict[str, dict[str, dict[str, Any] | None]]:
+) -> dict[str, dict[str, dict[str, dict[str, Any]]]]:
     """
-    Read the most recent run of each model, for each matching benchmark.
+    Read every case run by each model, for each matching benchmark.
+
+    Benchmarks are often parametrised over more than the model, so each model's
+    cases are reported separately rather than reduced to one outcome, which would
+    let a later case hide an earlier failure.
 
     Models that have been run but are no longer defined are included, so results
     left behind by a since-removed model are still visible, and may be selected by
@@ -465,9 +483,9 @@ def collect_runs(
 
     Returns
     -------
-    dict[str, dict[str, dict[str, Any] | None]]
-        Most recent run of each model, keyed by benchmark then model. `None` where
-        a model has never been run.
+    dict[str, dict[str, dict[str, dict[str, Any]]]]
+        Most recent run of each case, keyed by benchmark, model then case. Empty
+        where a model has never been run.
     """
     from ml_peg.models.get_models import get_model_names
 
@@ -482,7 +500,7 @@ def collect_runs(
     if selected is not None:
         defined = [name for name in defined if name in selected]
 
-    runs: dict[str, dict[str, dict[str, Any] | None]] = {}
+    runs: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
     matched: set[str] = set(defined)
     for script in sorted(CALCS_ROOT.glob(f"{category}/{test}/calc_*.py")):
         benchmark = benchmark_id(script)
@@ -497,7 +515,7 @@ def collect_runs(
 
         # Defined models first, so the table reads in the order models are listed
         names = dict.fromkeys((*defined, *logged))
-        runs[benchmark] = {name: latest_run(out_path, name) for name in names}
+        runs[benchmark] = {name: read_cases(out_path, name) for name in names}
 
     if selected is not None and (unknown := sorted(selected - matched)):
         warnings.warn(
@@ -506,6 +524,66 @@ def collect_runs(
         )
 
     return runs
+
+
+def summarise_cases(
+    cases: dict[str, dict[str, Any]], models_file: Path | str | None = None
+) -> tuple[Counter[str], dict[str, Any] | None]:
+    """
+    Count the state of every case a model ran, worst first.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    tuple[Counter[str], dict[str, Any] | None]
+        Number of cases in each state, and the first case in the worst state, to
+        report as the reason the model is in that state.
+    """
+    states = Counter(_case_state(run, models_file) for run in cases.values())
+
+    worst = next((state for state in CASE_STATES if states[state]), None)
+    example = next(
+        (
+            run
+            for run in cases.values()
+            if _case_state(run, models_file) == worst and worst is not None
+        ),
+        None,
+    )
+    return states, example
+
+
+def _case_state(run: dict[str, Any], models_file: Path | str | None = None) -> str:
+    """
+    Get the state of a single case.
+
+    Parameters
+    ----------
+    run
+        Logged run of one case.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    str
+        State of the case, as one of `CASE_STATES`.
+    """
+    status = run.get("status")
+    if status == "running":
+        # Nothing finalised the case, so it was interrupted, unless still running
+        return "incomplete"
+    if status == "completed" and is_stale(run, models_file):
+        return "stale"
+    return status if status in CASE_STATES else "failed"
 
 
 def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool:
@@ -531,9 +609,9 @@ def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool
     return logged != model_config(run["model"], models_file).get("config_sha256")
 
 
-def _read_runs(path: Path) -> list[dict[str, Any]]:
+def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
     """
-    Read previously logged runs.
+    Read previously logged cases.
 
     Parameters
     ----------
@@ -542,20 +620,21 @@ def _read_runs(path: Path) -> list[dict[str, Any]]:
 
     Returns
     -------
-    list[dict[str, Any]]
-        Logged runs, oldest first. Empty if the log is missing or unreadable.
+    dict[str, dict[str, Any]]
+        Most recent run of each case, keyed by case. Empty if the log is missing
+        or unreadable.
     """
     try:
         log = json.loads(path.read_text(encoding="utf8"))
     except (OSError, json.JSONDecodeError):
-        return []
-    runs = log.get("runs", []) if isinstance(log, dict) else []
-    return runs if isinstance(runs, list) else []
+        return {}
+    cases = log.get("cases", {}) if isinstance(log, dict) else {}
+    return cases if isinstance(cases, dict) else {}
 
 
-def _write_runs(path: Path, runs: list[dict[str, Any]]) -> None:
+def _write_cases(path: Path, cases: dict[str, dict[str, Any]]) -> None:
     """
-    Write runs to a log, replacing it atomically.
+    Write cases to a log, replacing it atomically.
 
     A partially written log would be unreadable by analysis, so the replacement is
     staged in the same directory and moved into place.
@@ -564,11 +643,11 @@ def _write_runs(path: Path, runs: list[dict[str, Any]]) -> None:
     ----------
     path
         Path to the run log.
-    runs
-        Logged runs, oldest first.
+    cases
+        Most recent run of each case, keyed by case.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    log = {"schema_version": SCHEMA_VERSION, "runs": runs}
+    log = {"schema_version": SCHEMA_VERSION, "cases": cases}
     with NamedTemporaryFile(
         "w", encoding="utf8", dir=path.parent, delete=False
     ) as file:
@@ -582,13 +661,17 @@ def start_run(
     model_name: str,
     benchmark: str | None = None,
     params: dict[str, Any] | None = None,
-) -> Path:
+    case: str | None = None,
+) -> tuple[Path, str]:
     """
     Record the start of a calculation.
 
     The run is logged as "running" before the calculation begins, so a run killed
     without warning, such as by a scheduler timeout, is still distinguishable from
     one that was never started.
+
+    Each case is logged under its own key, replacing whatever was recorded for it
+    before, so a re-run updates its own result rather than appending to a history.
 
     Parameters
     ----------
@@ -601,34 +684,38 @@ def start_run(
     params
         Parameters distinguishing this run from others of the same benchmark and
         model, such as a pressure index. Default is `None`.
+    case
+        Identifier of the case, such as a pytest node id. Default is `None`,
+        deriving one from `params`.
 
     Returns
     -------
-    Path
-        Path to the run log, to be passed to `end_run`.
+    tuple[Path, str]
+        Path to the run log and the case logged, to be passed to `end_run`.
     """
     out_path = Path(out_path)
     path = log_path(out_path, model_name)
-    runs = _read_runs(path)
-    runs.append(
-        {
-            "benchmark": benchmark if benchmark else benchmark_id(out_path.parent),
-            "model": model_name,
-            "params": params or {},
-            "status": "running",
-            "started": _timestamp(),
-            "finished": None,
-            "duration_s": None,
-            "environment": _static_environment(),
-            "model_config": model_config(model_name),
-        }
-    )
-    _write_runs(path, runs)
-    return path
+    case = case_id(case, params)
+
+    cases = _read_cases(path)
+    cases[case] = {
+        "benchmark": benchmark if benchmark else benchmark_id(out_path.parent),
+        "model": model_name,
+        "params": params or {},
+        "status": "running",
+        "started": _timestamp(),
+        "finished": None,
+        "duration_s": None,
+        "environment": _static_environment(),
+        "model_config": model_config(model_name),
+    }
+    _write_cases(path, cases)
+    return path, case
 
 
 def end_run(
     path: Path,
+    case: str,
     status: Status,
     error: dict[str, str] | None = None,
     warning_counts: Counter[tuple[str, str]] | None = None,
@@ -636,13 +723,15 @@ def end_run(
     """
     Record the end of a calculation.
 
-    Updates the run started by `start_run`, so a failure during teardown can replace
-    an already recorded outcome.
+    Updates the case started by `start_run`, rather than whichever was logged last,
+    so overlapping runs of the same model do not finalise each other.
 
     Parameters
     ----------
     path
         Path to the run log, as returned by `start_run`.
+    case
+        Case to finalise, as returned by `start_run`.
     status
         Outcome of the run.
     error
@@ -651,12 +740,12 @@ def end_run(
     warning_counts
         Number of times each (category, message) pair was warned. Default is `None`.
     """
-    runs = _read_runs(path)
-    if not runs:
-        warnings.warn(f"No run to finalise in {path}", stacklevel=2)
+    cases = _read_cases(path)
+    run = cases.get(case)
+    if run is None:
+        warnings.warn(f"No run to finalise for '{case}' in {path}", stacklevel=2)
         return
 
-    run = runs[-1]
     finished = datetime.now(timezone.utc)
     run["status"] = status
     run["finished"] = finished.isoformat(timespec="seconds")
@@ -672,7 +761,7 @@ def end_run(
     if device := _device():
         run["environment"]["device"] = device
 
-    _write_runs(path, runs)
+    _write_cases(path, cases)
 
 
 @contextmanager
@@ -681,6 +770,7 @@ def log_run(
     model_name: str,
     benchmark: str | None = None,
     params: dict[str, Any] | None = None,
+    case: str | None = None,
 ) -> Iterator[None]:
     """
     Log a calculation that pytest does not run directly, such as a zntrack node.
@@ -700,6 +790,9 @@ def log_run(
     params
         Parameters distinguishing this run from others of the same benchmark and
         model. Default is `None`.
+    case
+        Identifier of the case, distinguishing blocks that log the same model for
+        the same benchmark. Default is `None`, deriving one from `params`.
 
     Yields
     ------
@@ -712,7 +805,7 @@ def log_run(
         yield
         return
 
-    path = start_run(out_path, model_name, benchmark, params)
+    path, case = start_run(out_path, model_name, benchmark, params, case)
     counts: Counter[tuple[str, str]] = Counter()
 
     with warnings.catch_warnings(record=True) as recorded:
@@ -726,6 +819,7 @@ def log_run(
             )
             end_run(
                 path,
+                case,
                 "failed",
                 format_error(
                     type(exc).__name__, str(exc), traceback_module.format_exc()
@@ -747,4 +841,4 @@ def log_run(
             warning.lineno,
         )
 
-    end_run(path, "completed", warning_counts=counts)
+    end_run(path, case, "completed", warning_counts=counts)

@@ -13,14 +13,14 @@ import yaml
 
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
+    DEFAULT_CASE,
     collect_runs,
     end_run,
     format_error,
     is_stale,
-    latest_run,
     log_path,
     model_config,
-    read_runs,
+    read_cases,
     start_run,
 )
 from ml_peg.cli.cli import app, describe_run, format_duration, format_timestamp
@@ -92,12 +92,12 @@ def logged_runs(fake_model_names):
     out_path = TEMPORARY_BENCHMARK / "outputs"
 
     end_run(
-        start_run(out_path, "model_1", BENCHMARK_ID),
+        *start_run(out_path, "model_1", BENCHMARK_ID),
         "completed",
         warning_counts=Counter({("UserWarning", "system 3 failed"): 7}),
     )
     end_run(
-        start_run(out_path, "model_2", BENCHMARK_ID),
+        *start_run(out_path, "model_2", BENCHMARK_ID),
         "failed",
         format_error("RuntimeError", "CUDA out of memory"),
     )
@@ -130,23 +130,23 @@ def status(*options: str) -> str:
     return " ".join(sub(r"[─-╿]", " ", result.output).split())
 
 
-def test_read_runs(tmp_path):
+def test_read_cases(tmp_path):
     """
-    Test reading back logged runs.
+    Test reading back logged cases.
 
     Parameters
     ----------
     tmp_path
         Pytest temporary directory fixture.
     """
-    assert read_runs(tmp_path, "model") == []
-    assert latest_run(tmp_path, "model") is None
+    assert read_cases(tmp_path, "model") == {}
 
-    end_run(start_run(tmp_path, "model"), "failed")
-    end_run(start_run(tmp_path, "model"), "completed")
+    end_run(*start_run(tmp_path, "model", params={"index": 0}), "failed")
+    end_run(*start_run(tmp_path, "model", params={"index": 1}), "completed")
 
-    assert len(read_runs(tmp_path, "model")) == 2
-    assert latest_run(tmp_path, "model")["status"] == "completed"
+    cases = read_cases(tmp_path, "model")
+    assert list(cases) == ["index=0", "index=1"]
+    assert cases["index=0"]["status"] == "failed"
 
 
 def test_collect_runs(logged_runs):
@@ -164,9 +164,11 @@ def test_collect_runs(logged_runs):
     models = runs[BENCHMARK_ID]
     # Defined models are listed first, then any that have been run since removed
     assert list(models) == ["model_1", "model_2", "model_3", "removed_model"]
-    assert models["model_1"]["status"] == "completed"
-    assert models["model_2"]["status"] == "failed"
-    assert models["removed_model"]["status"] == "running"
+    assert models["model_1"][DEFAULT_CASE]["status"] == "completed"
+    assert models["model_2"][DEFAULT_CASE]["status"] == "failed"
+    assert models["removed_model"][DEFAULT_CASE]["status"] == "running"
+    # A model that has never been run has no cases at all
+    assert models["model_3"] == {}
 
 
 def test_collect_runs_selects_models(logged_runs):
@@ -231,7 +233,7 @@ def test_is_stale(logged_runs):
     logged_runs
         Output directory of the temporary benchmark.
     """
-    run = latest_run(logged_runs, "model_1")
+    run = read_cases(logged_runs, "model_1")[DEFAULT_CASE]
     # Fake models have no configuration to compare against
     assert not is_stale(run)
 
@@ -277,15 +279,51 @@ def test_describe_run(logged_runs):
         Output directory of the temporary benchmark.
     """
     assert describe_run(None) == ("not run", "")
-    assert describe_run(latest_run(logged_runs, "model_1")) == ("completed", "")
+    assert describe_run({}) == ("not run", "")
+    assert describe_run(read_cases(logged_runs, "model_1")) == ("completed", "")
 
-    state, note = describe_run(latest_run(logged_runs, "model_2"))
+    state, note = describe_run(read_cases(logged_runs, "model_2"))
     assert state == "failed"
     assert note == "RuntimeError: CUDA out of memory"
 
-    state, note = describe_run(latest_run(logged_runs, "removed_model"))
+    state, note = describe_run(read_cases(logged_runs, "removed_model"))
     assert state == "incomplete"
     assert note.startswith("started ")
+
+
+def test_describe_run_many_cases(tmp_path):
+    """
+    Test that a model is reported by the worst of its cases, not the last.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    for index, status in enumerate(("failed", "completed", "completed")):
+        path, case = start_run(tmp_path, "model", params={"compound": index})
+        error = format_error("RuntimeError", "boom") if status == "failed" else None
+        end_run(path, case, status, error)
+
+    state, note = describe_run(read_cases(tmp_path, "model"))
+    assert state == "failed"
+    # The count says how much of the benchmark is in that state
+    assert note == "1/3 cases, RuntimeError: boom"
+
+
+def test_describe_run_all_cases_agree(tmp_path):
+    """
+    Test that a count is left off when every case is in the same state.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    for index in range(3):
+        end_run(*start_run(tmp_path, "model", params={"n": index}), "completed")
+
+    assert describe_run(read_cases(tmp_path, "model")) == ("completed", "")
 
 
 def test_format_duration():
@@ -330,8 +368,8 @@ def test_status_detail(logged_runs):
     output = status("--test", "tmp_status_test", "--detail")
     assert "model_2 failed" in output
     assert "RuntimeError: CUDA out of memory" in output
-    # Warnings are reported after the time and duration, as they record failures
-    assert search(r"model_1 completed \S+ \S+ \S+ 7\b", output)
+    # Cases, then time and duration, then the warnings recording partial failures
+    assert search(r"model_1 completed 1 \S+ \S+ \S+ 7\b", output)
 
     # Models that were never run are left out, as they would be most of the table
     assert "model_3" not in output
@@ -382,7 +420,7 @@ def test_status_stale(logged_runs):
     """
     path = log_path(logged_runs, "model_1")
     log = json.loads(path.read_text(encoding="utf8"))
-    log["runs"][-1]["model_config"]["config_sha256"] = "0" * 64
+    log["cases"][DEFAULT_CASE]["model_config"]["config_sha256"] = "0" * 64
     path.write_text(json.dumps(log), encoding="utf8")
 
     output = status("--test", "tmp_status_test", "--detail")
