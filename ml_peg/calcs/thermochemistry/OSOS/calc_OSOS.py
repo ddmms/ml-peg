@@ -123,8 +123,9 @@ def test_osos(mlip: tuple[str, Any]) -> None:
     results = {}
     n_failed = 0
     for atoms in tqdm(structs, desc=f"Calculating TAE using {model_name}"):
-        atoms.info["charge"] = atoms.info.get("charge", 0)
-        atoms.info["spin"] = atoms.info.get("spin", 2)
+        # extxyz parses these as np.int64, which some calculators reject
+        atoms.info["charge"] = int(atoms.info.get("charge", 0))
+        atoms.info["spin"] = int(atoms.info.get("spin", 2))
 
         try:
             pred = get_model_atomization_energy(atoms, calc, e0s)
