@@ -1708,12 +1708,15 @@ input[type="number"] {
 
 
 /* Section headings are siblings of the selectable method rows. */
-.mlpeg-reference-heading {
+.mlpeg-content .mlpeg-reference-heading {
+  display: flex;
+  align-items: center;
+  min-height: 2.5em;
   margin: 0;
-  font-size: 0.8em;
+  font-size: 1em;
   font-weight: 700;
   color: var(--mlpeg-muted);
-  padding: 0.7em 0.6em 0.2em;
+  padding: 0 0.6em;
 }
 
 /* A tall reference menu can open upwards across the sticky header. Let only
