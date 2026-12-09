@@ -9,6 +9,7 @@ from ase.io import read, write
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -98,156 +99,90 @@ def lattice_energies_raw() -> tuple[
         mlip: [] for mlip in MODELS
     }
 
-    # Flag to ensure reference data is stored only once (same for all models)
-    ref_stored = False
+    # Keyed by family, so a polymorph is filed without a branch per family
+    absolute_by_family = {
+        "Small_rigid_molecules": results_absolute_small_rigid_molecules,
+        "Carbamazepine_family": results_absolute_carbamazepine_family,
+        "Fenamate_family": results_absolute_fenamate_family,
+        "Small_drug_molecules": results_absolute_small_drug_molecule_family,
+    }
+    relative_by_family = {
+        "Small_rigid_molecules": results_relative_small_rigid_molecules,
+        "Carbamazepine_family": results_relative_carbamazepine_family,
+        "Fenamate_family": results_relative_fenamate_family,
+        "Small_drug_molecules": results_relative_small_drug_molecule_family,
+    }
 
-    # Loop through each model to compute predictions
-    for model_name in MODELS:
+    # References come from the same calculation as the systems
+    ref_dir = reference_path(CALC_PATH)
+    polymorphs: dict[str, list[str]] = {}
+    families: dict[str, list[str]] = {}
+
+    for system in systems:
+        system_dir = ref_dir / system
+        polymorphs[system] = sorted(
+            path.name for path in system_dir.glob("crystal*.xyz")
+        )
+        families[system] = []
+
+        energies = []
+        for filename in polymorphs[system]:
+            crystal = read(system_dir / filename, 0)
+            family = crystal.info["molecular_family"]
+            energy = crystal.info["ref"] * KJ_PER_MOL_TO_KCAL_PER_MOL
+
+            families[system].append(family)
+            energies.append(energy)
+            results["ref"].append(energy)
+            absolute_by_family[family]["ref"].append(energy)
+
+        # Relative to the most stable polymorph of this system
+        lowest = min(energies)
+        for energy, family in zip(energies, families[system], strict=True):
+            results_relative["ref"].append(energy - lowest)
+            relative_by_family[family]["ref"].append(energy - lowest)
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
 
-        # Skip if model directory doesn't exist
-        if not model_dir.exists():
-            continue
-
-        # Process each system in the benchmark
         for system in systems:
             system_dir = model_dir / system
-            # Find all crystal polymorph structure files
-            crystal_files = sorted(system_dir.glob("crystal*.xyz"))
-
-            # Find all gas-phase molecule structure files
             molecule_files = sorted(system_dir.glob("gas*.xyz"))
+            crystal_paths = [system_dir / name for name in polymorphs[system]]
 
-            # Process all gas-phase molecule structures to find minimum energy
-            molecule_energies = []
-            for molecule_file in molecule_files:
-                # Read molecule structure
-                molecule = read(system_dir / molecule_file, 0)
+            # Energies are relative to the most stable polymorph, so one missing
+            # leaves the rest of that system with nothing to measure against
+            if not molecule_files or not all(p.is_file() for p in crystal_paths):
+                for family in families[system]:
+                    results[model_name].append(float("nan"))
+                    results_relative[model_name].append(float("nan"))
+                    absolute_by_family[family][model_name].append(float("nan"))
+                    relative_by_family[family][model_name].append(float("nan"))
+                continue
 
-                # Extract energy from structure
-                molecule_energy = molecule.get_potential_energy()
-                molecule_energies.append(molecule_energy)
+            # Lowest gas-phase energy is the reference for the lattice energy
+            lowest_molecule_energy = min(
+                read(path, 0).get_potential_energy() for path in molecule_files
+            )
 
-            # Use lowest molecule energy as reference for lattice energy calculation
-            lowest_molecule_energy = min(molecule_energies)
+            energies = []
+            for path, family in zip(crystal_paths, families[system], strict=True):
+                crystal = read(path, 0)
 
-            # Calculate lattice energies for all polymorphs (only read files once)
-            lattice_energies_list = []
-            reference_lattice_energies = []
-            lattice_energies_families = []
-            reference_lattice_energies_families = []
-
-            for crystal_file in crystal_files:
-                # Read crystal structure once
-                crystal = read(system_dir / crystal_file, 0)
-
-                # Get crystal energy and number of molecules per unit cell
-                crystal_energy = crystal.get_potential_energy()
-                num_molecules = crystal.info["num_molecules"]
-
-                # Calculate lattice energy
                 # E_lattice = (E_crystal / n_molecules) - E_molecule
-                lattice_energy = (
-                    crystal_energy / num_molecules
-                ) - lowest_molecule_energy
+                energy = (
+                    crystal.get_potential_energy() / crystal.info["num_molecules"]
+                    - lowest_molecule_energy
+                ) * EV_TO_KCAL_PER_MOL
 
-                # Convert from eV to kcal/mol
-                lattice_energy_kcal = lattice_energy * EV_TO_KCAL_PER_MOL
+                energies.append(energy)
+                results[model_name].append(energy)
+                absolute_by_family[family][model_name].append(energy)
 
-                # Store for absolute energies
-                results[model_name].append(lattice_energy_kcal)
-                lattice_energies_list.append(lattice_energy_kcal)
-
-                # Track family for later per-family relative calculations
-                family = crystal.info["molecular_family"]
-                ref_energy = crystal.info["ref"] * KJ_PER_MOL_TO_KCAL_PER_MOL
-                lattice_energies_families.append(family)
-                reference_lattice_energies_families.append(family)
-
-                # Store by-family absolute energies (reference once)
-                if family == "Small_rigid_molecules":
-                    results_absolute_small_rigid_molecules[model_name].append(
-                        lattice_energy_kcal
-                    )
-                    if not ref_stored:
-                        results_absolute_small_rigid_molecules["ref"].append(ref_energy)
-
-                elif family == "Carbamazepine_family":
-                    results_absolute_carbamazepine_family[model_name].append(
-                        lattice_energy_kcal
-                    )
-                    if not ref_stored:
-                        results_absolute_carbamazepine_family["ref"].append(ref_energy)
-
-                elif family == "Fenamate_family":
-                    results_absolute_fenamate_family[model_name].append(
-                        lattice_energy_kcal
-                    )
-                    if not ref_stored:
-                        results_absolute_fenamate_family["ref"].append(ref_energy)
-
-                elif family == "Small_drug_molecules":
-                    results_absolute_small_drug_molecule_family[model_name].append(
-                        lattice_energy_kcal
-                    )
-                    if not ref_stored:
-                        results_absolute_small_drug_molecule_family["ref"].append(
-                            ref_energy
-                        )
-
-                # Store reference data only once (same for all models)
-                if not ref_stored:
-                    results["ref"].append(ref_energy)
-                    reference_lattice_energies.append(ref_energy)
-
-            # Find most stable polymorph (minimum lattice energy) for this model
-            min_mlip_lattice_energy = min(lattice_energies_list)
-
-            # Calculate relative energies: E_rel = E_polymorph - E_most_stable
-            for le, fam in zip(
-                lattice_energies_list, lattice_energies_families, strict=False
-            ):
-                rel_val = le - min_mlip_lattice_energy
-                results_relative[model_name].append(rel_val)
-                if fam == "Small_rigid_molecules":
-                    results_relative_small_rigid_molecules[model_name].append(rel_val)
-                elif fam == "Carbamazepine_family":
-                    results_relative_carbamazepine_family[model_name].append(rel_val)
-                elif fam == "Fenamate_family":
-                    results_relative_fenamate_family[model_name].append(rel_val)
-                elif fam == "Small_drug_molecules":
-                    results_relative_small_drug_molecule_family[model_name].append(
-                        rel_val
-                    )
-
-            # Process reference relative energies only once
-            if not ref_stored:
-                # Find most stable reference polymorph
-                min_ref_lattice_energy = min(reference_lattice_energies)
-
-                # Calculate relative energies for reference data
-                for rle, fam in zip(
-                    reference_lattice_energies,
-                    reference_lattice_energies_families,
-                    strict=False,
-                ):
-                    rel_ref_val = rle - min_ref_lattice_energy
-                    results_relative["ref"].append(rel_ref_val)
-                    if fam == "Small_rigid_molecules":
-                        results_relative_small_rigid_molecules["ref"].append(
-                            rel_ref_val
-                        )
-                    elif fam == "Carbamazepine_family":
-                        results_relative_carbamazepine_family["ref"].append(rel_ref_val)
-                    elif fam == "Fenamate_family":
-                        results_relative_fenamate_family["ref"].append(rel_ref_val)
-                    elif fam == "Small_drug_molecules":
-                        results_relative_small_drug_molecule_family["ref"].append(
-                            rel_ref_val
-                        )
-
-        # Mark reference data as stored after processing first model
-        ref_stored = True
+            lowest = min(energies)
+            for energy, family in zip(energies, families[system], strict=True):
+                results_relative[model_name].append(energy - lowest)
+                relative_by_family[family][model_name].append(energy - lowest)
 
     return (
         results,

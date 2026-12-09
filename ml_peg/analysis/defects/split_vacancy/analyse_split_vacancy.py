@@ -13,6 +13,7 @@ from scipy.stats import spearmanr
 from tqdm.auto import tqdm
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_violin
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -213,6 +214,10 @@ def build_results(
     # over the full dataset, so every model (and the hoverdata) aligns with it,
     # and models that weren't run (or are missing a pair) report NaN.
     mock_dir = functional_path / "mock"
+
+    # A model that did not finish would otherwise be scored on the pairs it did
+    ran = completed_models(functional_path, MODELS)
+
     for _, _, _, mock_nv_path, mock_sv_path in tqdm(
         list(iter_mock_pairs(functional_path))
     ):
@@ -228,7 +233,7 @@ def build_results(
         )
 
         rel_path = mock_nv_path.parent.relative_to(mock_dir)
-        for model_name in MODELS:
+        for model_name in ran:
             model_cation_dir = functional_path / model_name / rel_path
             nv_xyz_path = model_cation_dir / "normal_vacancy.xyz"
             sv_xyz_path = model_cation_dir / "split_vacancy.xyz"

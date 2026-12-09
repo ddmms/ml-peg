@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mape
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -62,9 +63,13 @@ def gather_metric_values(entries: list[tuple[str, str]]) -> dict[str, list]:
         score, same as any other failed evaluation.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
+    # References come from the same calculation as the entries
+    ref_dir = reference_path(CALC_PATH)
+    for system, key in entries:
+        results["ref"].append(read(ref_dir / f"{system}.extxyz").info[f"ref_{key}"])
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
         for system, key in entries:
             struct_file = model_dir / f"{system}.extxyz"
@@ -74,14 +79,6 @@ def gather_metric_values(entries: list[tuple[str, str]]) -> dict[str, list]:
 
             atoms = read(struct_file)
             results[model_name].append(atoms.info.get(key, np.nan))
-            if not ref_stored:
-                results["ref"].append(atoms.info[f"ref_{key}"])
-
-        if not ref_stored:
-            if len(results["ref"]) == len(entries):
-                ref_stored = True
-            else:
-                results["ref"] = []
 
     return results
 

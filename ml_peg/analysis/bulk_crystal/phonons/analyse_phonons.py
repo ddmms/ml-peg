@@ -18,6 +18,7 @@ from sklearn.metrics import f1_score
 from tqdm import tqdm
 
 from ml_peg.analysis.utils.decorators import build_table, cell_to_scatter
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -299,7 +300,9 @@ def phonon_stats() -> dict[str, dict[str, Any]]:
 
     stats: dict[str, dict[str, Any]] = {}
 
-    for model_name in tqdm(MODELS, desc="Processing models"):
+    for model_name in tqdm(
+        completed_models(CALC_PATH, MODELS), desc="Processing models"
+    ):
         print(f"\n Processing model: {model_name}")
         model_dir = CALC_PATH / model_name
 

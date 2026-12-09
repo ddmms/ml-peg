@@ -14,6 +14,7 @@ from ase.io import read
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -109,18 +110,20 @@ def barrier_heights() -> dict[str, list]:
         Dictionary of all reference and predicted barrier heights.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
     system_names = SYSTEM_INFO["filenames"]
-    for model_name in MODELS:
+
+    # References come from the same calculation as the system names
+    ref_dir = reference_path(CALC_PATH)
+    for system_name in system_names:
+        atoms = read(ref_dir / f"{system_name}.xyz", index="0")
+        results["ref"].append(atoms.info["ref_forward_barrier"] * EV_TO_KCAL)
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
-        if not model_dir.exists():
-            results[model_name] = [float("nan")] * len(system_names)
-            continue
 
         for system_name in system_names:
             model_forward_barrier = 0
-            ref_forward_barrier = 0
 
             struct_path = model_dir / f"{system_name}.xyz"
             if not struct_path.exists():
@@ -132,17 +135,8 @@ def barrier_heights() -> dict[str, list]:
             for struct in atoms[1:]:
                 model_forward_barrier -= struct.info["model_energy"]
 
-            ref_forward_barrier = atoms[0].info["ref_forward_barrier"]
-
             results[model_name].append(model_forward_barrier * EV_TO_KCAL)
-            if not ref_stored:
-                results["ref"].append(ref_forward_barrier * EV_TO_KCAL)
 
-        if not ref_stored:
-            if len(results["ref"]) == len(SYSTEM_INFO["filenames"]):
-                ref_stored = True
-            else:
-                results["ref"] = []
     return results
 
 

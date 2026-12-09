@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -55,9 +56,15 @@ def gather_strain_energies() -> dict[str, list]:
         evaluation.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
+    # References come from the same calculation as the systems
+    ref_dir = reference_path(CALC_PATH)
+    for system in SYSTEMS:
+        results["ref"].append(
+            read(ref_dir / f"{system}.extxyz").info["ref_strain_energy_ev_per_atom"]
+        )
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
         for system in SYSTEMS:
             struct_file = model_dir / f"{system}.extxyz"
@@ -69,14 +76,6 @@ def gather_strain_energies() -> dict[str, list]:
             results[model_name].append(
                 atoms.info.get("strain_energy_ev_per_atom", np.nan)
             )
-            if not ref_stored:
-                results["ref"].append(atoms.info["ref_strain_energy_ev_per_atom"])
-
-        if not ref_stored:
-            if len(results["ref"]) == len(SYSTEMS):
-                ref_stored = True
-            else:
-                results["ref"] = []
 
     return results
 
