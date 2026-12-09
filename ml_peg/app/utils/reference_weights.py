@@ -182,6 +182,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                         options=options,
                         value=[],
                         multi=True,
+                        maxHeight=600,
                         id="reference-picker",
                         placeholder="All reference levels",
                         persistence=True,
