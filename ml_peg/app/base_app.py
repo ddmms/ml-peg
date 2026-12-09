@@ -216,6 +216,54 @@ class BaseApp(ABC):
                 f"Unable to read elements lists for {self.name}: {err}", stacklevel=2
             )
 
+    @property
+    def partial_elements(self) -> list[set[str]] | None:
+        """
+        Elements of each system, for benchmarks supporting partial filtering.
+
+        Returns
+        -------
+        list[set[str]] | None
+            Elements present in each system, or `None` if `info.json` records
+            elements for the benchmark as a whole rather than per system.
+        """
+        try:
+            elements = self.info["elements"]
+            if not isinstance(elements[0], list):
+                return None
+            return [set(system_elements) for system_elements in elements]
+        except (AttributeError, KeyError, TypeError, IndexError) as err:
+            warnings.warn(
+                f"Unable to read per-system elements for {self.name}: {err}",
+                stacklevel=2,
+            )
+            return None
+
+    def recompute_metrics(
+        self, keep: list[bool]
+    ) -> dict[str, dict[str, float | None]] | None:
+        """
+        Recompute metrics over the systems a filter keeps.
+
+        Overriding this opts a benchmark into partial filtering, rather than being
+        blanked whenever a deselected element appears anywhere in it. See
+        `ml_peg.app.utils.filtering` for recovering the values to pass back through
+        the analysis' own metric function.
+
+        Parameters
+        ----------
+        keep
+            Whether to keep each system, aligned with `partial_elements`.
+
+        Returns
+        -------
+        dict[str, dict[str, float | None]] | None
+            Metric values keyed by metric name then model name, as returned by the
+            analysis. `None` if the benchmark cannot be partially filtered, in
+            which case it is blanked as usual.
+        """
+        return None
+
     def filter_table(self, filter_elements: list[str] | None) -> dict[str, dict]:
         """
         Filter data by elements.
@@ -239,16 +287,36 @@ class BaseApp(ABC):
         table_data = deepcopy(self.table.data)
 
         # Get overlap of deselected elements with each system's elements
-        if bool(self.elements & filter_elements):
-            for row in table_data:
-                for metric in self.metrics:
-                    row[metric] = None
-        else:
+        if not bool(self.elements & filter_elements):
             for current_row, original_row in zip(
                 table_data, self.original_data, strict=True
             ):
                 for metric in self.metrics:
                     current_row[metric] = original_row[metric]
+            return table_data
+
+        # Some systems may survive a filter that the benchmark as a whole does not
+        new_metrics = None
+        partial_elements = self.partial_elements
+        if partial_elements is not None:
+            keep = [
+                not bool(elements & filter_elements) for elements in partial_elements
+            ]
+            if any(keep):
+                new_metrics = self.recompute_metrics(keep)
+
+        if new_metrics is None:
+            for row in table_data:
+                for metric in self.metrics:
+                    row[metric] = None
+            return table_data
+
+        for row in table_data:
+            # Rows are keyed by display name, which may differ from the model name
+            # the analysis uses (e.g. mace-mp-0a-D3 against mace-mp-0a)
+            model = row.get("id", row["MLIP"])
+            for metric in self.metrics:
+                row[metric] = new_metrics.get(metric, {}).get(model)
 
         return table_data
 
