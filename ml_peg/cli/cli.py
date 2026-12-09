@@ -15,6 +15,8 @@ from ml_peg.calcs import CALCS_ROOT
 from ml_peg.cli.profile import register_profile_command
 
 if TYPE_CHECKING:
+    from collections import Counter
+
     from rich.table import Table
 
 
@@ -536,15 +538,20 @@ def format_timestamp(timestamp: str | None) -> str:
 
 
 def describe_run(
-    run: dict | None, models_file: Path | str | None = None
+    cases: dict[str, dict] | None, models_file: Path | str | None = None
 ) -> tuple[str, str]:
     """
-    Describe the state of a run, and why it is in that state.
+    Describe the state of every case a model ran, and why it is in that state.
+
+    A benchmark is often parametrised over more than the model, so a model is
+    reported by the worst of its cases. Reporting only the last would let a case
+    that succeeded hide one that failed.
 
     Parameters
     ----------
-    run
-        Most recent logged run, or `None` if the calculation has never been run.
+    cases
+        Most recent run of each case, keyed by case. Empty or `None` if the
+        calculation has never been run.
     models_file
         Path to model definitions YAML file to judge staleness against. Default is
         `None`, using models.yml.
@@ -554,22 +561,67 @@ def describe_run(
     tuple[str, str]
         State to report, and a note explaining it.
     """
-    from ml_peg.calcs.utils.run_log import is_stale
+    from ml_peg.calcs.utils.run_log import summarise_cases
 
-    if run is None:
+    if not cases:
         return "not run", ""
 
-    status = run["status"]
-    if status == "running":
-        # Nothing finalised the run, so it was interrupted, unless still in progress
-        return "incomplete", f"started {format_timestamp(run.get('started'))}"
-    if status == "failed":
-        error = run.get("error") or {}
+    states, example = summarise_cases(cases, models_file)
+    state = _worst_state(states)
+    return state, _case_note(state, states, example)
+
+
+def _worst_state(states: Counter) -> str:
+    """
+    Get the state a model is reported in, given the state of each of its cases.
+
+    Parameters
+    ----------
+    states
+        Number of cases in each state.
+
+    Returns
+    -------
+    str
+        Worst state any of the model's cases is in.
+    """
+    from ml_peg.calcs.utils.run_log import CASE_STATES
+
+    return next(state for state in CASE_STATES if states[state])
+
+
+def _case_note(state: str, states: Counter, example: dict | None) -> str:
+    """
+    Explain why a model is in the state it is.
+
+    Parameters
+    ----------
+    state
+        State the model is reported in.
+    states
+        Number of cases in each state.
+    example
+        A case in that state, to report the reason from.
+
+    Returns
+    -------
+    str
+        Note explaining the state, naming how many cases are in it if not all are.
+    """
+    total = sum(states.values())
+    count = states[state]
+    # Only worth saying when the model did not run as one case, or not all agree
+    prefix = f"{count}/{total} cases, " if total > 1 and count < total else ""
+
+    if state == "failed" and example:
+        error = example.get("error") or {}
         message = " ".join(str(error.get("message", "")).split())
-        return "failed", f"{error.get('type', 'error')}: {message[:60]}"
-    if status == "completed" and is_stale(run, models_file):
-        return "stale", "model definition changed since run"
-    return status, ""
+        return f"{prefix}{error.get('type', 'error')}: {message[:60]}"
+    if state == "incomplete" and example:
+        return f"{prefix}started {format_timestamp(example.get('started'))}"
+    if state == "stale":
+        return f"{prefix}model definition changed since run"
+    return prefix.rstrip(", ")
 
 
 #: States a calculation is reported in, in the order they are reported.
@@ -691,7 +743,7 @@ def run_status(
 
 def _add_detail_rows(
     table: Table,
-    runs: dict[str, dict[str, dict | None]],
+    runs: dict[str, dict[str, dict[str, dict]]],
     wanted: set[str],
     models_file: Path | str | None = None,
 ) -> int:
@@ -703,7 +755,7 @@ def _add_detail_rows(
     table
         Rich table to add rows to.
     runs
-        Most recent run of each model, keyed by benchmark then model.
+        Most recent run of each case, keyed by benchmark, model then case.
     wanted
         States to report.
     models_file
@@ -717,7 +769,10 @@ def _add_detail_rows(
     """
     table.add_column("Category")
     table.add_column("Test", overflow="fold")
-    for column in ("Model", "State", "Finished", "Duration"):
+    for column in ("Model", "State"):
+        table.add_column(column)
+    table.add_column("Cases", justify="right")
+    for column in ("Finished", "Duration"):
         table.add_column(column)
     table.add_column("Warnings", justify="right")
     table.add_column("Note")
@@ -726,8 +781,8 @@ def _add_detail_rows(
     previous = None
     for benchmark, models in runs.items():
         category, _, test = benchmark.partition("/")
-        for model_name, run in models.items():
-            run_state, note = describe_run(run, models_file)
+        for model_name, cases in models.items():
+            run_state, note = describe_run(cases, models_file)
             if run_state not in wanted:
                 hidden += 1
                 continue
@@ -737,21 +792,77 @@ def _add_detail_rows(
                 table.add_section()
 
             # Only name the benchmark on its first row, so models read as a group
-            warnings = (run or {}).get("warnings") or {}
             colour = STATE_COLOURS.get(run_state)
             table.add_row(
                 category if new_category else "",
                 test if previous is None or (category, test) != previous else "",
                 model_name,
                 f"[{colour}]{run_state}[/]" if colour else run_state,
-                format_timestamp((run or {}).get("finished")),
-                format_duration((run or {}).get("duration_s")),
-                str(warnings.get("total", "")) if run else "",
+                str(len(cases)) if cases else "",
+                format_timestamp(_last_finished(cases)),
+                format_duration(_total_duration(cases)),
+                str(_total_warnings(cases) or ""),
                 note,
             )
             previous = (category, test)
 
     return hidden
+
+
+def _last_finished(cases: dict[str, dict] | None) -> str | None:
+    """
+    Get the time the last of a model's cases finished.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+
+    Returns
+    -------
+    str | None
+        Latest timestamp recorded, or `None` if no case has finished.
+    """
+    finished = [run.get("finished") for run in (cases or {}).values()]
+    return max((stamp for stamp in finished if stamp), default=None)
+
+
+def _total_duration(cases: dict[str, dict] | None) -> float | None:
+    """
+    Get how long all of a model's cases took together.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+
+    Returns
+    -------
+    float | None
+        Total duration in seconds, or `None` if no case recorded one.
+    """
+    durations = [run.get("duration_s") for run in (cases or {}).values()]
+    recorded = [seconds for seconds in durations if isinstance(seconds, int | float)]
+    return sum(recorded) if recorded else None
+
+
+def _total_warnings(cases: dict[str, dict] | None) -> int:
+    """
+    Count the warnings raised across all of a model's cases.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+
+    Returns
+    -------
+    int
+        Total number of warnings recorded.
+    """
+    return sum(
+        (run.get("warnings") or {}).get("total", 0) for run in (cases or {}).values()
+    )
 
 
 def _count(count: int) -> str:
@@ -773,7 +884,7 @@ def _count(count: int) -> str:
 
 def _add_summary_rows(
     table: Table,
-    runs: dict[str, dict[str, dict | None]],
+    runs: dict[str, dict[str, dict[str, dict]]],
     models_file: Path | str | None = None,
 ) -> None:
     """
@@ -784,7 +895,7 @@ def _add_summary_rows(
     table
         Rich table to add rows to.
     runs
-        Most recent run of each model, keyed by benchmark then model.
+        Most recent run of each case, keyed by benchmark, model then case.
     models_file
         Path to model definitions YAML file to judge staleness against. Default is
         `None`, using models.yml.
@@ -801,7 +912,10 @@ def _add_summary_rows(
     totals: Counter[str] = Counter()
     previous = None
     for benchmark, models in runs.items():
-        counts = Counter(describe_run(run, models_file)[0] for run in models.values())
+        # Each model counts once, in the worst state any of its cases is in
+        counts = Counter(
+            describe_run(cases, models_file)[0] for cases in models.values()
+        )
         totals.update(counts)
 
         category, _, test = benchmark.partition("/")

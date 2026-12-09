@@ -14,16 +14,20 @@ import pytest
 
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
+    DEFAULT_CASE,
     DISABLE_ENV_VAR,
     MAX_UNIQUE_WARNINGS,
     SCHEMA_VERSION,
     _module_version,
     benchmark_id,
+    case_id,
     end_run,
     log_path,
     log_run,
     logging_disabled,
+    read_cases,
     start_run,
+    summarise_cases,
     summarise_warnings,
 )
 
@@ -90,11 +94,32 @@ def read_run(out_path: Path, model_name: str) -> dict:
     Returns
     -------
     dict
-        Most recently logged run.
+        Only logged case, which the model must have run exactly one of.
+    """
+    cases = read_cases_json(out_path, model_name)
+    assert len(cases) == 1, f"expected one case, got {sorted(cases)}"
+    return next(iter(cases.values()))
+
+
+def read_cases_json(out_path: Path, model_name: str) -> dict:
+    """
+    Read every case logged for a model, straight from its log file.
+
+    Parameters
+    ----------
+    out_path
+        Output directory of the benchmark.
+    model_name
+        Name of the model.
+
+    Returns
+    -------
+    dict
+        Most recent run of each case, keyed by case.
     """
     log = json.loads(log_path(out_path, model_name).read_text(encoding="utf8"))
     assert log["schema_version"] == SCHEMA_VERSION
-    return log["runs"][-1]
+    return log["cases"]
 
 
 @pytest.fixture
@@ -172,7 +197,9 @@ def test_start_and_end_run(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
-    path = start_run(tmp_path, "model", "category/test", {"pressure_idx": 2})
+    path, case = start_run(tmp_path, "model", "category/test", {"pressure_idx": 2})
+    # Without an explicit case, the parameters identify it
+    assert case == "pressure_idx=2"
 
     run = read_run(tmp_path, "model")
     assert run["status"] == "running"
@@ -180,7 +207,7 @@ def test_start_and_end_run(tmp_path):
     assert run["params"] == {"pressure_idx": 2}
     assert run["finished"] is None
 
-    end_run(path, "completed")
+    end_run(path, case, "completed")
 
     run = read_run(tmp_path, "model")
     assert run["status"] == "completed"
@@ -188,9 +215,19 @@ def test_start_and_end_run(tmp_path):
     assert run["duration_s"] >= 0
 
 
-def test_runs_appended(tmp_path):
+def test_case_id():
+    """Test the key a run is logged under."""
+    assert case_id() == DEFAULT_CASE
+    assert case_id("test_x[a]") == "test_x[a]"
+    # Parameters are ordered, so the key does not depend on how they were passed
+    assert case_id(params={"b": 2, "a": 1}) == "a=1,b=2"
+    # An explicit case wins, as it distinguishes tests sharing parameters
+    assert case_id("test_x[a]", {"a": 1}) == "test_x[a]"
+
+
+def test_rerun_replaces_case(tmp_path):
     """
-    Test that re-running a calculation keeps the previous run.
+    Test that re-running a case replaces its result, rather than appending.
 
     Parameters
     ----------
@@ -198,10 +235,73 @@ def test_runs_appended(tmp_path):
         Pytest temporary directory fixture.
     """
     for status in ("failed", "completed"):
-        end_run(start_run(tmp_path, "model"), status)
+        path, case = start_run(tmp_path, "model")
+        end_run(path, case, status)
 
-    log = json.loads(log_path(tmp_path, "model").read_text(encoding="utf8"))
-    assert [run["status"] for run in log["runs"]] == ["failed", "completed"]
+    cases = read_cases_json(tmp_path, "model")
+    assert list(cases) == [DEFAULT_CASE]
+    assert cases[DEFAULT_CASE]["status"] == "completed"
+
+
+def test_cases_kept_separate(tmp_path):
+    """
+    Test that each case keeps its own result, rather than the last one winning.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    for index, status in enumerate(("failed", "failed", "completed")):
+        path, case = start_run(tmp_path, "model", params={"compound": index})
+        end_run(path, case, status)
+
+    cases = read_cases(tmp_path, "model")
+    assert [run["status"] for run in cases.values()] == [
+        "failed",
+        "failed",
+        "completed",
+    ]
+
+    # The worst case is what the model is reported as, not the one that ran last
+    states, example = summarise_cases(cases)
+    assert states == Counter({"failed": 2, "completed": 1})
+    assert example["params"] == {"compound": 0}
+
+
+def test_end_run_finalises_its_own_case(tmp_path):
+    """
+    Test that overlapping runs of one model do not finalise each other.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    first, case_a = start_run(tmp_path, "model", params={"case": "a"})
+    second, case_b = start_run(tmp_path, "model", params={"case": "b"})
+
+    # Finished out of order, as concurrent runs would be
+    end_run(first, case_a, "failed")
+    end_run(second, case_b, "completed")
+
+    cases = read_cases(tmp_path, "model")
+    assert cases[case_a]["status"] == "failed"
+    assert cases[case_b]["status"] == "completed"
+
+
+def test_end_run_unknown_case(tmp_path):
+    """
+    Test that finalising a case that was never started is reported.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    path, _ = start_run(tmp_path, "model")
+    with pytest.warns(UserWarning, match="No run to finalise for 'absent'"):
+        end_run(path, "absent", "completed")
 
 
 def test_summarise_warnings():
@@ -316,11 +416,112 @@ def test_module_version():
 
     # ase is imported and distributed under the same name
     assert _module_version("ase.io") == version("ase")
-    # fairchem is imported from fairchem.core, but distributed as fairchem-core
-    assert _module_version("fairchem.core") == version("fairchem-core")
+    # yaml is imported as yaml, but distributed as PyYAML, as mace is as mace-torch
+    assert _module_version("yaml") == version("PyYAML")
 
     assert _module_version("not_an_installed_module") is None
     assert _module_version("") is None
+
+
+#: Benchmark parametrised over more than the model, as many real ones are, where
+#: the case that runs last succeeds and the earlier ones do not.
+MULTI_CASE_SCRIPT = '''
+"""Temporary benchmark parametrised over a compound as well as a model."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+OUT_PATH = Path(r"{out_path}")
+
+
+@pytest.mark.parametrize("compound", ["c1", "c2", "c3"])
+@pytest.mark.parametrize("model_name", ["model"])
+def test_tmp_multi_case(model_name, compound):
+    """
+    Run a fake calculation that fails for every compound but the last.
+
+    Parameters
+    ----------
+    model_name
+        Name of model to use.
+    compound
+        Compound to run for.
+    """
+    if compound != "c3":
+        raise RuntimeError(f"{{compound}} blew up")
+
+
+@pytest.mark.parametrize("model_name", ["model"])
+def test_tmp_other_function(model_name):
+    """
+    Run a second calculation for the same model, as some benchmarks do.
+
+    Parameters
+    ----------
+    model_name
+        Name of model to use.
+    """
+'''
+
+
+@pytest.fixture
+def multi_case_benchmark(tmp_path):
+    """
+    Write a temporary benchmark parametrised over more than the model.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+
+    Yields
+    ------
+    Path
+        Output directory the temporary benchmark writes its logs to.
+    """
+    out_path = tmp_path / "outputs"
+    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    TEMPORARY_SCRIPT.write_text(
+        MULTI_CASE_SCRIPT.format(out_path=out_path), encoding="utf8"
+    )
+    try:
+        yield out_path
+    finally:
+        shutil.rmtree(TEMPORARY_BENCHMARK.parent)
+
+
+def test_plugin_logs_each_case(multi_case_benchmark):
+    """
+    Test that each parametrised case is logged separately.
+
+    A benchmark parametrised over more than the model runs several cases per
+    model. Logging them together would let the case that ran last decide the
+    outcome, hiding the earlier ones that failed.
+
+    Parameters
+    ----------
+    multi_case_benchmark
+        Output directory of the temporary benchmark.
+    """
+    run_benchmark(TEMPORARY_SCRIPT)
+    cases = read_cases(multi_case_benchmark, "model")
+
+    # Keyed by node id, so the second test function is kept apart from the first
+    assert sorted(cases) == [
+        "test_tmp_multi_case[model-c1]",
+        "test_tmp_multi_case[model-c2]",
+        "test_tmp_multi_case[model-c3]",
+        "test_tmp_other_function[model]",
+    ]
+    assert cases["test_tmp_multi_case[model-c1]"]["status"] == "failed"
+    assert cases["test_tmp_multi_case[model-c3]"]["status"] == "completed"
+
+    # The model is reported by its worst case, not the one that finished last
+    states, _ = summarise_cases(cases)
+    assert states == Counter({"failed": 2, "completed": 2})
 
 
 def test_plugin_disabled(benchmark):
