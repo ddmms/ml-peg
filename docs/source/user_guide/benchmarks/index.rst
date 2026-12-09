@@ -7,9 +7,11 @@ Benchmarks
 
     alloy_metallurgy
     amorphous_materials
+    aqueous_solutions
     biomolecules
     bulk_crystal
     carbon
+    clusters
     conformers
     defects
     electric_field
