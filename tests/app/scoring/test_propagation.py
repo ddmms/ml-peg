@@ -355,6 +355,9 @@ def test_global_weights_sync_and_propagate(ready_page, page_errors):
         has=page.locator('label[for="global-summary-table-Alpha Score-input"]')
     )
     category.locator("summary").click()
+    expect(
+        category.locator('label[for="global-Alpha-summary-table-B1 Score-input"]')
+    ).to_have_text("B1 [PBE+D3, r2SCAN-3c]")
     edit(page, "global-Alpha-summary-table-B1 Score-input", 3)
     stored_score(page, "Alpha-summary-table", 0.45)
     score(page, "summary-table", 0.675)
