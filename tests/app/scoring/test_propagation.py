@@ -924,6 +924,11 @@ def test_reference_selection(ready_page, page_errors):
 
     picker = page.locator("#reference-picker")
     picker.click()
+    for family in ("GGA", "GGA + U", "Meta-GGA"):
+        heading = page.get_by_role("heading", name=family, exact=True)
+        expect(heading).to_be_visible()
+        assert not heading.evaluate("el => Boolean(el.closest('label, [role=option]'))")
+    page.get_by_role("heading", name="GGA", exact=True).click()
     for group in ("PBE", "r²SCAN", "PBE+U", "PBEsol", "Unspecified"):
         expect(page.get_by_role("option", name=group, exact=True)).to_have_attribute(
             "aria-selected", "true"
@@ -934,7 +939,9 @@ def test_reference_selection(ready_page, page_errors):
         "0 metrics across 0 benchmarks"
     )
     page.locator("#reference-apply").click()
-    expect(page.locator("#reference-summary")).to_have_text("Reference level · None")
+    expect(page.locator("#reference-summary")).to_have_text(
+        "Reference level weights · None"
+    )
     page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
         'B1-table-computed-store')).every(row => row.Score === null)""")
     toggle("PBE")
@@ -968,7 +975,7 @@ def test_reference_selection(ready_page, page_errors):
         "6 metrics across 3 benchmarks"
     )
     page.locator("#reference-apply").click()
-    expect(page.locator("#reference-summary")).to_have_text("Reference level")
+    expect(page.locator("#reference-summary")).to_have_text("Reference level weights")
     stored_score(page, "B2-table", 0.3)
     stored_score(page, "Alpha-summary-table", 0.475)
     score(page, "summary-table", 0.6875)

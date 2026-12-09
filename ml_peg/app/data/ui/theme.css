@@ -1705,3 +1705,26 @@ input[type="number"] {
 .mlpeg-bench-card {
   scroll-margin-top: calc(var(--header-h) + var(--sp-4));
 }
+
+
+/* Section headings are siblings of the selectable method rows. */
+.mlpeg-reference-heading {
+  margin: 0;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--mlpeg-muted);
+  padding: 0.7em 0.6em 0.2em;
+}
+
+/* A tall reference menu can open upwards across the sticky header. Let only
+   its floating panel rise above the header so the search and actions work. */
+.mlpeg-content:has(#reference-picker[aria-expanded="true"]) {
+  z-index: auto;
+}
+.dash-dropdown-wrapper:has(> #reference-picker) [data-radix-popper-content-wrapper] {
+  z-index: 1601 !important;
+}
+.dash-dropdown-wrapper:has(> #reference-picker) .dash-dropdown-content {
+  max-height: min(600px, var(--radix-popover-content-available-height)) !important;
+  overflow-y: auto;
+}
