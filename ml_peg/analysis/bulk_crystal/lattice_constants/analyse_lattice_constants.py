@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -50,6 +51,30 @@ with (OUT_PATH / "info.json").open("w", encoding="utf8") as f:
     json.dump(INFO, f, indent=1)
 
 
+def references(source: str) -> list[float]:
+    """
+    Get reference lattice constants, ordered as the predictions are.
+
+    Parameters
+    ----------
+    source
+        Suffix of the info keys holding the references, "exp" or "dft".
+
+    Returns
+    -------
+    list[float]
+        Reference lattice constants, with SiC contributing both a and c.
+    """
+    ref_dir = reference_path(CALC_PATH)
+    refs = []
+    for filename, name in zip(INFO["filenames"], FORMULAE, strict=True):
+        structs = read(ref_dir / f"{filename}.extxyz", index=":")
+        refs.append(structs[-1].info[f"a_{source}"])
+        if name == "SiC":
+            refs.append(structs[-1].info[f"c_{source}"])
+    return refs
+
+
 @pytest.fixture
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_consts_exp.json",
@@ -69,14 +94,10 @@ def lattice_constants_exp() -> dict[str, list]:
     dict[str, list]
         Dictionary of experimental and predicted lattice energies.
     """
-    results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
+    results = {"ref": references("exp")} | {mlip: [] for mlip in MODELS}
 
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
-
-        if not model_dir.exists():
-            results[model_name] = [np.nan] * len(INFO["name"])
 
         struct_files = [
             model_dir / f"{filename}.extxyz" for filename in INFO["filenames"]
@@ -95,13 +116,10 @@ def lattice_constants_exp() -> dict[str, list]:
             formula = structs[-1].info["name"]
             lattice_type = structs[-1].info["lattice_type"]
 
-            a_exp = structs[-1].info["a_exp"]
             a_pred = structs[-1].cell.lengths()[0]
             if formula == "SiC":
-                c_exp = structs[-1].info["c_exp"]
                 c_pred = structs[-1].cell.lengths()[2]
             else:
-                c_exp = None
                 c_pred = None
 
                 if lattice_type in ("fcc", "diamond", "rocksalt", "zincblende"):
@@ -113,23 +131,10 @@ def lattice_constants_exp() -> dict[str, list]:
             if c_pred:
                 results[model_name].append(c_pred)
 
-            # Store reference energies (only once)
-            if not ref_stored:
-                results["ref"].append(a_exp)
-                if c_exp:
-                    results["ref"].append(c_exp)
-
             # Copy individual structure files to app data directory
             structs_dir = OUT_PATH / model_name
             structs_dir.mkdir(parents=True, exist_ok=True)
             write(structs_dir / f"{structs[-1].info['name']}.xyz", structs)
-
-        if not ref_stored:
-            # If some structures missing, reset
-            if len(results["ref"]) == len(INFO["name"]):
-                ref_stored = True
-            else:
-                results["ref"] = []
 
     return results
 
@@ -153,14 +158,10 @@ def lattice_constants_dft() -> dict[str, list]:
     dict[str, list]
         Dictionary of DFT and predicted lattice constants.
     """
-    results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
+    results = {"ref": references("dft")} | {mlip: [] for mlip in MODELS}
 
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
-
-        if not model_dir.exists():
-            results[model_name] = [np.nan] * len(INFO["name"])
 
         struct_files = [
             model_dir / f"{filename}.extxyz" for filename in INFO["filenames"]
@@ -179,13 +180,10 @@ def lattice_constants_dft() -> dict[str, list]:
             formula = structs[-1].info["name"]
             lattice_type = structs[-1].info["lattice_type"]
 
-            a_dft = structs[-1].info["a_dft"]
             a_pred = structs[-1].cell.lengths()[0]
             if formula == "SiC":
-                c_dft = structs[-1].info["c_dft"]
                 c_pred = structs[-1].cell.lengths()[2]
             else:
-                c_dft = None
                 c_pred = None
 
                 if lattice_type in ("fcc", "diamond", "rocksalt", "zincblende"):
@@ -196,19 +194,6 @@ def lattice_constants_dft() -> dict[str, list]:
             results[model_name].append(a_pred)
             if c_pred:
                 results[model_name].append(c_pred)
-
-            # Store reference lattice constants (only once)
-            if not ref_stored:
-                results["ref"].append(a_dft)
-                if c_dft:
-                    results["ref"].append(c_dft)
-
-        if not ref_stored:
-            # If some structures missing, reset
-            if len(results["ref"]) == len(INFO["name"]):
-                ref_stored = True
-            else:
-                results["ref"] = []
 
     return results
 
