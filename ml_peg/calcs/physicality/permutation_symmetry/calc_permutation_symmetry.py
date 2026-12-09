@@ -22,6 +22,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Maximum number of (non-identity) permutations evaluated per structure. If a
 # structure has more permutations of identical atoms than this, this many are
 # drawn at random (with PERMUTATION_SEED) instead of enumerating them all.

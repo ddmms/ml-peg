@@ -75,8 +75,9 @@ A calculation is reported as:
     A case started but never finished, so was interrupted, by a scheduler timeout
     or an out-of-memory kill. A calculation currently running also appears this way.
 ``stale``
-    Completed, but the model has since been redefined in the models file, so the
-    results were produced by a different model.
+    Completed, but something the results depend on has since changed: the model's
+    definition in the models file, or the benchmark's protocol version. The note
+    says which.
 ``not run``
     Has no log, so was never started.
 
@@ -86,3 +87,39 @@ Where only some cases are in the reported state, the note says how many, such as
 Logging can be turned off with ``--no-run-log``, or by exporting
 ``ML_PEG_NO_RUN_LOG=1``. The environment variable is what reaches benchmarks that
 dvc runs in a subprocess, which the pytest option cannot.
+
+
+.. _calc-version:
+
+Calculation protocol versions
+=============================
+
+Each ``calc_*.py`` declares the version of the protocol it implements::
+
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
+
+The version is recorded in every case logged, so results produced by a superseded
+protocol can be found afterwards::
+
+    ml_peg status --state stale
+
+reporting them as ``protocol v1 -> v2`` rather than as a model change.
+
+**Bump ``CALC_VERSION`` in the same commit as any change that would alter the
+numbers a benchmark produces**: a different convergence criterion, optimiser,
+cutoff, cell, or set of structures. Do not bump it for refactoring, comments,
+logging, or anything else results are indifferent to, as a bump marks every
+existing result for that benchmark as needing to be re-run, which may be days of
+GPU time.
+
+Three limits are worth knowing:
+
+- The version is declared by hand, because whether a change affects results is a
+  judgement no tool can make. Each case also records a digest of the script, so a
+  change made without a bump can be found afterwards, but it is not reported.
+- A version covers only its own script. Where the protocol lives in a shared
+  module, such as the one ``PLA15`` and ``PLF547`` both call, a change there means
+  bumping each benchmark that uses it.
+- Cases logged before a version was declared record none, and are never reported
+  stale on that basis, as nothing can be concluded by comparing against them.

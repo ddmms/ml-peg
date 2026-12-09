@@ -24,6 +24,9 @@ MODELS = load_models(current_models)
 # Local directory for calculator outputs
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Benchmark configuration (matches historical benchmark settings)
 ELEMENTS: list[str] = [symbol for symbol in chemical_symbols if symbol]
 INCLUDE_HETERONUCLEAR = True
