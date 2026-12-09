@@ -89,6 +89,19 @@ Logging can be turned off with ``--no-run-log``, or by exporting
 dvc runs in a subprocess, which the pytest option cannot.
 
 
+Resuming a run
+--------------
+
+A sweep killed part way can be resumed rather than repeated::
+
+    ml_peg calc --test S30L --skip-completed
+
+Each case already logged as completed is skipped, and anything that failed, was
+interrupted, or never ran is attempted again. A case whose model definition or
+protocol version has changed since it ran is not skipped, as its results no
+longer reflect the current benchmark.
+
+
 Reporting in the app
 --------------------
 

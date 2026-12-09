@@ -305,6 +305,15 @@ def run_calcs(
     run_multi_day: Annotated[
         bool, Option(help="Whether to run calculations labelled multi-day.")
     ] = False,
+    skip_completed: Annotated[
+        bool,
+        Option(
+            help=(
+                "Whether to skip calculations already logged as completed, to "
+                "resume a run rather than repeat it."
+            )
+        ),
+    ] = False,
     verbose: Annotated[
         bool, Option(help="Whether to run pytest with verbose and stdout printed.")
     ] = True,
@@ -340,6 +349,9 @@ def run_calcs(
         Whether to run very slow calculations. Default is `False`.
     run_multi_day
         Whether to run multi-day calculations. Default is `False`.
+    skip_completed
+        Whether to skip calculations already logged as completed. Default is
+        `False`.
     verbose
         Whether to run pytest with verbose and stdout printed. Default is `True`.
     """
@@ -364,6 +376,9 @@ def run_calcs(
 
     if run_multi_day:
         options.extend(["--run-multi-day"])
+
+    if skip_completed:
+        options.extend(["--skip-completed"])
 
     if run_mock:
         options.extend(["--run-mock"])

@@ -597,6 +597,48 @@ def test_plugin_logs_each_case(multi_case_benchmark):
     assert states == Counter({"failed": 2, "completed": 2})
 
 
+def test_skip_completed(benchmark):
+    """
+    Test resuming a run, skipping only what has already completed.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    """
+    run_benchmark(TEMPORARY_SCRIPT)
+
+    resumed = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+    # The two that completed are skipped, and the one that failed is retried
+    assert "SKIPPED [2] " in resumed.stdout
+    assert "already completed" in resumed.stdout
+    assert "1 failed" in resumed.stdout
+
+
+def test_skip_completed_reruns_superseded_protocol(benchmark):
+    """
+    Test that a protocol bump re-runs calculations that had completed.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    """
+    run_benchmark(TEMPORARY_SCRIPT)
+
+    TEMPORARY_SCRIPT.write_text(
+        BENCHMARK_SCRIPT.format(out_path=benchmark).replace(
+            "CALC_VERSION = 3", "CALC_VERSION = 4"
+        ),
+        encoding="utf8",
+    )
+    resumed = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+
+    # Results from a superseded protocol are not worth keeping, so none are skipped
+    assert "already completed" not in resumed.stdout
+    assert "1 failed, 2 passed" in resumed.stdout
+
+
 def test_plugin_disabled(benchmark):
     """
     Test that logging can be turned off.

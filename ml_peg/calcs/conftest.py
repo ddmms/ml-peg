@@ -17,10 +17,13 @@ from ml_peg.calcs.utils.run_log import (
     DISABLE_ENV_VAR,
     Status,
     benchmark_id,
+    case_id,
+    case_state,
     end_run,
     format_error,
     format_warning,
     logging_disabled,
+    read_cases,
     start_run,
 )
 
@@ -111,6 +114,15 @@ def pytest_addoption(parser: Parser) -> None:
         help="Only run mock model, ignoring other models",
     )
     parser.addoption(
+        "--skip-completed",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip calculations already logged as completed, to resume a run rather "
+            "than repeat it"
+        ),
+    )
+    parser.addoption(
         "--no-run-log",
         action="store_true",
         default=False,
@@ -119,6 +131,83 @@ def pytest_addoption(parser: Parser) -> None:
             "set by exporting ML_PEG_NO_RUN_LOG=1."
         ),
     )
+
+
+def _model_name(params: dict[str, Any]) -> str | None:
+    """
+    Get the model a test is parametrised over.
+
+    Parameters
+    ----------
+    params
+        Parameters of the test, from its callspec.
+
+    Returns
+    -------
+    str | None
+        Name of the model, or `None` if the test is not run per model.
+    """
+    for name in MODEL_PARAMS:
+        if name not in params:
+            continue
+        value = params[name]
+        # Tests take either (model_name, model) or just the name
+        return value[0] if isinstance(value, tuple) else value
+    return None
+
+
+def _target(item: Item) -> tuple[Path, str, str, dict[str, Any]] | None:
+    """
+    Get what a test would be logged as, if it is a calculation.
+
+    Parameters
+    ----------
+    item
+        Test to describe.
+
+    Returns
+    -------
+    tuple[Path, str, str, dict[str, Any]] | None
+        Output directory, model, benchmark and remaining parameters, or `None`
+        if the test is not a calculation run for a single model.
+    """
+    path = Path(item.path)
+    benchmark = benchmark_id(path)
+    if benchmark is None or not path.name.startswith("calc_"):
+        return None
+
+    params = dict(item.callspec.params) if getattr(item, "callspec", None) else {}
+    model_name = _model_name(params)
+    if model_name is None:
+        return None
+
+    out_path = getattr(item.module, "OUT_PATH", path.parent / "outputs")
+    extra = {key: value for key, value in params.items() if key not in MODEL_PARAMS}
+    return out_path, model_name, benchmark, extra
+
+
+def already_completed(item: Item) -> bool:
+    """
+    Check whether a calculation has already been run to completion.
+
+    Parameters
+    ----------
+    item
+        Test to check.
+
+    Returns
+    -------
+    bool
+        Whether the case this test logs is recorded as completed, and nothing it
+        depends on has changed since.
+    """
+    target = _target(item)
+    if target is None:
+        return False
+    out_path, model_name, _, params = target
+
+    case = read_cases(out_path, model_name).get(case_id(_case(item), params))
+    return case is not None and case_state(case) == "completed"
 
 
 class RunLogger:
@@ -136,58 +225,6 @@ class RunLogger:
         self.errors: dict[str, dict[str, str]] = {}
         self.statuses: dict[str, Status] = {}
 
-    @staticmethod
-    def _model_name(params: dict[str, Any]) -> str | None:
-        """
-        Get the model a test is parametrised over.
-
-        Parameters
-        ----------
-        params
-            Parameters of the test, from its callspec.
-
-        Returns
-        -------
-        str | None
-            Name of the model, or `None` if the test is not run per model.
-        """
-        for name in MODEL_PARAMS:
-            if name not in params:
-                continue
-            value = params[name]
-            # Tests take either (model_name, model) or just the name
-            return value[0] if isinstance(value, tuple) else value
-        return None
-
-    def _target(self, item: Item) -> tuple[Path, str, str, dict[str, Any]] | None:
-        """
-        Get what a test would be logged as, if it is a calculation.
-
-        Parameters
-        ----------
-        item
-            Test to describe.
-
-        Returns
-        -------
-        tuple[Path, str, str, dict[str, Any]] | None
-            Output directory, model, benchmark and remaining parameters, or `None`
-            if the test is not a calculation run for a single model.
-        """
-        path = Path(item.path)
-        benchmark = benchmark_id(path)
-        if benchmark is None or not path.name.startswith("calc_"):
-            return None
-
-        params = dict(item.callspec.params) if getattr(item, "callspec", None) else {}
-        model_name = self._model_name(params)
-        if model_name is None:
-            return None
-
-        out_path = getattr(item.module, "OUT_PATH", path.parent / "outputs")
-        extra = {key: value for key, value in params.items() if key not in MODEL_PARAMS}
-        return out_path, model_name, benchmark, extra
-
     def pytest_runtest_setup(self, item: Item) -> None:
         """
         Log the start of a calculation.
@@ -200,7 +237,7 @@ class RunLogger:
         item
             Test about to be run.
         """
-        target = self._target(item)
+        target = _target(item)
         if target is None:
             return
         out_path, model_name, benchmark, params = target
@@ -301,7 +338,7 @@ class RunLogger:
         None
             Yielded while the test runs.
         """
-        if self._target(item) is None:
+        if _target(item) is None:
             return (yield)
 
         try:
@@ -364,7 +401,7 @@ def pytest_configure(config: Config) -> None:
 
 def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     """
-    Skip slow tests.
+    Skip slow tests, and any already completed when resuming.
 
     Parameters
     ----------
@@ -373,11 +410,17 @@ def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     items
         Collected test items, marked in place to skip slow tests.
     """
+    skip_done = mark.skip(reason="already completed, and --skip-completed was given")
     skip_slow = mark.skip(reason="need --run-slow option to run")
     skip_very_slow = mark.skip(reason="need --run-very-slow option to run")
     skip_multi_day = mark.skip(reason="need --run-multi-day option to run")
+    resuming = config.getoption("--skip-completed")
     for item in items:
-        if "multi_day" in item.keywords and not config.getoption("--run-multi-day"):
+        # Checked first, as a completed calculation is worth skipping whatever
+        # speed tier it belongs to
+        if resuming and already_completed(item):
+            item.add_marker(skip_done)
+        elif "multi_day" in item.keywords and not config.getoption("--run-multi-day"):
             item.add_marker(skip_multi_day)
         elif "very_slow" in item.keywords and not config.getoption("--run-very-slow"):
             item.add_marker(skip_very_slow)
