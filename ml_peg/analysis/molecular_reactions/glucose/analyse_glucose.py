@@ -18,6 +18,7 @@ from ml_peg.analysis.utils.utils import (
 )
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -29,7 +30,14 @@ MODELS = get_model_names(current_models)
 
 CALC_PATH = CALCS_ROOT / "molecular_reactions" / "glucose" / "outputs"
 
-DATASET_PATH = CALCS_ROOT / "molecular_reactions" / "glucose" / "glucose_dataset.xyz"
+DATASET_PATH = (
+    download_s3_data(
+        key="inputs/molecular_reactions/glucose/glucose.zip",
+        filename="glucose.zip",
+    )
+    / "glucose"
+    / "glucose_dataset.xyz"
+)
 
 OUT_PATH = APP_ROOT / "data" / "molecular_reactions" / "glucose"
 
@@ -62,9 +70,6 @@ def load_reference_reactions() -> dict[str, dict]:
     dict[str, dict]
         Reaction ID mapped to its reactant and transition-state structures.
     """
-    if not DATASET_PATH.exists():
-        raise FileNotFoundError(f"Glucose reference dataset not found: {DATASET_PATH}")
-
     structures = read(DATASET_PATH, index=":")
 
     reactions: dict[str, dict] = {}

@@ -17,6 +17,7 @@ from ase.io import read, write
 import pytest
 from tqdm import tqdm
 
+from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -51,10 +52,14 @@ def test_glucose(mlip: tuple[str, Any]) -> None:
     out_path = OUT_PATH / model_name
     out_path.mkdir(parents=True, exist_ok=True)
 
-    data_file = Path(__file__).parent / "glucose_dataset.xyz"
-
-    if not data_file.exists():
-        raise FileNotFoundError(f"{data_file} is missing.")
+    data_file = (
+        download_s3_data(
+            key="inputs/molecular_reactions/glucose/glucose.zip",
+            filename="glucose.zip",
+        )
+        / "glucose"
+        / "glucose_dataset.xyz"
+    )
 
     atom_list = read(data_file, index=":")
     print(f"{model_name} is calculating glucose database....")
