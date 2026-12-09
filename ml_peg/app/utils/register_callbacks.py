@@ -34,6 +34,7 @@ from ml_peg.analysis.utils.utils import (
     update_score_style,
 )
 from ml_peg.app.utils.model_order import order_model_rows, register_model_order_reset
+from ml_peg.app.utils.reference_weights import reference_weights
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
     SCORE_TABLE_DECIMALS,
@@ -356,6 +357,7 @@ def register_category_table_callbacks(
         State(f"{table_id}-raw-tooltip-store", "data"),
         State(table_id, "columns"),
         State("model-order-store", "data", allow_optional=True),
+        State("reference-filter", "data", allow_optional=True),
         prevent_initial_call=True,
         optional=True,
         **COMPRESS_STORES,
@@ -371,6 +373,7 @@ def register_category_table_callbacks(
         raw_tooltips: dict[str, str] | None,
         current_columns: list[dict] | None,
         model_order: dict | None = None,
+        references: list[str] | None = None,
     ) -> tuple[list[dict], list[dict], list[dict]]:
         """
         Update visible table from cached data when the raw data store changes.
@@ -397,12 +400,21 @@ def register_category_table_callbacks(
             Current table columns.
         model_order
             Global alphabetical/random ordering mode and stable random seed.
+        references
+            Reference groups selected for scoring.
 
         Returns
         -------
         tuple[list[dict], list[dict], list[dict]]
             Updated rows, styles and aligned tooltips for the visible table.
         """
+        if use_thresholds:
+            weights = reference_weights(
+                weights,
+                (column["id"] for column in current_columns or []),
+                metric_levels,
+                references,
+            )
         display_rows = get_scores(
             stored_raw_data, stored_computed_data, thresholds, toggle_value
         )
@@ -454,6 +466,7 @@ def register_category_table_callbacks(
             State(f"{table_id}-raw-tooltip-store", "data"),
             State(table_id, "columns"),
             Input("model-order-store", "data", allow_optional=True),
+            State("reference-filter", "data", allow_optional=True),
             # "initial_duplicate" (not True): a benchmark table re-mounted on
             # navigation must re-derive its scores from the persisted weight/
             # threshold stores, otherwise it shows the build-time default and a
@@ -475,6 +488,7 @@ def register_category_table_callbacks(
             raw_tooltips: dict[str, str] | None,
             current_columns: list[dict] | None,
             model_order: dict | None = None,
+            references: list[str] | None = None,
         ) -> tuple[
             list[dict],
             list[dict],
@@ -503,11 +517,19 @@ def register_category_table_callbacks(
                 Latest table rows emitted by the table.
             model_order
                 Global alphabetical/random ordering mode and stable random seed.
+            references
+                Reference groups selected for scoring.
             """
             if not stored_raw_data or current_columns is None:
                 raise PreventUpdate
 
             thresholds = clean_thresholds(stored_threshold)
+            stored_weights = reference_weights(
+                stored_weights,
+                (column["id"] for column in current_columns),
+                metric_levels,
+                references,
+            )
             show_normalized = bool(toggle_value) and toggle_value[0] == "norm"
             trigger_id = ctx.triggered_id
 
@@ -1280,19 +1302,22 @@ def register_filter_tables_callback(apps: dict[str, Dash]) -> None:
     @callback(
         outputs,
         Input("element-filter", "data"),
+        Input("reference-filter", "data"),
         states,
         prevent_initial_call=True,
         # Four stores per table across every app: the largest payload in the app.
         **COMPRESS_STORES,
     )
-    def recompute_tables(elements, *args):
+    def recompute_tables(elements, references, *args):
         """
-        Recompute all benchmark tables when element filter is applied.
+        Recompute all benchmark tables when element or reference selections change.
 
         Parameters
         ----------
         elements
             List of selected elements to filter by.
+        references
+            Reference groups selected for scoring.
         *args
             Weight and threshold states for each app.
 
@@ -1325,12 +1350,19 @@ def register_filter_tables_callback(apps: dict[str, Dash]) -> None:
         for entry in app_entries:
             app = entry["app"]
             state = per_app_state[app.table_id]
-            weights = state["weights"]
+            weights = reference_weights(
+                state["weights"],
+                app.metrics,
+                app.table.metric_levels_of_theory,
+                references,
+            )
             thresholds = state["thresholds"]
             current_scored_rows = state["computed"]
             current_metrics_data = state["raw"]
 
-            updated_data = app.filter_table(elements)
+            # Use both current selections even if a previous filter request is in
+            # flight. Some benchmarks return shared rows, and scoring mutates Score.
+            updated_data = [row.copy() for row in app.filter_table(elements)]
 
             # Update overall table score for new weights and thresholds
             metrics_data = calc_table_scores(updated_data, weights, thresholds)

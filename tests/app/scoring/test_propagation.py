@@ -901,3 +901,55 @@ def test_first_edit_commits_on_blur(ready_page, page_errors, kind):
     page.locator(f'[id="{field}"]').fill(value)
     page.locator("#page-content h1").first.click()
     score(page, table, expected)
+
+
+def test_reference_selection(ready_page, page_errors):
+    """Mask off-screen benchmarks and retain manual weights across selection changes."""
+    page = ready_page
+    visit(page, "/category/alpha")
+    edit(page, "B1-table-M1-input", 3)
+    score(page, "B1-table", 0.65)
+    visit(page, "/")
+    page.locator("#reference-summary").click()
+
+    def toggle(group):
+        page.locator("#reference-picker").click()
+        page.get_by_role("option", name=group, exact=True).get_by_role(
+            "checkbox"
+        ).press("Space")
+        page.keyboard.press("Escape")
+
+    toggle("PBE")
+    expect(page.locator("#reference-preview")).to_have_text(
+        "1 metric across 1 benchmark"
+    )
+    page.locator("#reference-apply").click()
+    score(page, "summary-table", 0.8)
+    score(page, "test-suite-summary-table", 0.8)
+    stored_score(page, "B1-table", 0.8)
+    toggle("r²SCAN")
+    expect(page.locator("#reference-preview")).to_have_text(
+        "3 metrics across 2 benchmarks"
+    )
+    page.locator("#reference-apply").click()
+    score(page, "summary-table", 0.775)
+    page.get_by_text("Weight presets", exact=True).click()
+    page.get_by_role("button", name="Test Beta", exact=True).click()
+    page.locator("#weight-preset-apply").click()
+    score(page, "summary-table", 0.9)
+    page.locator("#weight-preset-reset").click()
+    score(page, "summary-table", 0.775)
+    visit(page, "/category/alpha")
+    score(page, "B1-table", 0.65)
+    expect(page.locator('[id="B1-table-M1-input"]')).to_have_value("3")
+    visit(page, "/")
+    toggle("PBE")
+    toggle("r²SCAN")
+    expect(page.locator("#reference-preview")).to_have_text(
+        "6 metrics across 3 benchmarks"
+    )
+    page.locator("#reference-apply").click()
+    expect(page.locator("#reference-summary")).to_have_text("Reference level")
+    stored_score(page, "B2-table", 0.3)
+    stored_score(page, "Alpha-summary-table", 0.475)
+    score(page, "summary-table", 0.6875)
