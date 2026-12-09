@@ -615,21 +615,21 @@ def summarise_cases(
         Number of cases in each state, and the first case in the worst state, to
         report as the reason the model is in that state.
     """
-    states = Counter(_case_state(run, models_file) for run in cases.values())
+    states = Counter(case_state(run, models_file) for run in cases.values())
 
     worst = next((state for state in CASE_STATES if states[state]), None)
     example = next(
         (
             run
             for run in cases.values()
-            if _case_state(run, models_file) == worst and worst is not None
+            if case_state(run, models_file) == worst and worst is not None
         ),
         None,
     )
     return states, example
 
 
-def _case_state(run: dict[str, Any], models_file: Path | str | None = None) -> str:
+def case_state(run: dict[str, Any], models_file: Path | str | None = None) -> str:
     """
     Get the state of a single case.
 
