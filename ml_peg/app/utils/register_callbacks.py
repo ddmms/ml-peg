@@ -200,7 +200,7 @@ def register_hide_model_callbacks(table_id: str) -> None:
     def hide_model(
         active_cell: dict[str, Any] | None,
         selected_models: list[str] | None,
-    ) -> tuple[list[str], None]:
+    ) -> tuple[list[str], Any]:
         """
         Remove the clicked row's model from the global selection.
 
@@ -213,14 +213,19 @@ def register_hide_model_callbacks(table_id: str) -> None:
 
         Returns
         -------
-        tuple[list[str], None]
-            Remaining models, and a cleared ``active_cell`` so that clicking the
-            same cell again re-fires.
+        tuple[list[str], Any]
+            Remaining models, and ``no_update`` for ``active_cell``.
         """
         remaining = remaining_after_hide(active_cell, selected_models)
         if remaining is None:
             raise PreventUpdate
-        return remaining, None
+        # Must not clear `active_cell`: Dash chains a callback whose input is
+        # another callback's output, so writing None here fires every other
+        # `active_cell` consumer a second time, past their `is_hide_cell`
+        # guards, resetting the plots and structure viewers being read. The
+        # clicked row disappears, so the next click on the control is a
+        # different cell and re-fires regardless.
+        return remaining, no_update
 
 
 def apply_level_of_theory_warnings(
