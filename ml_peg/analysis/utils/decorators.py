@@ -24,6 +24,7 @@ from ml_peg.analysis.utils.periodic_table import (
     PERIODIC_TABLE_POSITIONS,
     PERIODIC_TABLE_ROWS,
 )
+from ml_peg.analysis.utils.run_log import model_run_states
 from ml_peg.analysis.utils.utils import (
     DENSITY_GRID_SIZE,
     DENSITY_MAX_POINTS_PER_CELL,
@@ -2524,6 +2525,13 @@ def build_table(
             # Get all models (including those without results for this benchmark)
             mlips = tuple(get_model_names())
 
+            # Read from the analysis module, as the pytest plugin reads OUT_PATH,
+            # so no benchmark has to pass its calculation path in
+            calc_path = func.__globals__.get("CALC_PATH")
+            run_states = (
+                model_run_states(calc_path, mlips) if calc_path is not None else {}
+            )
+
             name_map = mlip_name_map if mlip_name_map else {}
             display_names = {mlip: name_map.get(mlip, mlip) for mlip in mlips}
             display_values = list(display_names.values())
@@ -2625,6 +2633,7 @@ def build_table(
                         "metric_levels_of_theory": metric_levels,
                         "model_configs": model_configs,
                         "model_name_map": model_name_map,
+                        "model_run_states": run_states,
                     },
                     fp,
                 )

@@ -12,6 +12,7 @@ from ml_peg import __version__
 from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.utils.run_log import describe_run, format_timestamp
 from ml_peg.cli.profile import register_profile_command
 
 if TYPE_CHECKING:
@@ -511,127 +512,6 @@ def format_duration(seconds: float | None) -> str:
     minutes, seconds = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
     return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m {seconds:02d}s"
-
-
-def format_timestamp(timestamp: str | None) -> str:
-    """
-    Format a logged timestamp for display.
-
-    Parameters
-    ----------
-    timestamp
-        Timestamp in ISO 8601 format, or `None` if it was not recorded.
-
-    Returns
-    -------
-    str
-        Date and time, to the minute.
-    """
-    from datetime import datetime
-
-    if not timestamp:
-        return "-"
-    try:
-        return datetime.fromisoformat(timestamp).strftime("%Y-%m-%d %H:%M")
-    except ValueError:
-        return timestamp
-
-
-def describe_run(
-    cases: dict[str, dict] | None, models_file: Path | str | None = None
-) -> tuple[str, str]:
-    """
-    Describe the state of every case a model ran, and why it is in that state.
-
-    A benchmark is often parametrised over more than the model, so a model is
-    reported by the worst of its cases. Reporting only the last would let a case
-    that succeeded hide one that failed.
-
-    Parameters
-    ----------
-    cases
-        Most recent run of each case, keyed by case. Empty or `None` if the
-        calculation has never been run.
-    models_file
-        Path to model definitions YAML file to judge staleness against. Default is
-        `None`, using models.yml.
-
-    Returns
-    -------
-    tuple[str, str]
-        State to report, and a note explaining it.
-    """
-    from ml_peg.calcs.utils.run_log import summarise_cases
-
-    if not cases:
-        return "not run", ""
-
-    states, example = summarise_cases(cases, models_file)
-    state = _worst_state(states)
-    return state, _case_note(state, states, example, models_file)
-
-
-def _worst_state(states: Counter) -> str:
-    """
-    Get the state a model is reported in, given the state of each of its cases.
-
-    Parameters
-    ----------
-    states
-        Number of cases in each state.
-
-    Returns
-    -------
-    str
-        Worst state any of the model's cases is in.
-    """
-    from ml_peg.calcs.utils.run_log import CASE_STATES
-
-    return next(state for state in CASE_STATES if states[state])
-
-
-def _case_note(
-    state: str,
-    states: Counter,
-    example: dict | None,
-    models_file: Path | str | None = None,
-) -> str:
-    """
-    Explain why a model is in the state it is.
-
-    Parameters
-    ----------
-    state
-        State the model is reported in.
-    states
-        Number of cases in each state.
-    example
-        A case in that state, to report the reason from.
-    models_file
-        Path to model definitions YAML file to judge staleness against. Default is
-        `None`, using models.yml.
-
-    Returns
-    -------
-    str
-        Note explaining the state, naming how many cases are in it if not all are.
-    """
-    from ml_peg.calcs.utils.run_log import stale_reasons
-
-    total = sum(states.values())
-    count = states[state]
-    # Only worth saying when the model did not run as one case, or not all agree
-    prefix = f"{count}/{total} cases, " if total > 1 and count < total else ""
-
-    if state == "failed" and example:
-        error = example.get("error") or {}
-        message = " ".join(str(error.get("message", "")).split())
-        return f"{prefix}{error.get('type', 'error')}: {message[:60]}"
-    if state == "incomplete" and example:
-        return f"{prefix}started {format_timestamp(example.get('started'))}"
-    if state == "stale" and example:
-        return f"{prefix}{', '.join(stale_reasons(example, models_file))}"
-    return prefix.rstrip(", ")
 
 
 #: States a calculation is reported in, in the order they are reported.

@@ -20,6 +20,16 @@ from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
 RESERVED_TABLE_COLUMNS = ("MLIP", "Score", "id", "link")
+
+#: States of a model's calculations worth reporting, and the colour each is
+#: marked in. A model never run has nothing to say, and one that completed needs
+#: no explanation.
+RUN_STATE_COLOURS = {
+    "failed": "#b3261e",
+    "incomplete": "#9a6700",
+    "stale": "#9a6700",
+}
+REPORTED_STATES = tuple(RUN_STATE_COLOURS)
 # Single source of truth for the default table colour scheme. Referenced by the
 # colour-scheme dropdown, its backing store, and every ``cmap_name or ...``
 # fallback so the shown scheme and the cell colouring can never disagree.
@@ -660,23 +670,121 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
 
 def drop_empty_model_rows(
     rows: list[dict[str, str | float | None]] | None,
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, str | float | None]]:
     """
     Drop model rows if no metric column has a value.
+
+    A model whose calculations failed, or were interrupted, is kept despite having
+    no results, as dropping it would make it indistinguishable from one that was
+    never run.
 
     Parameters
     ----------
     rows
         Table rows to be filtered.
+    run_states
+        State of each model's calculations, keyed by model name. Default is `None`,
+        dropping every empty row.
 
     Returns
     -------
     list[dict[str, str | float | None]]
-        Filtered rows that have at least one metric result.
+        Filtered rows that have at least one metric result, or something to report.
     """
     if not rows:
         return []
-    return [row for row in rows if not row_has_no_results(row)]
+    run_states = run_states or {}
+    return [
+        row
+        for row in rows
+        if not row_has_no_results(row)
+        or (run_states.get(str(row.get("id")), {}).get("state") in REPORTED_STATES)
+    ]
+
+
+def build_run_state_warnings(
+    rows: list[dict[str, Any]] | None,
+    run_states: dict[str, dict[str, str]] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Generate styles and tooltips reporting how a model's calculations went.
+
+    Parameters
+    ----------
+    rows
+        Table rows currently displayed in the DataTable.
+    run_states
+        State of each model's calculations, keyed by model name.
+
+    Returns
+    -------
+    tuple[list[dict[str, Any]], list[dict[str, Any]]]
+        Conditional styles marking the rows, and one tooltip dict per row.
+    """
+    styles: list[dict[str, Any]] = []
+    tooltips: list[dict[str, Any]] = [{} for _ in rows or []]
+    if not rows or not run_states:
+        return styles, tooltips
+
+    for index, row in enumerate(rows):
+        model = str(row.get("id"))
+        reported = run_states.get(model, {})
+        state = reported.get("state")
+        if state not in REPORTED_STATES:
+            continue
+
+        note = reported.get("note") or ""
+        lines = [f"**Calculations {state}**", f"- {note}" if note else ""]
+        if state in ("failed", "incomplete"):
+            lines.append("- Any missing results are not a model limitation")
+        tooltips[index]["MLIP"] = {
+            "type": "markdown",
+            "value": "\n".join(line for line in lines if line),
+        }
+
+        filter_query = "{id} = " + json.dumps(model)
+        styles.append(
+            {
+                "if": {"column_id": "MLIP", "filter_query": filter_query},
+                "fontStyle": "italic",
+                "color": RUN_STATE_COLOURS[state],
+            }
+        )
+
+    return styles, tooltips
+
+
+def merge_tooltip_rows(
+    *tooltip_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Merge tooltips built for the same rows, joining any that share a column.
+
+    Parameters
+    ----------
+    *tooltip_rows
+        Tooltip dicts per row, as built by each source of tooltips.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        One tooltip dict per row, combining every source.
+    """
+    merged: list[dict[str, Any]] = [{} for _ in max(tooltip_rows, key=len, default=[])]
+    for rows in tooltip_rows:
+        for index, tooltips in enumerate(rows):
+            for column, tooltip in tooltips.items():
+                existing = merged[index].get(column)
+                if existing is None:
+                    merged[index][column] = tooltip
+                    continue
+                # Both markdown, so the sections read as one tooltip
+                merged[index][column] = {
+                    "type": "markdown",
+                    "value": f"{existing['value']}\n\n{tooltip['value']}",
+                }
+    return merged
 
 
 def get_scores(
