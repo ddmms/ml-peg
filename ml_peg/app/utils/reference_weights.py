@@ -191,7 +191,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             Div(
                 [
                     Label(
-                        "Include metrics with these references",
+                        "Tick the reference levels to score, then click Apply.",
                         htmlFor="reference-picker",
                     ),
                     Dropdown(
