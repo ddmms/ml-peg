@@ -1,4 +1,4 @@
-"""Run calculations for osos_tae benchmark."""
+"""Run calculations for OSOS TAEs benchmark."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ import numpy as np
 import pytest
 from tqdm import tqdm
 
+from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
-DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # ground state multiplicities (2S+1)
@@ -93,9 +93,9 @@ def get_model_atomization_energy(atoms: Atoms, calc: Calculator, e0s: dict) -> f
 
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
-def test_osos_tae(mlip: tuple[str, Any]) -> None:
+def test_osos(mlip: tuple[str, Any]) -> None:
     """
-    Run osos_tae benchmark.
+    Run OSOS TAEs benchmark.
 
     Parameters
     ----------
@@ -108,7 +108,14 @@ def test_osos_tae(mlip: tuple[str, Any]) -> None:
     # get isolated atom energies for the model
     e0s = get_e0s(calc)
 
-    structs = read(DATA_PATH / "structs.xyz", index=":")
+    data_path = (
+        download_s3_data(
+            filename="OSOS.zip", key="inputs/thermochemistry/OSOS/OSOS.zip"
+        )
+        / "OSOS"
+    )
+
+    structs = read(data_path / "osos_tae.xyz", index=":")
 
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)

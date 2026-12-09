@@ -1,4 +1,4 @@
-"""Run MSR_ACC_TAE25 app."""
+"""Run MSR-ACC/TAE25 app."""
 
 from __future__ import annotations
 
@@ -13,25 +13,25 @@ from ml_peg.models.get_models import get_model_names
 
 # Get all models
 MODELS = get_model_names(current_models)
-BENCHMARK_NAME = "msr_acc_tae25"
-DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/thermochemistry.html#msr_acc_tae25"
-DATA_PATH = APP_ROOT / "data" / "thermochemistry" / "msr_acc_tae25"
+BENCHMARK_NAME = "MSR-ACC/TAE25"
+DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/thermochemistry.html#msr-acc-tae25"
+DATA_PATH = APP_ROOT / "data" / "thermochemistry" / "MSR_ACC_TAE25"
 INFO_PATH = DATA_PATH / "info.json"
 
 
-class MSRACCTAE25APP(BaseApp):
-    """MSR_ACC_TAE25 benchmark app layout and callbacks."""
+class MSRACCTAE25App(BaseApp):
+    """MSR-ACC/TAE25 benchmark app layout and callbacks."""
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""
         scatter = read_plot(
-            DATA_PATH / "msr_acc_tae25_parity_plot.json",
+            DATA_PATH / "MSR_ACC_TAE25_parity_plot.json",
             id=f"{BENCHMARK_NAME}-figure",
         )
 
         structs_dir = DATA_PATH / "mock"
         structs = [
-            f"/assets/thermochemistry/msr_acc_tae25/mock/{struct_file.stem}.xyz"
+            f"/assets/thermochemistry/MSR_ACC_TAE25/mock/{struct_file.stem}.xyz"
             for struct_file in sorted(structs_dir.glob("*.xyz"))
         ]
 
@@ -49,20 +49,20 @@ class MSRACCTAE25APP(BaseApp):
         )
 
 
-def get_app() -> MSRACCTAE25APP:
+def get_app() -> MSRACCTAE25App:
     """
     Get  benchmark app layout and callback registration.
 
     Returns
     -------
-    MSRACCTAE25APP
+    MSRACCTAE25App
         Benchmark layout and callback registration.
     """
-    return MSRACCTAE25APP(
+    return MSRACCTAE25App(
         name=BENCHMARK_NAME,
         description="Total atomization energy for closed-shell neutral molecules.",
         docs_url=DOCS_URL,
-        table_path=DATA_PATH / "msr_acc_tae25_table.json",
+        table_path=DATA_PATH / "MSR_ACC_TAE25_table.json",
         extra_components=[
             Div(id=f"{BENCHMARK_NAME}-figure-placeholder"),
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),

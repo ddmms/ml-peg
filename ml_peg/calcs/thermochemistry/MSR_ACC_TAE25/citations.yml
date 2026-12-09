@@ -6,7 +6,7 @@ implementers:
 contributors: []
 
 citations:             # what a user of this benchmark must cite
-  - key: "ehlert-2026-msr_acc_tae25"
+  - key: "ehlert-2026-msr-acc-tae25"
     role: reference_data
     title: "Accurate Chemistry Collection: Coupled cluster atomization energies for broad chemical space"
     authors:

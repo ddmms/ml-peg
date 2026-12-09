@@ -6,7 +6,7 @@ implementers:
 contributors: []
 
 citations:             # what a user of this benchmark must cite
-  - key: "karton-2026-osos_tae"
+  - key: "karton-2026-osos"
     role: reference_data
     title: "The Open-Shell Organic Systems Database: Diverse CCSD(T)/CBS Reaction Energies for Assessing Density Functional Theory and Machine Learning Methods"
     authors:

@@ -1,9 +1,8 @@
-"""Analyse MSR_ACC_TAE25 benchmark results."""
+"""Analyse MSR-ACC/TAE25 benchmark results."""
 
 from __future__ import annotations
 
 from pathlib import Path
-import shutil
 
 from ase import units
 from ase.io import read
@@ -18,8 +17,8 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-CALC_PATH = CALCS_ROOT / "thermochemistry" / "msr_acc_tae25" / "outputs"
-OUT_PATH = APP_ROOT / "data" / "thermochemistry" / "msr_acc_tae25"
+CALC_PATH = CALCS_ROOT / "thermochemistry" / "MSR_ACC_TAE25" / "outputs"
+OUT_PATH = APP_ROOT / "data" / "thermochemistry" / "MSR_ACC_TAE25"
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, _ = load_metrics_config(METRICS_CONFIG_PATH)
@@ -42,9 +41,9 @@ REF_KEY = "tae_ref"
 @pytest.fixture
 @plot_parity(
     title="Total Atomization Energy",
-    x_label="Predicted TAE (kcal/mol)",
-    y_label="Reference TAE (kcal/mol)",
-    filename=OUT_PATH / "msr_acc_tae25_parity_plot.json",
+    x_label="Reference TAE (kcal/mol)",
+    y_label="Predicted TAE (kcal/mol)",
+    filename=OUT_PATH / "MSR_ACC_TAE25_parity_plot.json",
     hoverdata={
         "Molecule": INFO["name"],
     },
@@ -63,9 +62,6 @@ def tae() -> dict[str, list]:
         "ref": [float(read(f).info[REF_KEY]) * EV_TO_KCAL_PER_MOL for f in ref_files]
     }
 
-    dest_dir = OUT_PATH / "mock"
-    shutil.copytree(CALC_PATH / "mock", dest_dir, dirs_exist_ok=True)
-
     mol_names = [f.stem for f in ref_files]
 
     for model_name in MODELS:
@@ -78,7 +74,7 @@ def tae() -> dict[str, list]:
         for mol_name in mol_names:
             xyz_file = model_path / f"{mol_name}.xyz"
             if not xyz_file.exists():
-                results[model_name].append(np.nan)
+                preds.append(np.nan)
                 continue
 
             atoms = read(xyz_file)
@@ -117,11 +113,11 @@ def tae_errors(tae) -> dict[str, float]:
 @build_table(
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
-    filename=OUT_PATH / "msr_acc_tae25_table.json",
+    filename=OUT_PATH / "MSR_ACC_TAE25_table.json",
 )
 def metrics(tae_errors: dict[str, list]) -> dict[str, list]:
     """
-    Get all msr_acc_tae25 metrics.
+    Get all MSR-ACC/TAE25 metrics.
 
     Parameters
     ----------
@@ -140,11 +136,11 @@ def metrics(tae_errors: dict[str, list]) -> dict[str, list]:
 
 def test_msr_acc_tae25(metrics: dict[str, list]) -> None:
     """
-    Run msr_acc_tae25 analysis.
+    Run MSR-ACC/TAE25 analysis.
 
     Parameters
     ----------
     metrics : dict[str, dict]
-        MSR_ACC_TAE25 metric results provided by fixtures.
+        MSR-ACC/TAE25 metric results provided by fixtures.
     """
     return

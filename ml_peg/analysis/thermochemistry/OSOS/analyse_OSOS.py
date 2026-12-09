@@ -1,9 +1,8 @@
-"""Analyse OSOS_TAE benchmark results."""
+"""Analyse OSOS TAEs benchmark results."""
 
 from __future__ import annotations
 
 from pathlib import Path
-import shutil
 
 from ase import units
 from ase.io import read
@@ -18,8 +17,8 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-CALC_PATH = CALCS_ROOT / "thermochemistry" / "osos_tae" / "outputs"
-OUT_PATH = APP_ROOT / "data" / "thermochemistry" / "osos_tae"
+CALC_PATH = CALCS_ROOT / "thermochemistry" / "OSOS" / "outputs"
+OUT_PATH = APP_ROOT / "data" / "thermochemistry" / "OSOS"
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, _ = load_metrics_config(METRICS_CONFIG_PATH)
@@ -42,9 +41,9 @@ REF_KEY = "tae_ref"
 @pytest.fixture
 @plot_parity(
     title="Total Atomization Energy",
-    x_label="Predicted TAE (kcal/mol)",
-    y_label="Reference TAE (kcal/mol)",
-    filename=OUT_PATH / "osos_tae_parity_plot.json",
+    x_label="Reference TAE (kcal/mol)",
+    y_label="Predicted TAE (kcal/mol)",
+    filename=OUT_PATH / "OSOS_parity_plot.json",
     hoverdata={
         "Molecule": INFO["mol_id"],
     },
@@ -64,9 +63,6 @@ def tae() -> dict[str, list[float]]:
         "ref": [float(read(f).info[REF_KEY]) * EV_TO_KCAL_PER_MOL for f in ref_files]
     }
 
-    dest_dir = OUT_PATH / "mock"
-    shutil.copytree(CALC_PATH / "mock", dest_dir, dirs_exist_ok=True)
-
     mol_ids = [f.stem for f in ref_files]
 
     for model_name in MODELS:
@@ -79,7 +75,7 @@ def tae() -> dict[str, list[float]]:
         for mol_id in mol_ids:
             xyz_file = model_path / f"{mol_id}.xyz"
             if not xyz_file.exists():
-                results[model_name].append(np.nan)
+                preds.append(np.nan)
                 continue
 
             atoms = read(xyz_file)
@@ -118,11 +114,11 @@ def tae_errors(tae) -> dict[str, float]:
 @build_table(
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
-    filename=OUT_PATH / "osos_tae_table.json",
+    filename=OUT_PATH / "OSOS_table.json",
 )
 def metrics(tae_errors: dict[str, list]) -> dict[str, list]:
     """
-    Get all osos_tae metrics.
+    Get all OSOS TAEs metrics.
 
     Parameters
     ----------
@@ -139,13 +135,13 @@ def metrics(tae_errors: dict[str, list]) -> dict[str, list]:
     }
 
 
-def test_osos_tae(metrics: dict[str, list]) -> None:
+def test_osos(metrics: dict[str, list]) -> None:
     """
-    Run osos_tae analysis.
+    Run OSOS TAEs analysis.
 
     Parameters
     ----------
     metrics : dict[str, dict]
-        OSOS_TAE metric results provided by fixtures.
+        OSOS TAEs metric results provided by fixtures.
     """
     return

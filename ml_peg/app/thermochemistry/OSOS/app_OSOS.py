@@ -1,4 +1,4 @@
-"""Run OSOS_TAE app."""
+"""Run OSOS TAEs app."""
 
 from __future__ import annotations
 
@@ -16,27 +16,25 @@ from ml_peg.models.get_models import get_model_names
 
 # Get all models
 MODELS = get_model_names(current_models)
-BENCHMARK_NAME = "osos_tae"
-DOCS_URL = (
-    "https://ddmms.github.io/ml-peg/user_guide/benchmarks/thermochemistry.html#osos_tae"
-)
-DATA_PATH = APP_ROOT / "data" / "thermochemistry" / "osos_tae"
+BENCHMARK_NAME = "OSOS TAEs"
+DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/thermochemistry.html#osos-taes"
+DATA_PATH = APP_ROOT / "data" / "thermochemistry" / "OSOS"
 INFO_PATH = DATA_PATH / "info.json"
 
 
-class OSOSTAEAPP(BaseApp):
-    """OSOS_TAE benchmark app layout and callbacks."""
+class OSOSTAEApp(BaseApp):
+    """OSOS TAEs benchmark app layout and callbacks."""
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""
         scatter = read_plot(
-            DATA_PATH / "osos_tae_parity_plot.json",
+            DATA_PATH / "OSOS_parity_plot.json",
             id=f"{BENCHMARK_NAME}-figure",
         )
 
         structs_dir = DATA_PATH / "mock"
         structs = [
-            f"/assets/thermochemistry/osos_tae/mock/{struct_file.stem}.xyz"
+            f"/assets/thermochemistry/OSOS/mock/{struct_file.stem}.xyz"
             for struct_file in sorted(structs_dir.glob("*.xyz"))
         ]
 
@@ -54,20 +52,20 @@ class OSOSTAEAPP(BaseApp):
         )
 
 
-def get_app() -> OSOSTAEAPP:
+def get_app() -> OSOSTAEApp:
     """
     Get  benchmark app layout and callback registration.
 
     Returns
     -------
-    OSOSTAEAPP
+    OSOSTAEApp
         Benchmark layout and callback registration.
     """
-    return OSOSTAEAPP(
+    return OSOSTAEApp(
         name=BENCHMARK_NAME,
         description="Total atomization energy for organic doublet radical systems.",
         docs_url=DOCS_URL,
-        table_path=DATA_PATH / "osos_tae_table.json",
+        table_path=DATA_PATH / "OSOS_table.json",
         extra_components=[
             Div(id=f"{BENCHMARK_NAME}-figure-placeholder"),
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),

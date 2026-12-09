@@ -2,13 +2,13 @@
 Thermochemistry
 ===============
 
-MSR_ACC_TAE25
+MSR-ACC/TAE25
 =============
 
 Summary
 -------
 
-Test the accuracy of predicted total atomization energies (TAEs) for a set of 659 closed-shell, charge neutral and covalently bound molecules with up to 5 heavy atoms.
+Test the accuracy of predicted total atomization energies (TAEs) for a set of 730 closed-shell, charge neutral and covalently bound molecules with up to 5 heavy atoms.
 
 
 Metrics
@@ -20,11 +20,12 @@ Accuracy of total atomization energy predictions.
 
 The predicted total atomization energy is calculated as:
 
-$$
-\text{TAE} = n\times E(A) - E(M)
-$$
+.. math::
+    \mathrm{TAE} = \sum_X n_X \, E(X) - E(M)
 
-where E(M) is the predicted energy of the molecule and E(A) is the predicted energy of each atom at their ground state multiplicity.
+where :math:`E(M)` is the predicted energy of the molecule, :math:`E(X)` is the predicted
+energy of an isolated atom of element :math:`X` at its ground state multiplicity, and
+:math:`n_X` is the number of atoms of that element in the molecule.
 
 The mean absolute error is calculated by comparing the predicted TAE to the reference TAE.
 
@@ -48,8 +49,8 @@ Reference data:
 * The reference above provides TAE values at the CCSD(T)/CBS (W1-F12) level.
 
 
-OSOS_TAE
-========
+OSOS TAEs
+=========
 
 Summary
 -------
@@ -69,11 +70,12 @@ Accuracy of total atomization energy predictions.
 
 The predicted total atomization energy is calculated as:
 
-$$
-\text{TAE} = n\times E(A) - E(M)
-$$
+.. math::
+    \mathrm{TAE} = \sum_X n_X \, E(X) - E(M)
 
-where E(M) is the predicted energy of the molecule and E(A) is the predicted energy of each atom at their ground state multiplicity.
+where :math:`E(M)` is the predicted energy of the molecule, :math:`E(X)` is the predicted
+energy of an isolated atom of element :math:`X` at its ground state multiplicity, and
+:math:`n_X` is the number of atoms of that element in the molecule.
 
 The mean absolute error is calculated by comparing the predicted TAE to the reference TAE.
 
