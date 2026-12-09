@@ -33,7 +33,7 @@ from ml_peg.analysis.utils.utils import (
     update_score_style,
 )
 from ml_peg.app.utils.model_order import order_model_rows, register_model_order_reset
-from ml_peg.app.utils.reference_weights import reference_weights
+from ml_peg.app.utils.reference_weights import ReferenceSelection, reference_weights
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
     HIDE_COLUMN_ID,
@@ -533,7 +533,7 @@ def register_category_table_callbacks(
         raw_tooltips: dict[str, str] | None,
         current_columns: list[dict] | None,
         model_order: dict | None = None,
-        references: list[str] | None = None,
+        references: ReferenceSelection = None,
     ) -> tuple[list[dict], list[dict], list[dict]]:
         """
         Update visible table from cached data when the raw data store changes.
@@ -657,7 +657,7 @@ def register_category_table_callbacks(
             raw_tooltips: dict[str, str] | None,
             current_columns: list[dict] | None,
             model_order: dict | None = None,
-            references: list[str] | None = None,
+            references: ReferenceSelection = None,
         ) -> tuple[
             list[dict],
             list[dict],
