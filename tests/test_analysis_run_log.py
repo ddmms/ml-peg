@@ -1,0 +1,358 @@
+"""Test reporting how each model's calculations went in analysis and the app."""
+
+from __future__ import annotations
+
+from collections import Counter
+import json
+
+from _pytest.outcomes import Skipped
+import pytest
+
+from ml_peg.analysis.utils.decorators import build_table
+from ml_peg.analysis.utils.run_log import (
+    completed_models,
+    has_outputs,
+    model_run_states,
+    reference_path,
+)
+from ml_peg.app.utils.load import rebuild_table
+from ml_peg.app.utils.utils import (
+    build_run_state_warnings,
+    drop_empty_model_rows,
+    merge_tooltip_rows,
+)
+from ml_peg.calcs.utils.run_log import end_run, format_error, start_run
+
+pytestmark = pytest.mark.usefixtures("fake_models")
+
+THRESHOLDS = {"MAE": {"good": 0.0, "bad": 10.0, "unit": "eV"}}
+
+
+@pytest.fixture
+def calc_path(tmp_path):
+    """
+    Log one model completing, one failing, and one killed part way.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+
+    Returns
+    -------
+    Path
+        Output directory the calculations logged to.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(
+        *start_run(out_path, "model_1", "category/test"),
+        "completed",
+        warning_counts=Counter(),
+    )
+    end_run(
+        *start_run(out_path, "model_2", "category/test"),
+        "failed",
+        format_error("RuntimeError", "CUDA out of memory"),
+    )
+    # Left as running, as a calculation killed by its scheduler would be
+    start_run(out_path, "model_3", "category/test")
+    return out_path
+
+
+def test_model_run_states(calc_path):
+    """
+    Test describing how each model's calculations went.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory the calculations logged to.
+    """
+    states = model_run_states(calc_path, ["model_1", "model_2", "model_3", "never_run"])
+
+    assert states["model_1"]["state"] == "completed"
+    assert states["model_2"]["state"] == "failed"
+    assert states["model_2"]["note"] == "RuntimeError: CUDA out of memory"
+    assert states["model_3"]["state"] == "incomplete"
+    # A model with no log is reported as never run, rather than as having failed
+    assert states["never_run"] == {"state": "not run", "note": ""}
+
+
+def test_has_outputs_without_log(tmp_path):
+    """
+    Test that results predating the run log are still read.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    out_path = tmp_path / "outputs"
+    (out_path / "old_model").mkdir(parents=True)
+    (out_path / "old_model" / "struct.xyz").touch()
+    (out_path / "empty_model").mkdir()
+
+    assert has_outputs(out_path, "old_model")
+    assert not has_outputs(out_path, "empty_model")
+    assert not has_outputs(out_path, "never_run")
+
+
+def test_completed_models(calc_path):
+    """
+    Test that only models with a valid score to read are analysed.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory the calculations logged to.
+    """
+    models = ["model_1", "model_2", "model_3", "legacy", "empty", "never_run"]
+    # Partial results are written by runs that failed or were interrupted too
+    for model in models[:-1]:
+        (calc_path / model).mkdir(parents=True, exist_ok=True)
+    for model in ("model_1", "model_2", "model_3", "legacy"):
+        (calc_path / model / "struct.xyz").touch()
+
+    # model_2 failed and model_3 was interrupted, so neither can be scored.
+    # "legacy" predates logging, and "empty" wrote nothing to read
+    assert completed_models(calc_path, models) == ["model_1", "legacy"]
+
+
+def test_reference_path(tmp_path):
+    """
+    Test reading references from the calculation that holds them.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(
+        *start_run(out_path, "mock", "category/test"),
+        "completed",
+        warning_counts=Counter(),
+    )
+
+    assert reference_path(out_path) == out_path / "mock"
+
+
+def test_reference_path_not_run(tmp_path):
+    """
+    Test that a missing reference calculation skips, as missing structures do.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    with pytest.raises(Skipped, match="Please run mock calculation"):
+        reference_path(tmp_path / "outputs")
+
+
+def test_reference_path_incomplete(calc_path):
+    """
+    Test warning when the references come from calculations that did not finish.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory the calculations logged to.
+    """
+    with pytest.warns(UserWarning, match="calculations are failed"):
+        assert reference_path(calc_path, model="model_2") == calc_path / "model_2"
+
+
+def test_build_table_records_states(tmp_path, calc_path, monkeypatch):
+    """
+    Test that a built table records how each model's calculations went.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    calc_path
+        Output directory the calculations logged to.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    filename = tmp_path / "table.json"
+
+    @build_table(thresholds=THRESHOLDS, filename=filename)
+    def metrics():
+        """
+        Get metrics.
+
+        Returns
+        -------
+        dict
+            Metric values for each model.
+        """
+        return {"MAE": {"model_1": 1.0}}
+
+    # Read from the analysis module, as a real benchmark defines it at module level
+    monkeypatch.setitem(metrics.__wrapped__.__globals__, "CALC_PATH", calc_path)
+    metrics()
+
+    states = json.loads(filename.read_text())["model_run_states"]
+    assert states["model_1"]["state"] == "completed"
+    assert states["model_2"]["state"] == "failed"
+
+
+def test_build_table_without_calc_path(tmp_path):
+    """
+    Test that a benchmark not naming its calculations still builds a table.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    filename = tmp_path / "table.json"
+
+    @build_table(thresholds=THRESHOLDS, filename=filename)
+    def metrics():
+        """
+        Get metrics.
+
+        Returns
+        -------
+        dict
+            Metric values for each model.
+        """
+        return {"MAE": {"model_1": 1.0}}
+
+    metrics()
+    assert json.loads(filename.read_text())["model_run_states"] == {}
+
+
+def test_warns_when_completed_results_unused(tmp_path, calc_path, monkeypatch):
+    """
+    Test warning when a model completed but contributed nothing to a table.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    calc_path
+        Output directory the calculations logged to.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    filename = tmp_path / "table.json"
+
+    @build_table(thresholds=THRESHOLDS, filename=filename)
+    def metrics():
+        """
+        Get metrics, with nothing for the model that completed.
+
+        Returns
+        -------
+        dict
+            Metric values for each model.
+        """
+        return {"MAE": {}}
+
+    monkeypatch.setitem(metrics.__wrapped__.__globals__, "CALC_PATH", calc_path)
+
+    # model_2 failed and model_3 was interrupted, so only model_1 is unexpected
+    with pytest.warns(UserWarning, match="Calculations completed for model_1"):
+        metrics()
+
+
+def test_failed_models_kept():
+    """Test that a model is only hidden when there is nothing to report."""
+    rows = [
+        {"MLIP": "model_1", "id": "model_1", "MAE": 1.0},
+        {"MLIP": "model_2", "id": "model_2", "MAE": None},
+        {"MLIP": "model_3", "id": "model_3", "MAE": None},
+    ]
+    states = {
+        "model_2": {"state": "failed", "note": "RuntimeError: boom"},
+        "model_3": {"state": "not run", "note": ""},
+    }
+
+    # Without states, an empty row is hidden however it came to be empty
+    assert [row["id"] for row in drop_empty_model_rows(rows)] == ["model_1"]
+
+    kept = [row["id"] for row in drop_empty_model_rows(rows, states)]
+    assert kept == ["model_1", "model_2"]
+
+
+def test_build_run_state_warnings():
+    """Test the tooltips and styles reporting a model's calculations."""
+    rows = [
+        {"MLIP": "model_1", "id": "model_1"},
+        {"MLIP": "model_2", "id": "model_2"},
+    ]
+    states = {
+        "model_1": {"state": "completed", "note": ""},
+        "model_2": {"state": "failed", "note": "RuntimeError: boom"},
+    }
+
+    styles, tooltips = build_run_state_warnings(rows, states)
+
+    # A model that completed needs no explaining
+    assert tooltips[0] == {}
+    assert "Calculations failed" in tooltips[1]["MLIP"]["value"]
+    assert "RuntimeError: boom" in tooltips[1]["MLIP"]["value"]
+    assert len(styles) == 1
+    assert styles[0]["if"]["filter_query"] == '{id} = "model_2"'
+
+
+def test_merge_tooltip_rows():
+    """Test that tooltips for the same cell are joined rather than replaced."""
+    first = [{"MLIP": {"type": "markdown", "value": "**Overview**"}}, {}]
+    second = [{"MLIP": {"type": "markdown", "value": "**Calculations failed**"}}, {}]
+
+    merged = merge_tooltip_rows(first, second)
+
+    assert merged[0]["MLIP"]["value"] == "**Overview**\n\n**Calculations failed**"
+    assert merged[1] == {}
+
+
+def test_rebuild_table_reports_states(tmp_path):
+    """
+    Test that the app reports failed calculations rather than hiding them.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    filename = tmp_path / "table.json"
+    filename.write_text(
+        json.dumps(
+            {
+                "data": [
+                    {"MLIP": "model_1", "id": "model_1", "MAE": 1.2},
+                    {"MLIP": "model_2", "id": "model_2", "MAE": None},
+                    {"MLIP": "model_3", "id": "model_3", "MAE": None},
+                ],
+                "columns": [
+                    {"name": "MLIP", "id": "MLIP"},
+                    {"name": "MAE", "id": "MAE"},
+                ],
+                "tooltip_header": {"MLIP": "Model"},
+                "thresholds": THRESHOLDS,
+                "weights": {"MAE": 1.0},
+                "model_run_states": {
+                    "model_1": {"state": "completed", "note": ""},
+                    "model_2": {"state": "failed", "note": "RuntimeError: boom"},
+                    "model_3": {"state": "not run", "note": ""},
+                },
+            }
+        ),
+        encoding="utf8",
+    )
+
+    table = rebuild_table(filename, id="table")
+
+    # The model that failed is reported; the one never run stays hidden
+    shown = [row["id"] for row in table.data]
+    assert "model_2" in shown
+    assert "model_3" not in shown
+
+    failed = table.tooltip_data[shown.index("model_2")]["MLIP"]["value"]
+    assert "Calculations failed" in failed
+    assert "RuntimeError: boom" in failed
