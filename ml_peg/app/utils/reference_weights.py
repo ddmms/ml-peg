@@ -37,32 +37,6 @@ _ALIASES = {
 }
 
 
-# Fallback for older result tables without an available benchmark definition.
-_METHOD_FAMILIES = {
-    "LDA": {"lda"},
-    "GGA": {"pbe", "pbesol", "rpbe", "revpbe", "revpbe-d3", "gga-pw91", "pw91"},
-    "GGA + U": {"pbe+u"},
-    "Meta-GGA": {"rscan", "scan", "r²scan", "tpss"},
-    "Hybrid DFT": {"b3lyp-d3(bj)", "wb97x-d3", "ωb97m-v"},
-    "Nonlocal vdW functionals": {"optb86b+vdw", "optb88-vdw"},
-    "Other DFT": {"dft", "perdew-wang"},
-    "Perturbation theory": {"mp2"},
-    "Coupled cluster": {
-        "ccsd(t)",
-        "ccsd(t)-f12",
-        "ccsdt(q)",
-        "dlpno-ccsd(t)",
-        "pno-lccsd(t)-f12",
-    },
-    "Quantum Monte Carlo": {"dmc", "ph-afqmc", "fciqmc"},
-    "Mixed references": {"wb97md3 + 1b ccsd(t)", "ωb97m + 1b ccsd(t)+d3"},
-    "Other references": set(),
-    "Experiment": {"experimental"},
-    "Reference free": {"reference free"},
-    "Unspecified": {"unspecified"},
-}
-
-
 _REFERENCE_DESCRIPTIONS = {
     "Unspecified": "No reference level is recorded for this metric.",
     "Reference free": "This metric uses no external reference data.",
@@ -168,9 +142,10 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
     # use the method part to look up its family.
     family_lookup = {
         method: family
-        for family, methods in _METHOD_FAMILIES.items()
+        for family, methods in REFERENCE_CATEGORIES.items()
         for method in methods
     }
+    family_lookup["unspecified"] = "Unspecified"
     by_family = {family: [] for family in (*REFERENCE_CATEGORIES, "Unspecified")}
     for group in sorted(labels, key=str.casefold):
         method = group.partition("/")[0].strip().casefold()

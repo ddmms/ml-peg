@@ -4,23 +4,29 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-# Ordered headings available to benchmark authors in metrics.yml.
-REFERENCE_CATEGORIES = (
-    "LDA",
-    "GGA",
-    "GGA + U",
-    "Meta-GGA",
-    "Hybrid DFT",
-    "Nonlocal vdW functionals",
-    "Other DFT",
-    "Perturbation theory",
-    "Coupled cluster",
-    "Quantum Monte Carlo",
-    "Mixed references",
-    "Other references",
-    "Experiment",
-    "Reference free",
-)
+# Categories in display order, with fallback method labels for older tables.
+REFERENCE_CATEGORIES = {
+    "LDA": {"lda"},
+    "GGA": {"pbe", "pbesol", "rpbe", "revpbe", "revpbe-d3", "gga-pw91", "pw91"},
+    "GGA + U": {"pbe+u"},
+    "Meta-GGA": {"rscan", "scan", "r²scan", "tpss"},
+    "Hybrid DFT": {"b3lyp-d3(bj)", "wb97x-d3", "ωb97m-v"},
+    "Nonlocal vdW functionals": {"optb86b+vdw", "optb88-vdw"},
+    "Other DFT": {"dft", "perdew-wang"},
+    "Perturbation theory": {"mp2"},
+    "Coupled cluster": {
+        "ccsd(t)",
+        "ccsd(t)-f12",
+        "ccsdt(q)",
+        "dlpno-ccsd(t)",
+        "pno-lccsd(t)-f12",
+    },
+    "Quantum Monte Carlo": {"dmc", "ph-afqmc", "fciqmc"},
+    "Mixed references": {"wb97md3 + 1b ccsd(t)", "ωb97m + 1b ccsd(t)+d3"},
+    "Other references": set(),
+    "Experiment": {"experimental"},
+    "Reference free": {"reference free"},
+}
 
 
 def validate_metric_reference(metadata: dict, source: str) -> None:
