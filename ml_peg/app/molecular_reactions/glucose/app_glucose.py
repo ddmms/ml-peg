@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -37,11 +35,8 @@ class GlucoseApp(BaseApp):
             id=f"{BENCHMARK_NAME}-figure",
         )
 
-        # Load reaction IDs in exactly the same order as the parity plot.
-        with INFO_PATH.open(encoding="utf8") as file:
-            info = json.load(file)
-
-        reaction_ids = info["filenames"]
+        # Reaction IDs are in the same order as the parity plot points.
+        reaction_ids = self.info["filenames"] if self.info else []
 
         # Each scatter point corresponds to one reactant structure.
         structs = [
