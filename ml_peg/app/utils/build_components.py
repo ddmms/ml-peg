@@ -693,9 +693,9 @@ def build_weight_components(
     if has_link:
         tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
     if has_hide:
-        # Fixed, not minmax(px,fr): hide_cell_conditional pins the table column,
-        # so a growable track would take a share of a fill_width table's stretch
-        # that the column never gets, pushing every box right of its column.
+        # Fixed, not minmax(px,fr): the table column is pinned, so a growable
+        # track would take a share of a fill_width table's stretch that the
+        # column never gets.
         tracks.insert(0, f"{HIDE_COLUMN_WIDTH}px")
     grid_template = " ".join(tracks)
     hide_spacer = [_spacer()] if has_hide else []

@@ -276,7 +276,7 @@
     if (portal && (e.target === portal || portal.contains(e.target))) return;
     var cell = cellFrom(e.target, true); // body cells only
     // The control removes its own row, so a pinned card would outlive the
-    // model it names. Dismiss instead of pinning.
+    // model it names.
     if (cell && cell.getAttribute("data-dash-column") === "hide") {
       if (pinned) unpin();
       else hide();

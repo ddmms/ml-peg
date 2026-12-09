@@ -129,10 +129,9 @@ def enforce_threshold_direction(
 # a table reached by each would otherwise raise DuplicateCallback.
 _HIDE_CALLBACKS_REGISTERED: set[str] = set()
 
-# `active_cell` after a hide click. Must change, or re-clicking the control
-# after restoring the model never fires; must not be None, which would chain
-# into the other consumers past their `is_hide_cell` guards. Row -1 matches no
-# rendered cell, so no cross is left looking active.
+# `active_cell` after a hide click: must change (or re-clicking the control
+# never fires) but stay a hide cell, so the other consumers' `is_hide_cell`
+# guards ignore the echo. Row -1 matches no rendered cell.
 HIDE_CELL_CONSUMED = {
     "row": -1,
     "column": -1,
@@ -232,8 +231,7 @@ def register_hide_model_callbacks(table_id: str) -> None:
         if remaining is None:
             raise PreventUpdate
         # `selected_cells` draws the highlight, `active_cell` only the focus
-        # ring, so both have to go or the control stays lit on the row that
-        # moved up into its place.
+        # ring, so both have to go.
         return remaining, dict(HIDE_CELL_CONSUMED), []
 
 
