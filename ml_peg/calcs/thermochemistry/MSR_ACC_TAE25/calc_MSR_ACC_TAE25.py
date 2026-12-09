@@ -151,6 +151,9 @@ def test_msr_acc_tae25(mlip: tuple[str, Any]) -> None:
                 stacklevel=2,
             )
             pred = np.nan
+
+        # A NaN e0 propagates into pred without raising, so count NaNs not exceptions
+        if np.isnan(pred):
             n_failed += 1
 
         atoms.info["tae_pred"] = pred
