@@ -717,6 +717,119 @@ def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool
     return bool(stale_reasons(run, models_file))
 
 
+def format_timestamp(timestamp: str | None) -> str:
+    """
+    Format a logged timestamp for display.
+
+    Parameters
+    ----------
+    timestamp
+        Timestamp in ISO 8601 format, or `None` if it was not recorded.
+
+    Returns
+    -------
+    str
+        Date and time, to the minute.
+    """
+    if not timestamp:
+        return "-"
+    try:
+        return datetime.fromisoformat(timestamp).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return timestamp
+
+
+def describe_run(
+    cases: dict[str, dict] | None, models_file: Path | str | None = None
+) -> tuple[str, str]:
+    """
+    Describe the state of every case a model ran, and why it is in that state.
+
+    A benchmark is often parametrised over more than the model, so a model is
+    reported by the worst of its cases. Reporting only the last would let a case
+    that succeeded hide one that failed.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case. Empty or `None` if the
+        calculation has never been run.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    tuple[str, str]
+        State to report, and a note explaining it.
+    """
+    if not cases:
+        return "not run", ""
+
+    states, example = summarise_cases(cases, models_file)
+    state = worst_state(states)
+    return state, state_note(state, states, example, models_file)
+
+
+def worst_state(states: Counter[str]) -> str:
+    """
+    Get the state a model is reported in, given the state of each of its cases.
+
+    Parameters
+    ----------
+    states
+        Number of cases in each state.
+
+    Returns
+    -------
+    str
+        Worst state any of the model's cases is in.
+    """
+    return next(state for state in CASE_STATES if states[state])
+
+
+def state_note(
+    state: str,
+    states: Counter[str],
+    example: dict | None,
+    models_file: Path | str | None = None,
+) -> str:
+    """
+    Explain why a model is in the state it is.
+
+    Parameters
+    ----------
+    state
+        State the model is reported in.
+    states
+        Number of cases in each state.
+    example
+        A case in that state, to report the reason from.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    str
+        Note explaining the state, naming how many cases are in it if not all are.
+    """
+    total = sum(states.values())
+    count = states[state]
+    # Only worth saying when the model did not run as one case, or not all agree
+    prefix = f"{count}/{total} cases, " if total > 1 and count < total else ""
+
+    if state == "failed" and example:
+        error = example.get("error") or {}
+        message = " ".join(str(error.get("message", "")).split())
+        return f"{prefix}{error.get('type', 'error')}: {message[:60]}"
+    if state == "incomplete" and example:
+        return f"{prefix}started {format_timestamp(example.get('started'))}"
+    if state == "stale" and example:
+        return f"{prefix}{', '.join(stale_reasons(example, models_file))}"
+    return prefix.rstrip(", ")
+
+
 def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
     """
     Read previously logged cases.

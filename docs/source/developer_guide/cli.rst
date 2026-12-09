@@ -89,6 +89,23 @@ Logging can be turned off with ``--no-run-log``, or by exporting
 dvc runs in a subprocess, which the pytest option cannot.
 
 
+Reporting in the app
+--------------------
+
+``build_table`` records the same states in each table it writes, reading the
+benchmark's ``CALC_PATH`` from the analysis module, so no benchmark has to pass
+anything in.
+
+The app previously hid any model with no result for a benchmark, which made a
+model that was never run indistinguishable from one whose calculations failed. A
+model is now only hidden when it was never run; one that failed, was interrupted,
+or produced results under a superseded protocol is shown, with the reason in its
+tooltip beside the model overview.
+
+So a blank row means "this ran and something went wrong, see the tooltip", and an
+absent row means "this was never run" — neither means "the model cannot do this".
+
+
 .. _calc-version:
 
 Calculation protocol versions
