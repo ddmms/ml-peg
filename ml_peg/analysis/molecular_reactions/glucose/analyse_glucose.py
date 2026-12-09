@@ -75,11 +75,14 @@ def load_reference_reactions() -> dict[str, dict]:
     reactions: dict[str, dict] = {}
 
     for atoms in structures:
-        reaction_id = str(atoms.info["reaction_id"]).strip().strip('"')
+        reaction_id = atoms.info.get("reaction_id")
         structure_type = atoms.info.get("type")
 
         if reaction_id is None:
             raise ValueError("A structure in the reference dataset has no reaction_id.")
+
+        # Transition states store the id quoted; reactants do not.
+        reaction_id = str(reaction_id).strip().strip('"')
 
         if structure_type not in ("reactant", "ts"):
             raise ValueError(
@@ -90,8 +93,6 @@ def load_reference_reactions() -> dict[str, dict]:
             raise ValueError(
                 f"Missing ref_energy for reaction {reaction_id} ({structure_type})."
             )
-
-        reaction_id = str(reaction_id)
 
         if reaction_id not in reactions:
             reactions[reaction_id] = {}
@@ -215,7 +216,7 @@ def load_reactions(model_name: str) -> dict[str, dict]:
     reactions: dict[str, dict] = {}
 
     for atoms in structures:
-        reaction_id = str(atoms.info["reaction_id"]).strip().strip('"')
+        reaction_id = atoms.info.get("reaction_id")
         structure_type = atoms.info.get("type")
 
         if reaction_id is None:
@@ -226,6 +227,9 @@ def load_reactions(model_name: str) -> dict[str, dict]:
             )
             continue
 
+        # Transition states store the id quoted; reactants do not.
+        reaction_id = str(reaction_id).strip().strip('"')
+
         if structure_type not in ("reactant", "ts"):
             warnings.warn(
                 f"{model_name}: invalid structure type {structure_type!r} "
@@ -234,8 +238,6 @@ def load_reactions(model_name: str) -> dict[str, dict]:
                 stacklevel=2,
             )
             continue
-
-        reaction_id = str(reaction_id)
 
         if reaction_id not in reactions:
             reactions[reaction_id] = {}

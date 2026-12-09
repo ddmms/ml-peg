@@ -43,7 +43,11 @@ def test_glucose(mlip: tuple[str, Any]) -> None:
     try:
         calc = model.get_calculator(precision="high")
     except Exception as err:
-        print(f"{model_name} is not available: {err}")
+        warnings.warn(
+            f"{model_name} is not available: {err}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
         return
 
     if hasattr(model, "add_d3_calculator"):
