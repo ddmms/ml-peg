@@ -102,6 +102,43 @@ def test_column_with_data_for_no_model_is_discarded(absent):
     assert scored[1]["Score"] == pytest.approx(0.6)
 
 
+def test_model_with_every_metric_filtered_scores_as_filtered():
+    """A model whose metrics are all filtered reports no score, not a failure.
+
+    Its metric cells render as filtered rather than failed, so a score reported
+    as NaN would colour the row inconsistently.
+    """
+    rows = [
+        {"MLIP": "A", "x": 0.8, "y": 0.4},
+        {"MLIP": "B", "x": None, "y": None},
+    ]
+    scored = calc_table_scores(rows, weights={"x": 1, "y": 1})
+    assert scored[0]["Score"] == pytest.approx(0.6)
+    assert scored[1]["Score"] is None
+
+
+@pytest.mark.parametrize("absent", ["NaN", np.nan])
+def test_model_with_every_metric_failed_still_scores_nan(absent):
+    """A model that failed everything is a failure, not a filtered row."""
+    rows = [
+        {"MLIP": "A", "x": 0.8, "y": 0.4},
+        {"MLIP": "B", "x": absent, "y": absent},
+    ]
+    scored = calc_table_scores(rows, weights={"x": 1, "y": 1})
+    assert scored[1]["Score"] == "NaN"
+
+
+@pytest.mark.parametrize(("x", "y"), [(None, 0.4), ("NaN", None)])
+def test_model_missing_only_some_metrics_scores_nan(x, y):
+    """Partially missing metrics cannot be scored, however they went missing."""
+    rows = [
+        {"MLIP": "A", "x": 0.8, "y": 0.4},
+        {"MLIP": "B", "x": x, "y": y},
+    ]
+    scored = calc_table_scores(rows, weights={"x": 1, "y": 1})
+    assert scored[1]["Score"] == "NaN"
+
+
 def test_clean_table_data_handles_rows_with_different_keys():
     """Rows need not share keys, and a key a row lacks counts as missing."""
     rows = [

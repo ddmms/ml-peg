@@ -601,7 +601,7 @@ def calc_table_scores(
     for metrics_row, scores_row in zip(metrics_data, metrics_scores, strict=True):
         weighted_sum = 0.0
         weight_sum = 0.0
-        contains_nan = False
+        missing = []
 
         for key in metric_columns:
             score = scores_row[key]
@@ -612,13 +612,17 @@ def calc_table_scores(
 
             # Missing a value another model has makes this model's score NaN
             if is_missing_score(score):
-                contains_nan = True
-                break
+                missing.append(score)
+                continue
 
             weighted_sum += score * weight
             weight_sum += weight
 
-        if contains_nan:
+        if missing and weight_sum == 0 and all(value is None for value in missing):
+            # Every metric was filtered out rather than failing, so the score is
+            # reported as filtered too, instead of as a failure
+            metrics_row["Score"] = None
+        elif missing:
             metrics_row["Score"] = "NaN"
         elif weight_sum > 0:
             metrics_row["Score"] = weighted_sum / weight_sum
