@@ -922,6 +922,21 @@ def test_reference_selection(ready_page, page_errors):
         ).press("Space")
         page.keyboard.press("Escape")
 
+    picker = page.locator("#reference-picker")
+    picker.click()
+    for group in ("PBE", "r²SCAN", "PBE+U", "PBEsol", "Unspecified"):
+        expect(page.get_by_role("option", name=group, exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+    page.get_by_role("button", name="Deselect All", exact=True).click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#reference-preview")).to_have_text(
+        "0 metrics across 0 benchmarks"
+    )
+    page.locator("#reference-apply").click()
+    expect(page.locator("#reference-summary")).to_have_text("Reference level · None")
+    page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
+        'B1-table-computed-store')).every(row => row.Score === null)""")
     toggle("PBE")
     expect(page.locator("#reference-preview")).to_have_text(
         "1 metric across 1 benchmark"
@@ -946,8 +961,9 @@ def test_reference_selection(ready_page, page_errors):
     score(page, "B1-table", 0.65)
     expect(page.locator('[id="B1-table-M1-input"]')).to_have_value("3")
     visit(page, "/")
-    toggle("PBE")
-    toggle("r²SCAN")
+    picker.click()
+    page.get_by_role("button", name="Select All", exact=True).click()
+    page.keyboard.press("Escape")
     expect(page.locator("#reference-preview")).to_have_text(
         "6 metrics across 3 benchmarks"
     )

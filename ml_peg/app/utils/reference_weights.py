@@ -53,11 +53,14 @@ def reference_group(level: str | None) -> str:
     return _ALIASES.get(label.casefold(), label or "Unspecified")
 
 
+ReferenceSelection = dict[str, list[str]] | list[str] | None
+
+
 def reference_weights(
     weights: dict[str, float] | None,
     metrics: Iterable[str],
     levels: Mapping[str, str | None] | None,
-    selected: list[str] | None,
+    selected: ReferenceSelection,
 ) -> dict[str, float] | None:
     """
     Mask excluded metrics while preserving user weights and implicit defaults.
@@ -78,7 +81,11 @@ def reference_weights(
     dict or None
         Effective weights for the selected references.
     """
-    if not selected:
+    # Earlier sessions used an empty list for all references. An explicit
+    # selection can now contain zero groups.
+    if isinstance(selected, dict):
+        selected = selected["included"]
+    elif not selected:
         return weights
     levels = levels or {}
     return {
@@ -143,10 +150,8 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
         str
             Matching metric and benchmark counts.
         """
-        counts = [
-            sum(not selected or group in selected for group in benchmark)
-            for benchmark in groups
-        ]
+        included = set(selected or [])
+        counts = [sum(group in included for group in benchmark) for benchmark in groups]
         metrics = sum(counts)
         benchmarks = sum(count > 0 for count in counts)
         return (
@@ -155,19 +160,30 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
         )
 
     clientside_callback(
-        """function(clicks, selected) { return selected || []; }""",
+        """function(clicks, selected, options) {
+            if (selected?.length === options.length) return [];
+            return {included: selected || []};
+        }""",
         Output("reference-filter", "data"),
         Input("reference-apply", "n_clicks"),
         State("reference-picker", "value"),
+        State("reference-picker", "options"),
         prevent_initial_call=True,
     )
     clientside_callback(
-        """function(selected) {
-            return selected?.length ? 'Reference level · ' + selected.join(', ')
-                : 'Reference level';
+        """function(stored, options) {
+            const groups = options.map(option => option.value);
+            const included = Array.isArray(stored)
+                ? (stored.length ? stored : groups) : (stored?.included ?? groups);
+            const selected = groups.filter(group => included.includes(group));
+            const summary = selected.length === groups.length ? 'Reference level'
+                : 'Reference level · ' + (selected.join(', ') || 'None');
+            return [summary, selected];
         }""",
         Output("reference-summary", "children"),
+        Output("reference-picker", "value"),
         Input("reference-filter", "data"),
+        State("reference-picker", "options"),
     )
     return Details(
         [
@@ -180,13 +196,11 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                     ),
                     Dropdown(
                         options=options,
-                        value=[],
+                        value=[option["value"] for option in options],
                         multi=True,
                         maxHeight=600,
                         id="reference-picker",
-                        placeholder="All reference levels",
-                        persistence=True,
-                        persistence_type="session",
+                        placeholder="No reference levels selected",
                     ),
                     Div(id="reference-preview", **{"aria-live": "polite"}),
                     Button("Apply", id="reference-apply"),
