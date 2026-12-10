@@ -20,6 +20,7 @@ from collections.abc import Callable
 from functools import cache
 import json
 from pathlib import Path
+import warnings
 
 from ase.io import Trajectory, read, write
 from botocore.exceptions import BotoCoreError, ClientError
@@ -34,6 +35,8 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     combine,
     frame_checks,
     holm,
+    missing_box_result,
+    mix_product,
     mixing_matrix,
     mixture_box_id,
     observables,
@@ -280,22 +283,45 @@ def box_results() -> dict[str, dict[str, BoxResult]]:
     """
     Get box statistics for all models.
 
+    A missing or unfinished run gets NaN statistics (``missing_box_result``),
+    so the analysis continues and every metric that uses the box is NaN.
+
     Returns
     -------
     dict[str, dict[str, BoxResult]]
         Statistics keyed by model and box.
     """
-    results = {
-        model_name: {box_id: model_box_result(model_name, box_id) for box_id in BOX_IDS}
-        for model_name in MODELS
-    }
+    results: dict[str, dict[str, BoxResult]] = {}
     for model_name in MODELS:
+        results[model_name] = {}
+        errors = {}
+        for box_id in BOX_IDS:
+            try:
+                results[model_name][box_id] = model_box_result(model_name, box_id)
+            except (FileNotFoundError, ValueError, ClientError, BotoCoreError) as err:
+                errors[box_id] = err
+                results[model_name][box_id] = missing_box_result()
+        if len(errors) == len(BOX_IDS):
+            warnings.warn(
+                f"{model_name}: no usable runs, so all its metrics are NaN. "
+                f"First error: {next(iter(errors.values()))}",
+                stacklevel=2,
+            )
+        else:
+            for box_id, err in errors.items():
+                warnings.warn(
+                    f"{model_name}/{box_id}: metrics that use it are NaN: {err}",
+                    stacklevel=2,
+                )
         n_local = sum(
-            (CALC_PATH / model_name / f"{box_id}.csv").exists() for box_id in BOX_IDS
+            (CALC_PATH / model_name / f"{box_id}.csv").exists()
+            for box_id in BOX_IDS
+            if box_id not in errors
         )
         print(
             f"[runs] {model_name}: {n_local} boxes from {CALC_PATH / model_name}, "
-            f"{len(BOX_IDS) - n_local} from S3 ({RUNS_CACHE / model_name})"
+            f"{len(BOX_IDS) - n_local - len(errors)} from S3 "
+            f"({RUNS_CACHE / model_name}), {len(errors)} missing or unfinished"
         )
     return results
 
@@ -347,11 +373,29 @@ def flags(box_results) -> dict[str, dict[str, list[str]]]:
         tests = []
         for box_id, result in results.items():
             box_flags = model_flags.setdefault(box_id, [])
+            if result.missing:
+                box_flags.append("missing run")
+                diagnostics[model_name][box_id] = {
+                    "n_eff_h": np.nan,
+                    "n_eff_density": np.nan,
+                    "like_fraction": np.nan,
+                    "like_fraction_sage": np.nan,
+                }
+                continue
             for obs in ("h", "density"):
                 if result.estimates[obs].n_eff < MIN_N_EFF:
                     box_flags.append(f"low n_eff ({obs})")
                 tests.append((box_id, f"drift ({obs})", result.p_drift[obs]))
-            reacted, like = model_frame_checks(model_name, box_id)
+            # A missing, zero-byte or cut trajectory raises one of these
+            try:
+                reacted, like = model_frame_checks(model_name, box_id)
+            except (OSError, ValueError, IndexError) as err:
+                warnings.warn(
+                    f"{model_name}/{box_id}: could not check frames: {err}",
+                    stacklevel=2,
+                )
+                box_flags.append("unreadable trajectory")
+                reacted, like = False, np.nan
             if reacted:
                 box_flags.append("bonding changed")
             ref_like = sage.loc[box_id].get("like_fraction_sage", np.nan)
@@ -505,7 +549,7 @@ def hmix_errors(box_results) -> tuple[dict, dict]:
         box_results,
         "h",
         BOX_IDS,
-        lambda h: MIX @ h,
+        lambda h: mix_product(MIX, h),
         SYSTEMS.hmix_exp.to_numpy(),
         SYSTEMS.hmix_sigma.to_numpy(),
         SYSTEMS.sigma_ref_hmix.to_numpy(),
@@ -558,7 +602,7 @@ def vex_errors(box_results) -> tuple[dict, dict]:
         box_results,
         "v_molar",
         BOX_IDS,
-        lambda v: mix @ v,
+        lambda v: mix_product(mix, v),
         SYSTEMS.vex_exp.to_numpy()[VEX_ROWS],
         VEX_SIGMA,
         SYSTEMS.sigma_ref_vex.to_numpy()[VEX_ROWS],
@@ -849,6 +893,8 @@ def convergence_plots(box_results, flags) -> None:
     """
     for model_name, model_results in box_results.items():
         for box_id, result in model_results.items():
+            if result.missing:
+                continue
             data = pd.read_csv(run_path(model_name, box_id, ".csv"))
             values = {
                 "h": observables(data, N_MOLECULES[box_id])["h"],
@@ -887,6 +933,8 @@ def mixing_convergence_plots(box_results) -> None:
     for model_name, results in box_results.items():
         series = {}
         for box_id in BOX_IDS:
+            if results[box_id].missing:
+                continue
             data = pd.read_csv(run_path(model_name, box_id, ".csv"))
             series[box_id] = (
                 data.time_ps.to_numpy(),
@@ -895,6 +943,9 @@ def mixing_convergence_plots(box_results) -> None:
         for observable, prop, name, label, rows in properties:
             points = point_estimates(results, observable)
             for i in rows:
+                used = [b for w, b in zip(MIX[i], BOX_IDS, strict=True) if w]
+                if any(b not in series for b in used):
+                    continue  # a box of this point is missing
                 terms = [
                     (w, *series[b]) for w, b in zip(MIX[i], BOX_IDS, strict=True) if w
                 ]
@@ -950,12 +1001,30 @@ def flag_plots(box_results, flags) -> None:
 
 
 @pytest.fixture(scope="module")
-def final_structures() -> None:
-    """Write the last frame of each run for the app."""
-    for model_name in MODELS:
-        for box_id in BOX_IDS:
-            with Trajectory(run_path(model_name, box_id, ".traj")) as traj:
-                atoms = traj[-1]
+def final_structures(box_results) -> None:
+    """
+    Write the last frame of each run for the app.
+
+    Parameters
+    ----------
+    box_results
+        Box statistics for all models.
+    """
+    for model_name, results in box_results.items():
+        for box_id, result in results.items():
+            if result.missing:
+                continue
+            traj_path = run_path(model_name, box_id, ".traj")
+            # A missing, zero-byte or cut trajectory raises one of these
+            try:
+                with Trajectory(traj_path) as traj:
+                    atoms = traj[-1]
+            except (OSError, ValueError, IndexError) as err:
+                warnings.warn(
+                    f"Could not read {traj_path}: {err}; no final structure.",
+                    stacklevel=2,
+                )
+                continue
             (OUT_PATH / model_name).mkdir(parents=True, exist_ok=True)
             write(OUT_PATH / model_name / f"{box_id}.xyz", atoms)
 
