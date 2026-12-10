@@ -972,7 +972,9 @@ def flag_plots(box_results, flags) -> None:
     """
     Write a per-model overview of box flags against effective sample size.
 
-    Clicking a point opens that box's enthalpy convergence plot.
+    Each box appears twice, at its effective samples of h and of density, so
+    poor sampling of either shows. Clicking a point opens that box's enthalpy
+    and density convergence plots.
 
     Parameters
     ----------
@@ -984,16 +986,20 @@ def flag_plots(box_results, flags) -> None:
     for model_name, results in box_results.items():
         model_flags = flags.get(model_name, {})
         texts = ["; ".join(model_flags.get(b, [])) or "none" for b in BOX_IDS]
+        counts = [len(model_flags.get(b, [])) for b in BOX_IDS]
+        # Both series list every box in the same order, as plot_scatter gives
+        # each trace the same hover data
         write_scatter(
             OUT_PATH / model_name / "flag_summary.json",
             {
-                "boxes": [
-                    [results[b].estimates["h"].n_eff for b in BOX_IDS],
-                    [len(model_flags.get(b, [])) for b in BOX_IDS],
-                ]
+                obs: [[results[b].estimates[obs].n_eff for b in BOX_IDS], counts]
+                for obs in ("h", "density")
             },
-            title=f"{model_name}: flags per box (click a point for its time series)",
-            x_label="Effective samples of h (production)",
+            title=(
+                f"{model_name}: flags per box, by observable "
+                "(click a point for its time series)"
+            ),
+            x_label="Effective samples (production)",
             y_label="Number of flags",
             show_line=False,
             hoverdata={"Flags": texts, "Box": BOX_IDS},

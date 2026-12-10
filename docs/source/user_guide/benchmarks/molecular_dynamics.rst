@@ -313,6 +313,8 @@ pure-density errors (for Sage, the pure densities alone account for 0.0103 of th
    (a linear trend in the means of 10 production blocks, Holm-corrected, family-wise
    p < 0.05), a change in covalent bonding, or a like-neighbour fraction well above
    that of the Sage runs (demixing).
+   In the app, each box is plotted twice, at its effective samples of enthalpy
+   and of density, and clicking a point shows both time series.
 
 'Good' thresholds are the score expected for a model that matches experiment exactly,
 given the noise of one 0.2 + 1 ns run per box, plus two standard deviations. 'Bad'
