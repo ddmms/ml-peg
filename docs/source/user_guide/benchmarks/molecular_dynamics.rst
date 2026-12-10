@@ -311,8 +311,9 @@ pure-density errors (for Sage, the pure densities alone account for 0.0103 of th
 
    The number of boxes with fewer than 50 effective samples, a significant drift
    (a linear trend in the means of 10 production blocks, Holm-corrected, family-wise
-   p < 0.05), a change in covalent bonding, or a like-neighbour fraction well above
-   that of the Sage runs (demixing).
+   p < 0.05), a change in covalent bonding, a like-neighbour fraction well above
+   that of the Sage runs (demixing), a missing or unfinished run (metrics that use it
+   are NaN), or an unreadable or incomplete trajectory (its frames cannot be checked).
    In the app, each box is plotted twice, at its effective samples of enthalpy
    and of density, and clicking a point shows both time series.
 

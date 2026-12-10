@@ -94,6 +94,8 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 TOTAL_PS = EQUILIBRATION_PS + PRODUCTION_PS
 FRAME_TIMES_PS = np.arange(EQUILIBRATION_PS, TOTAL_PS + 1, 100.0)
 TRAJ_EVERY_PS = TRAJ_INTERVAL * TIMESTEP / PS
+# Frames of a finished run, including the starting frame at 0 ps
+N_FRAMES = round(TOTAL_PS / TRAJ_EVERY_PS) + 1
 FLAG_P = 0.05  # family-wise, Holm-adjusted, as for the Sage reference runs
 DEMIX_SD = 5.0  # like-fraction above Sage by this many Sage SDs...
 DEMIX_MIN = 0.05  # ...and by at least this much
@@ -250,6 +252,29 @@ def model_box_result(model_name: str, box_id: str) -> BoxResult:
     return box_result(prod, N_MOLECULES[box_id], label=f"{model_name}/{box_id}")
 
 
+def check_frame_count(traj: Trajectory, traj_path: Path) -> None:
+    """
+    Check that a trajectory has every frame of a finished run.
+
+    The calc flushes the scalar log before writing each frame, so a job killed
+    while writing the last frame leaves a complete log but a short trajectory.
+
+    Parameters
+    ----------
+    traj
+        Open trajectory.
+    traj_path
+        Path of the trajectory, for the error message.
+
+    Raises
+    ------
+    ValueError
+        If the trajectory has fewer than ``N_FRAMES`` frames.
+    """
+    if len(traj) < N_FRAMES:
+        raise ValueError(f"{traj_path} is incomplete: {len(traj)} of {N_FRAMES} frames")
+
+
 def model_frame_checks(model_name: str, box_id: str) -> tuple[bool, float]:
     """
     Reaction and demixing checks on frames every 100 ps of production.
@@ -266,14 +291,16 @@ def model_frame_checks(model_name: str, box_id: str) -> tuple[bool, float]:
     tuple[bool, float]
         Whether bonding changed and the mean like-neighbour fraction (NaN for
         pure boxes).
+
+    Raises
+    ------
+    ValueError
+        If the trajectory has fewer than ``N_FRAMES`` frames.
     """
-    with Trajectory(run_path(model_name, box_id, ".traj")) as traj:
-        indices = [
-            round(t / TRAJ_EVERY_PS)
-            for t in FRAME_TIMES_PS
-            if t / TRAJ_EVERY_PS < len(traj)
-        ]
-        frames = [traj[i] for i in indices]
+    traj_path = run_path(model_name, box_id, ".traj")
+    with Trajectory(traj_path) as traj:
+        check_frame_count(traj, traj_path)
+        frames = [traj[round(t / TRAJ_EVERY_PS)] for t in FRAME_TIMES_PS]
     reference = read(DATA_PATH / "boxes" / f"{box_id}.xyz")
     mixture = bool(BOXES.set_index("box_id").loc[box_id, "kind"] == "mixture")
     return frame_checks(frames, reference, mixture)
@@ -387,7 +414,7 @@ def flags(box_results) -> dict[str, dict[str, list[str]]]:
                 if result.estimates[obs].n_eff < MIN_N_EFF:
                     box_flags.append(f"low n_eff ({obs})")
                 tests.append((box_id, f"drift ({obs})", result.p_drift[obs]))
-            # A missing, zero-byte or cut trajectory raises one of these
+            # A missing, zero-byte, cut or short trajectory raises one of these
             try:
                 reacted, like = model_frame_checks(model_name, box_id)
             except (OSError, ValueError, IndexError) as err:
@@ -395,7 +422,7 @@ def flags(box_results) -> dict[str, dict[str, list[str]]]:
                     f"{model_name}/{box_id}: could not check frames: {err}",
                     stacklevel=2,
                 )
-                box_flags.append("unreadable trajectory")
+                box_flags.append("unreadable or incomplete trajectory")
                 reacted, like = False, np.nan
             if reacted:
                 box_flags.append("bonding changed")
@@ -1025,9 +1052,10 @@ def final_structures(box_results) -> None:
             if result.missing:
                 continue
             traj_path = run_path(model_name, box_id, ".traj")
-            # A missing, zero-byte or cut trajectory raises one of these
+            # A missing, zero-byte, cut or short trajectory raises one of these
             try:
                 with Trajectory(traj_path) as traj:
+                    check_frame_count(traj, traj_path)
                     atoms = traj[-1]
             except (OSError, ValueError, IndexError) as err:
                 warnings.warn(
