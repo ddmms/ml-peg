@@ -37,7 +37,7 @@ PRESSURE_EV_PER_A3 = constants.atm * units.Pascal  # the barostat pressure
 EV_TO_KJ_PER_MOL = units.mol / units.kJ
 A3_TO_CM3_PER_MOL = units.mol / (constants.centi * units.m) ** 3
 N_BLOCKS = 10
-MIN_N_EFF = 100
+MIN_N_EFF = 50
 FRAME_EVERY_PS = 100.0
 BOND_CUTOFF_MULT = 1.2
 NEIGHBOUR_SHELL = 1.5  # like-neighbour cutoff, in mean intermolecular spacings
@@ -377,7 +377,7 @@ def combine(
     mean = float(sum(w * e.mean for w, e in terms))
     sem = float(np.sqrt(sum((w * e.sem) ** 2 for w, e in terms)))
     # Normal 1.96 rather than estimate_mean's Student t: a sum of means has no
-    # simple degrees of freedom, and the factors differ by ~1 % at MIN_N_EFF
+    # simple degrees of freedom, and the factors differ by ~2.5 % at MIN_N_EFF
     # (lower n_eff is flagged). Only plot error bars use ci_95; metrics use sem.
     return TimeSeriesEstimate(
         mean=mean,
