@@ -769,6 +769,7 @@ def build_weight_components(
     model_levels = getattr(table, "model_levels_of_theory", None)
     metric_levels = getattr(table, "metric_levels_of_theory", None)
     model_configs = getattr(table, "model_configs", None)
+    uncertainties = getattr(table, "uncertainties", None)
 
     # Callbacks to update table scores when table weight dicts change
     if table.id == SUMMARY_TABLE_ID:
@@ -804,13 +805,14 @@ def build_weight_components(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            uncertainties=uncertainties,
         )
 
     register_weight_callbacks(
         table.id, columns, input_ids, getattr(table, "weights", None)
     )
 
-    register_download_callbacks(table.id)
+    register_download_callbacks(table.id, uncertainties=uncertainties)
 
     return Div(layout)
 
