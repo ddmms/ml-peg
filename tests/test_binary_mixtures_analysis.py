@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import warnings
 
 from ase import Atoms
 import numpy as np
@@ -10,6 +11,7 @@ import pandas as pd
 import pytest
 
 from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
+    box_result,
     combine,
     component_a_molecules,
     drift_test,
@@ -217,6 +219,36 @@ def test_drift_test():
     assert drift_test(t, stationary + 0.01 * t) < 1e-4
 
 
+def test_box_density_is_mass_over_mean_volume():
+    """The box density is M/⟨V⟩, below the mean instantaneous density ⟨M/V⟩."""
+    # A toy NPT log whose volume flips between 15900 and 16100 Å³, so ⟨V⟩ is
+    # exactly 16000 Å³. 100 rows keeps n_eff above the low-sample warning
+    n_rows = 100
+    volume = np.where(np.arange(n_rows) % 2, 16100.0, 15900.0)
+    # The mass is fixed, so ρ·V is the same at every step. Choose it so that
+    # M/⟨V⟩ = 0.9 g/cm³ exactly; this needs no unit conversion
+    density = 0.9 * 16000.0 / volume
+    prod = pd.DataFrame(
+        {
+            "time_ps": np.arange(1, n_rows + 1) * 0.1,
+            # Only needed by the enthalpy; any non-constant series will do
+            "epot_eV": np.linspace(-40.0, -39.0, n_rows),
+            "volume_A3": volume,
+            "density_g_cm3": density,
+        }
+    )
+    # The enthalpy ramp has few effective samples, which warns; that is not
+    # what this test checks
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        estimate = box_result(prod, 120).estimates["density"]
+    # The estimate is M/⟨V⟩, so it is 0.9 to rounding
+    assert estimate.mean == pytest.approx(0.9, rel=1e-12)
+    # The old estimator, ⟨M/V⟩, is 0.9 × (1 + 100²/16000²) ≈ 0.900035 here
+    # (Jensen: 1/V is convex), so the estimate must be strictly below it
+    assert estimate.mean < density.mean()
+
+
 def test_holm():
     """Holm-adjusted p-values for a worked example, in the input order."""
     # Sorted: 0.005×4 = 0.02, 0.01×3 = 0.03, 0.03×2 = 0.06, 0.04×1 = 0.04 → 0.06
@@ -258,6 +290,11 @@ def test_read_production(tmp_path: Path):
         read_production(truncated, 200.0, 2200.0)
     with pytest.raises(ValueError, match="too long"):
         read_production(full, 200.0, 2000.0)
+    # A longer run (like the Sage reference runs) can be cut to the protocol
+    cut = read_production(full, 200.0, 2000.0, allow_longer=True)
+    assert cut.time_ps.min() > 200.0
+    assert cut.time_ps.max() == pytest.approx(2000.0)
+    assert len(cut) == 18_000
     with pytest.raises(FileNotFoundError):
         read_production(tmp_path / "missing.csv", 200.0, 2200.0)
 

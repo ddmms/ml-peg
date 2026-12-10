@@ -56,7 +56,8 @@ class BoxResult:
     Attributes
     ----------
     estimates
-        Mean and uncertainty of each observable in ``OBSERVABLES``.
+        Mean and uncertainty of each observable in ``OBSERVABLES`` (see
+        :func:`estimate_observables`; the density is M/⟨V⟩).
     p_drift
         Unadjusted p-value of the drift test per observable.
     run_ps
@@ -129,7 +130,10 @@ def read_log(csv_path: Path) -> pd.DataFrame:
 
 
 def read_production(
-    csv_path: Path, equilibration_ps: float, total_ps: float
+    csv_path: Path,
+    equilibration_ps: float,
+    total_ps: float,
+    allow_longer: bool = False,
 ) -> pd.DataFrame:
     """
     Read the production part of a finished run's scalar log.
@@ -142,20 +146,24 @@ def read_production(
         Equilibration time to discard.
     total_ps
         Expected total run length.
+    allow_longer
+        Cut a longer run at ``total_ps`` instead of rejecting it. The Sage
+        reference runs are longer than the protocol, so they use this.
 
     Returns
     -------
     pd.DataFrame
-        Rows with ``time_ps > equilibration_ps``.
+        Rows with ``equilibration_ps < time_ps <= total_ps``.
 
     Raises
     ------
     FileNotFoundError
         If the file is missing.
     ValueError
-        If the run did not reach ``total_ps``, or ran past it (a different
-        protocol, which would also put pure and mixture boxes on different
-        time grids), or the log is corrupt (see :func:`read_log`).
+        If the run did not reach ``total_ps``, or ran past it without
+        ``allow_longer`` (a different protocol, which would also put pure and
+        mixture boxes on different time grids), or the log is corrupt (see
+        :func:`read_log`).
     """
     data = read_log(csv_path)
     reached_ps = data.time_ps.iloc[-1] if not data.empty else 0.0
@@ -163,11 +171,14 @@ def read_production(
         raise ValueError(
             f"{csv_path} is incomplete: reached {reached_ps:g} of {total_ps:g} ps"
         )
-    if reached_ps > total_ps + TIME_TOL_PS:
+    if reached_ps > total_ps + TIME_TOL_PS and not allow_longer:
         raise ValueError(
             f"{csv_path} is too long: reached {reached_ps:g} of {total_ps:g} ps"
         )
-    return data[data.time_ps > equilibration_ps].reset_index(drop=True)
+    window = (data.time_ps > equilibration_ps) & (
+        data.time_ps <= total_ps + TIME_TOL_PS
+    )
+    return data[window].reset_index(drop=True)
 
 
 def observables(prod: pd.DataFrame, n_molecules: int) -> dict[str, np.ndarray]:
@@ -185,7 +196,9 @@ def observables(prod: pd.DataFrame, n_molecules: int) -> dict[str, np.ndarray]:
     -------
     dict[str, np.ndarray]
         ``h`` = (Epot + pV) per molecule in kJ/mol (kinetic energy cancels in
-        ΔHmix), ``density`` in g/cm³ and ``v_molar`` in cm³/mol.
+        ΔHmix), the instantaneous ``density`` in g/cm³ and ``v_molar`` in
+        cm³/mol. The density estimate is not the mean of this density series
+        (see :func:`estimate_observables`).
     """
     volume = prod.volume_A3.to_numpy()
     enthalpy = prod.epot_eV.to_numpy() + (PRESSURE_EV_PER_A3 * volume)
@@ -219,6 +232,76 @@ def drift_test(t: np.ndarray, y: np.ndarray) -> float:
     return float(stats.linregress(block_t, block_y).pvalue)
 
 
+def density_from_volume(
+    v_molar: TimeSeriesEstimate, mass_per_molecule: float
+) -> TimeSeriesEstimate:
+    """
+    Get the density M/⟨V⟩ from the molar volume estimate.
+
+    Parameters
+    ----------
+    v_molar
+        Estimate of the volume per molecule in cm³/mol.
+    mass_per_molecule
+        Mass per molecule in g/mol (the mean over the components).
+
+    Returns
+    -------
+    TimeSeriesEstimate
+        Density in g/cm³. Its uncertainty comes from that of the volume by the
+        delta method, with the same effective sample size.
+    """
+    density = mass_per_molecule / v_molar.mean
+    # |dρ/dv| = m / v²
+    scale = density / v_molar.mean
+    return TimeSeriesEstimate(
+        mean=density,
+        sem=scale * v_molar.sem,
+        n_eff=v_molar.n_eff,
+        ci_95=scale * v_molar.ci_95,
+        method=v_molar.method,
+    )
+
+
+def estimate_observables(
+    prod: pd.DataFrame, n_molecules: int, label: str | None = None
+) -> dict[str, TimeSeriesEstimate]:
+    """
+    Estimate the observables of a production run, with uncertainties.
+
+    Parameters
+    ----------
+    prod
+        Production rows of the scalar log.
+    n_molecules
+        Number of molecules in the box.
+    label
+        Label for warnings.
+
+    Returns
+    -------
+    dict[str, TimeSeriesEstimate]
+        Estimates keyed by the names in ``OBSERVABLES``. The density is M/⟨V⟩,
+        from the same mean volume as V^E. The mean of the instantaneous
+        density, ⟨M/V⟩, would be biased high by about κ_T·kT/⟨V⟩ (a
+        finite-size effect of about 10⁻⁴ g/cm³ here).
+    """
+    series = observables(prod, n_molecules)
+    estimates = {
+        name: estimate_mean(
+            series[name],
+            min_n_eff=MIN_N_EFF,
+            label=f"{label} {name}" if label else name,
+        )
+        for name in ("h", "v_molar")
+    }
+    # M/N is constant in a box; averaging over rows removes the rounding of
+    # the logged density
+    mass_per_molecule = float(np.mean(series["density"] * series["v_molar"]))
+    estimates["density"] = density_from_volume(estimates["v_molar"], mass_per_molecule)
+    return {name: estimates[name] for name in OBSERVABLES}
+
+
 def box_result(
     prod: pd.DataFrame,
     n_molecules: int,
@@ -242,14 +325,11 @@ def box_result(
         Statistics of the run.
     """
     t = prod.time_ps.to_numpy()
-    result = BoxResult(estimates={}, run_ps=float(t[-1]))
+    result = BoxResult(
+        estimates=estimate_observables(prod, n_molecules, label),
+        run_ps=float(t[-1]),
+    )
     for name, y in observables(prod, n_molecules).items():
-        estimate = estimate_mean(
-            y,
-            min_n_eff=MIN_N_EFF,
-            label=f"{label} {name}" if label else name,
-        )
-        result.estimates[name] = estimate
         result.p_drift[name] = drift_test(t, y)
     return result
 
