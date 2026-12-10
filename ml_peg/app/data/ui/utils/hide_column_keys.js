@@ -6,6 +6,10 @@
  * control and silently hide that model. Dash offers no per-column opt-out, so
  * the keys are intercepted here, before React's handler on the table.
  *
+ * Enter and Tab need a second rule. Inside a multi-cell selection they cycle
+ * through it rather than stepping one cell, so a selection shift-clicked
+ * across the control wraps onto it from a cell that is nowhere near it.
+ *
  * The same handler covers the marker a consumed hide click leaves behind
  * (HIDE_CELL_CONSUMED): it is deliberately not a rendered cell, and Dash's
  * `switchCell` would dereference its coordinates and throw instead of moving
@@ -48,6 +52,13 @@
             if (!container) {
                 return;
             }
+            // The control itself (hide_column_button.js). Keep Dash's cell
+            // navigation out of it, but never preventDefault: that would
+            // cancel the click the browser makes from Enter or Space.
+            if (target.closest("button.mlpeg-hide")) {
+                e.stopPropagation();
+                return;
+            }
             // Only cell focus navigates; leave any input in the table alone.
             if (!target.closest("td.dash-cell") && target !== container) {
                 return;
@@ -55,6 +66,19 @@
 
             var active = container.querySelector("td.dash-cell.focused");
             if (!active) {
+                block(e);
+                return;
+            }
+            // Cycling keys, in a selection the control is part of: the wrap
+            // lands on it whatever cell is active.
+            if (
+                (e.key === "Enter" || e.key === "Tab") &&
+                container.querySelectorAll("td.dash-cell.cell--selected").length >
+                    1 &&
+                container.querySelector(
+                    'td.dash-cell.cell--selected[data-dash-column="hide"]'
+                )
+            ) {
                 block(e);
                 return;
             }

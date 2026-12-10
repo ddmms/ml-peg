@@ -20,3 +20,31 @@ td[data-dash-column="hide"] .dash-cell-value::after {
 td[data-dash-column="hide"]:hover .dash-cell-value::after {
     color: var(--mlpeg-danger);
 }
+
+/* The control proper, laid over the glyph by hide_column_button.js so the cell
+   can be reached and activated from the keyboard. Positioned against the value
+   div rather than the cell: theme.css un-pins the cell on phones, which would
+   leave `absolute` resolving against the scroll container. Transparent, so the
+   glyph above (and its hover colour) still does the drawing; without the asset
+   there is no button and the control stays exactly as it was, mouse-only. */
+td[data-dash-column="hide"] .dash-cell-value {
+    position: relative;
+}
+button.mlpeg-hide {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: inherit;
+}
+button.mlpeg-hide:focus-visible {
+    outline: 2px solid var(--mlpeg-accent-strong);
+    outline-offset: -2px;
+}
+button.mlpeg-hide:disabled {
+    cursor: not-allowed;
+}

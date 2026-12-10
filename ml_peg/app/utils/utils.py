@@ -685,9 +685,11 @@ def hide_tooltips(
     tooltip_data: list[dict] | None,
 ) -> list[dict]:
     """
-    Add a per-row accessible name to the hide column's cells.
+    Name the hide column's cells on hover, per row.
 
-    The glyph is drawn in CSS, so the cell carries no text for assistive tech.
+    The glyph is drawn in CSS, so the cell carries no text to hover over and
+    say what it does. Dash does not bind tooltip content to a cell's accessible
+    name; that is the control's own ``aria-label``, from hide_column_button.js.
 
     Parameters
     ----------
