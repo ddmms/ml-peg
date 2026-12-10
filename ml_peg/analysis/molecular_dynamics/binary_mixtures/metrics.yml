@@ -76,6 +76,6 @@ metrics:
     bad: 10
     unit: null
     tooltip: Number of the 49 boxes with a convergence, sampling, bonding or demixing
-      flag, or a missing run (not scored)
+      flag, or a missing or unfinished run. Metrics that use a missing run are NaN
     level_of_theory: null
     weight: 0
