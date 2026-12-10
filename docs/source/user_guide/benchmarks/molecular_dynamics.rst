@@ -336,8 +336,8 @@ narrow.
 Sage reference
 --------------
 
-OpenFF Sage (openff-2.3.0) results, averaged over 5 replicates, are shown as a reference
-trace in the composition plots. They give a ΔHmix MAE of 0.70 kJ/mol (MAZE 7.9), a
+OpenFF Sage (openff-2.3.0) results, averaged over 5 replicates, are used as a reference
+(they are not plotted). They give a ΔHmix MAE of 0.70 kJ/mol (MAZE 7.9), a
 mixture density MAE of 0.0129 g/cm³ (MAZE 13.9) and a V^E MAE of 0.32 cm³/mol
 (MAZE 3.5). Sage misses the strongly exothermic, hydrogen-bonded mixtures pyrrole +
 pyridine and water + pyridine, and gets the sign of ΔHmix wrong at every composition
