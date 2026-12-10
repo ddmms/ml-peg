@@ -20,8 +20,10 @@ metrics:
     bad: 39.0
     unit: null
     tooltip: Mean absolute z-score of the enthalpy of mixing (30 points), dividing
-      each error by a fixed sqrt(σ_exp² + σ_Sage²), where σ_Sage is the spread of
-      5 independent Sage runs
+      each error by a fixed sqrt(σ_exp² + σ_Sage²). σ_Sage is the SD of 5 independent Sage runs, pooled (RMS)
+      over each mixture's compositions and raised to at least the median over
+      mixtures (NMP + 1,2-dichloroethane, whose spread comes from a slow Sage
+      torsion, is set to that median)
     level_of_theory: Experimental
   Density MAE:
     good: 0.001
@@ -35,8 +37,10 @@ metrics:
     bad: 70.0
     unit: null
     tooltip: Mean absolute z-score of the mixture densities (27 points), dividing
-      each error by a fixed sqrt(σ_exp² + σ_Sage²), where σ_Sage is the spread of
-      5 independent Sage runs (weight 0)
+      each error by a fixed sqrt(σ_exp² + σ_Sage²). σ_Sage is the SD of 5 independent Sage runs, pooled (RMS)
+      over each mixture's compositions and raised to at least the median over
+      mixtures (NMP + 1,2-dichloroethane, whose spread comes from a slow Sage
+      torsion, is set to that median). Weight 0
     level_of_theory: Experimental
     weight: 0
   V^E MAE:
@@ -51,8 +55,10 @@ metrics:
     bad: 17.0
     unit: null
     tooltip: Mean absolute z-score of the excess molar volume (27 points), dividing
-      each error by a fixed sqrt(σ_exp² + σ_Sage²), where σ_Sage is the spread of
-      5 independent Sage runs
+      each error by a fixed sqrt(σ_exp² + σ_Sage²). σ_Sage is the SD of 5 independent Sage runs, pooled (RMS)
+      over each mixture's compositions and raised to at least the median over
+      mixtures (NMP + 1,2-dichloroethane, whose spread comes from a slow Sage
+      torsion, is set to that median)
     level_of_theory: Experimental
   Pure density MAE:
     good: 0.001
@@ -66,9 +72,11 @@ metrics:
     bad: 70.0
     unit: null
     tooltip: Mean absolute z-score of the pure-liquid densities (19 points),
-      dividing each error by a fixed sqrt(σ_exp² + σ_Sage²), where σ_Sage is the
-      spread of 5 independent Sage runs (weight 0, as the liquid densities
-      benchmark scores most of these liquids)
+      dividing each error by a fixed sqrt(σ_exp² + σ_Sage²). σ_Sage is
+      the SD of 5 independent Sage runs, raised to at least the median over
+      pure liquids (1,2-dichloroethane, whose spread comes from a slow Sage
+      torsion, is set to that median).
+      Weight 0, as the liquid densities benchmark scores most of these liquids
     level_of_theory: Experimental
     weight: 0
   Flagged boxes:
