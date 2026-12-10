@@ -143,7 +143,15 @@ class ElementalSlabOxygenAdsorptionApp(BaseApp):
             warnings.warn(f"{VALUES_PATH} not found", stacklevel=2)
             return None
 
-        labels, values = values_from_json(VALUES_PATH)
+        try:
+            labels, values = values_from_json(VALUES_PATH)
+        except (KeyError, TypeError, ValueError) as err:
+            warnings.warn(
+                f"Unable to read adsorption energies for {self.name}: {err}",
+                stacklevel=2,
+            )
+            return None
+
         if labels != list(self.info.get("filenames", [])):
             warnings.warn(
                 f"Systems recorded for {self.name} do not match those in info.json, "

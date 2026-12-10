@@ -90,7 +90,7 @@ def row(page, table, model):
     return page.locator(f'[id="{table}"] tbody tr', has_text=model)
 
 
-def test_partial_filter_rescores_surviving_systems(partial_page, page_errors) -> None:
+def test_rescores_surviving_systems(partial_page, page_errors) -> None:
     """Filtering drops only the systems holding the element, and rescores."""
     page = partial_page
     visit(page, "/category/gamma")
@@ -103,7 +103,7 @@ def test_partial_filter_rescores_surviving_systems(partial_page, page_errors) ->
         score(page, "B4-table", after, model)
 
 
-def test_partial_filter_recovers_a_model_that_failed(partial_page, page_errors) -> None:
+def test_recovers_failed_model(partial_page, page_errors) -> None:
     """A model hidden for failing every system reappears when its failures go.
 
     Its row is dropped at load, so it can only come back if the filter recomputes
@@ -122,21 +122,25 @@ def test_partial_filter_recovers_a_model_that_failed(partial_page, page_errors) 
     expect(row(page, "B4-table", E)).to_have_count(0)
 
 
-def test_partial_filter_leaves_unrecovered_models_hidden(
-    partial_page, page_errors
-) -> None:
-    """A filter that leaves a model's failures in place keeps it hidden."""
+def test_unrecovered_model_stays_hidden(partial_page, page_errors) -> None:
+    """A filter that leaves a model's failures in place keeps it hidden.
+
+    Recovered through oxygen first, so its row has to be taken away again rather
+    than the assertion passing on a table the recompute has yet to reach.
+    """
     page = partial_page
     visit(page, "/category/gamma")
+    apply_filter(page, "O")
+    expect(row(page, "B4-table", E)).to_have_count(1)
 
-    # Drops one of the two systems it failed, so it still has no MAE
-    apply_filter(page, "H")
+    # Swap oxygen for hydrogen, dropping only one of the two systems it failed
+    apply_filter(page, "O", "H")
 
-    score(page, "B4-table", 0.6)
     expect(row(page, "B4-table", E)).to_have_count(0)
+    score(page, "B4-table", 0.6)
 
 
-def test_partial_filter_propagates_to_summary(partial_page, page_errors) -> None:
+def test_propagates_to_summary(partial_page, page_errors) -> None:
     """Recomputed benchmark scores reach the overall summary table."""
     page = partial_page
     score(page, "summary-table", 0.6)
@@ -147,7 +151,7 @@ def test_partial_filter_propagates_to_summary(partial_page, page_errors) -> None
     score(page, "summary-table", 0.4, D)
 
 
-def test_partial_filter_round_trip(partial_page, page_errors) -> None:
+def test_round_trip(partial_page, page_errors) -> None:
     """Clearing the filter restores the original metrics and scores."""
     page = partial_page
     visit(page, "/category/gamma")
@@ -162,9 +166,7 @@ def test_partial_filter_round_trip(partial_page, page_errors) -> None:
     assert metric(page, "B4-table", A) == before
 
 
-def test_partial_filter_leaving_no_systems_blanks_benchmark(
-    partial_page, page_errors
-) -> None:
+def test_no_systems_blanks_benchmark(partial_page, page_errors) -> None:
     """Filtering every system reports no metric, rather than a failed one."""
     page = partial_page
     visit(page, "/category/gamma")
@@ -179,9 +181,7 @@ def test_partial_filter_leaving_no_systems_blanks_benchmark(
     ).to_have_text("")
 
 
-def test_partial_filter_without_matching_systems_changes_nothing(
-    partial_page, page_errors
-) -> None:
+def test_unmatched_filter_changes_nothing(partial_page, page_errors) -> None:
     """A filter dropping systems that do not shift the mean leaves scores alone.
 
     Filtered through oxygen first, so the score has to move back to 0.6 rather

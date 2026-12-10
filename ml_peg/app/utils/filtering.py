@@ -17,11 +17,13 @@ and the analysis cannot diverge.
 
 from __future__ import annotations
 
+from base64 import b64decode
 from collections.abc import Iterable, Mapping, Sequence
 import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from plotly.graph_objects import Figure
 
 from ml_peg import analysis
@@ -88,6 +90,28 @@ def values_from_json(path: str | Path) -> tuple[list[str], dict[str, list[float]
     return labels, values
 
 
+def _trace_values(values: Any) -> list[float]:
+    """
+    Read one axis of a trace, however plotly serialised it.
+
+    Parameters
+    ----------
+    values
+        Axis values, either as a list or as the base64 form plotly writes for
+        numpy arrays.
+
+    Returns
+    -------
+    list[float]
+        Values plotted on that axis.
+    """
+    if isinstance(values, Mapping):
+        return np.frombuffer(
+            b64decode(values["bdata"]), dtype=np.dtype(values["dtype"])
+        ).tolist()
+    return list(values or [])
+
+
 def values_from_parity(
     figure: Figure | Mapping, label_index: int = 0
 ) -> tuple[list[str], dict[str, list[float]]]:
@@ -143,8 +167,8 @@ def values_from_parity(
             continue
 
         # Models without results get an empty trace, so report them as missing
-        x_values = list(trace.get("x") or [])
-        y_values = list(trace.get("y") or [])
+        x_values = _trace_values(trace.get("x"))
+        y_values = _trace_values(trace.get("y"))
         if not x_values or not y_values:
             continue
 

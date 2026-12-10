@@ -9,6 +9,7 @@ from pathlib import Path
 
 from dash._utils import to_json
 from dash.html import Div
+import numpy as np
 import plotly.graph_objects as go
 import pytest
 
@@ -26,7 +27,6 @@ from ml_peg.app.utils.filtering import (
     write_values,
 )
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
-from ml_peg.app.utils.utils import drop_empty_model_rows
 
 SYSTEMS = ["sys_a", "sys_b", "sys_c"]
 REF = [1.0, 2.0, 3.0]
@@ -87,7 +87,7 @@ def test_values_from_parity_accepts_dict_figure() -> None:
     assert values_from_parity(figure.to_plotly_json()) == values_from_parity(figure)
 
 
-def test_values_from_parity_restores_failed_points_as_nan() -> None:
+def test_values_from_parity_restores_nan() -> None:
     """Points a model failed come back as NaN, not the null the figure stores."""
     figure = _parity_figure(extras=False)
     figure.data[0].y = [1.5, float("nan"), 2.0]
@@ -96,6 +96,27 @@ def test_values_from_parity_restores_failed_points_as_nan() -> None:
 
     assert isnan(values["model_a"][1])
     assert isnan(mae(values["ref"], values["model_a"]))
+
+
+def test_values_from_parity_reads_numpy_backed_traces() -> None:
+    """Traces plotted from numpy arrays are stored as base64, not as lists."""
+    figure = go.Figure()
+    for name, preds in PREDS.items():
+        figure.add_trace(
+            go.Scatter(
+                x=np.array(REF),
+                y=np.array(preds),
+                name=name,
+                mode="markers",
+                customdata=[[system] for system in SYSTEMS],
+            )
+        )
+
+    assert "bdata" in json.loads(figure.to_json())["data"][0]["x"]
+    assert values_from_parity(json.loads(figure.to_json())) == (
+        SYSTEMS,
+        {"ref": REF} | PREDS,
+    )
 
 
 def test_values_from_parity_rejects_mismatched_systems() -> None:
@@ -290,7 +311,7 @@ def test_filter_round_trip_restores_originals(stub_app: _StubApp) -> None:
     assert stub_app.original_data == original
 
 
-def test_failed_metrics_survive_the_store_round_trip(stub_app: _StubApp) -> None:
+def test_failed_metrics_survive_round_trip(stub_app: _StubApp) -> None:
     """A failed metric stays a failure after being stored and rescored."""
     stub_app.recomputed = {"MAE": {"model_a": float("nan")}}
 
@@ -310,7 +331,7 @@ def test_failed_metrics_survive_the_store_round_trip(stub_app: _StubApp) -> None
     assert scored[1]["Score"] == 2.0
 
 
-def test_filter_recovers_a_model_that_failed_everything(
+def test_filter_recovers_failed_model(
     failed_model_app: _StubApp,
 ) -> None:
     """A model hidden for failing every system reappears once its failures go.
@@ -333,12 +354,25 @@ def test_filter_recovers_a_model_that_failed_everything(
 
 
 def test_unrecovered_models_stay_hidden(failed_model_app: _StubApp) -> None:
-    """A model the filter cannot help holds nothing, so the table drops it again."""
+    """A model the filter cannot help holds nothing, so it is left out again.
+
+    Benchmark tables render the rows they are given, so a row that gained
+    nothing has to be dropped here rather than by the table.
+    """
     app = failed_model_app
     app.recomputed = {"MAE": {"model_a": 1.0, "model_failed": float("nan")}}
 
-    rows = app.filter_table(["Fe"])
-    assert [row["MLIP"] for row in drop_empty_model_rows(rows)] == ["model_a"]
+    assert [row["MLIP"] for row in app.filter_table(["Fe"])] == ["model_a"]
+
+
+def test_filtered_models_kept_as_rows(failed_model_app: _StubApp) -> None:
+    """A model shown at load stays listed once filtering empties it."""
+    app = failed_model_app
+    app.recomputed = {"MAE": {"model_a": None, "model_failed": None}}
+
+    assert [(row["MLIP"], row["MAE"]) for row in app.filter_table(["Fe"])] == [
+        ("model_a", None)
+    ]
 
 
 def test_filter_blanks_without_partial_support(stub_app: _StubApp) -> None:

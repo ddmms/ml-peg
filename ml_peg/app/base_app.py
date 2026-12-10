@@ -15,8 +15,13 @@ from dash.html import Div
 
 from ml_peg.app import APP_ROOT
 from ml_peg.app.utils.build_components import build_test_layout
+from ml_peg.app.utils.filtering import keep_mask
 from ml_peg.app.utils.load import read_json, rebuild_table
-from ml_peg.app.utils.utils import RESERVED_TABLE_COLUMNS, normalize_test_suite_id
+from ml_peg.app.utils.utils import (
+    RESERVED_TABLE_COLUMNS,
+    normalize_test_suite_id,
+    row_has_no_results,
+)
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.utils.citations import (
     CitationMetadataError,
@@ -300,9 +305,7 @@ class BaseApp(ABC):
         new_metrics = None
         partial_elements = self.partial_elements
         if partial_elements is not None:
-            keep = [
-                not bool(elements & filter_elements) for elements in partial_elements
-            ]
+            keep = keep_mask(partial_elements, filter_elements)
             if any(keep):
                 new_metrics = self.recompute_metrics(keep)
 
@@ -312,11 +315,13 @@ class BaseApp(ABC):
                     row[metric] = None
             return table_data
 
-        # Models hidden for failing everything may be recovered, and re-hidden
+        # Models hidden for failing everything may be recovered by the filter
         table_data = deepcopy(getattr(self.table, "all_data", self.table.data))
+        # Display name may differ from the analysis' (e.g. a -D3 suffix)
+        shown = {row.get("id", row["MLIP"]) for row in self.table.data}
 
+        rows = []
         for row in table_data:
-            # Display name may differ from the analysis' (e.g. a -D3 suffix)
             model = row.get("id", row["MLIP"])
             for metric in self.metrics:
                 value = new_metrics.get(metric, {}).get(model)
@@ -324,8 +329,11 @@ class BaseApp(ABC):
                 if isinstance(value, float) and isnan(value):
                     value = "NaN"
                 row[metric] = value
+            # Benchmark tables are rendered as given, so re-hide the unrecovered
+            if model in shown or not row_has_no_results(row):
+                rows.append(row)
 
-        return table_data
+        return rows
 
     @property
     def stores(self) -> list[Store]:
