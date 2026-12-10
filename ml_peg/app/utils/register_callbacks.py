@@ -1320,7 +1320,7 @@ def register_download_callbacks(
         State(f"{table_id}-download-format", "value"),
         State(table_id, "data"),
         State(table_id, "columns"),
-        State(f"{table_id}-normalized-toggle", "value"),
+        State(f"{table_id}-normalized-toggle", "value", allow_optional=True),
         prevent_initial_call=True,
         optional=True,
         **COMPRESS_STORES,
