@@ -124,11 +124,12 @@ def load_data() -> tuple[Path, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     )
 
 
-# Module-level code runs at collection, where an error would stop every
-# benchmark in the session, so skip if the inputs cannot be loaded: botocore
-# errors (offline, S3 down), OSError (missing or unreadable files) and
-# ValueError (bad zip from extract_zip, unparsable CSV). Anything else is a bug
-# and still raises.
+# Loaded at module level, not in a fixture, because the box lists and mixing
+# matrix below are used by many fixtures. Module-level code runs at collection,
+# where an error would stop every benchmark in the session, so skip if the
+# inputs cannot be loaded: botocore errors (offline, S3 down), OSError (missing
+# or unreadable files) and ValueError (bad zip from extract_zip, unparsable
+# CSV). Anything else is a bug and still raises.
 try:
     DATA_PATH, SYSTEMS, BOXES, PURE = load_data()
 except (BotoCoreError, ClientError, OSError, ValueError) as err:
@@ -154,11 +155,6 @@ DENSITY_BOXES = [POINT_IDS[i] for i in DENSITY_ROWS]
 # Every pure liquid (at weight 0, as liquid_densities scores most of them)
 _PURE_BOX = BOXES[BOXES.kind == "pure"].set_index(["smiles", "temperature"]).box_id
 PURE_BOXES = [_PURE_BOX.loc[(p.smiles, p.temperature)] for p in PURE.itertuples()]
-
-# Elements of the input boxes, for the app's element filter
-write_struct_info(
-    [DATA_PATH / "boxes" / f"{box_id}.xyz" for box_id in BOX_IDS], OUT_PATH
-)
 
 
 @cache
@@ -1089,6 +1085,14 @@ def final_structures(box_results) -> None:
 
 
 @pytest.fixture(scope="module")
+def struct_info() -> None:
+    """Write the elements of the input boxes, for the app's element filter."""
+    write_struct_info(
+        [DATA_PATH / "boxes" / f"{box_id}.xyz" for box_id in BOX_IDS], OUT_PATH
+    )
+
+
+@pytest.fixture(scope="module")
 @build_table(
     filename=OUT_PATH / "binary_mixtures_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
@@ -1157,6 +1161,7 @@ def test_binary_mixtures(
     mixing_convergence_plots: None,
     flag_plots: None,
     final_structures: None,
+    struct_info: None,
 ) -> None:
     """
     Run the binary mixtures analysis.
@@ -1177,5 +1182,7 @@ def test_binary_mixtures(
         Per-model flag overviews.
     final_structures
         Final frames for the app.
+    struct_info
+        Elements of the input boxes for the app.
     """
     return
