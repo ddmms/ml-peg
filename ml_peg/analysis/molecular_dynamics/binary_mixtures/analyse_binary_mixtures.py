@@ -40,6 +40,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     mixing_matrix,
     mixture_box_id,
     observables,
+    read_log,
     read_production,
 )
 from ml_peg.analysis.utils.decorators import (
@@ -895,7 +896,7 @@ def convergence_plots(box_results, flags) -> None:
         for box_id, result in model_results.items():
             if result.missing:
                 continue
-            data = pd.read_csv(run_path(model_name, box_id, ".csv"))
+            data = read_log(run_path(model_name, box_id, ".csv"))
             values = {
                 "h": observables(data, N_MOLECULES[box_id])["h"],
                 "density": data.density_g_cm3.to_numpy(),
@@ -938,7 +939,7 @@ def mixing_convergence_plots(box_results) -> None:
         for box_id in BOX_IDS:
             if results[box_id].missing:
                 continue
-            data = pd.read_csv(run_path(model_name, box_id, ".csv"))
+            data = read_log(run_path(model_name, box_id, ".csv"))
             series[box_id] = (
                 data.time_ps.to_numpy(),
                 observables(data, N_MOLECULES[box_id]),
