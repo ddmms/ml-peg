@@ -49,7 +49,8 @@ EXPERIMENTAL_DATA = {
 }
 # Standard uncertainties (one standard deviation) of the experimental densities, in
 # the same order as INFO["filenames"]. None if not known.
-# TODO: Check if these are known and add them if so.
+# The reference data used give no uncertainties, so only sampling intervals are
+# calculated.
 REF_SIGMA_1SD = None
 
 
