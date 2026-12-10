@@ -13,6 +13,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     combine,
     component_a_molecules,
     drift_test,
+    find_bonds,
     find_molecules,
     frame_checks,
     holm,
@@ -352,6 +353,25 @@ def test_find_molecules_and_reaction_flag(mixture_box):
     assert 0.0 <= fraction <= 1.0
     reacted, _ = frame_checks([atoms], atoms, mixture=False)
     assert not reacted
+
+
+def test_reaction_flag_ring_opening():
+    """A ring that loses one bond but stays one molecule is flagged."""
+    ring = Atoms(
+        "C3",
+        positions=[[5.0, 5.0, 5.0], [6.5, 5.0, 5.0], [5.75, 6.3, 5.0]],
+        cell=[10.0, 10.0, 10.0],
+        pbc=True,
+    )
+    np.testing.assert_array_equal(find_bonds(ring), [[0, 1], [0, 2], [1, 2]])
+    opened = ring.copy()
+    # C0-C1 becomes 1.99 Å, past the 1.82 Å cutoff; C1-C2 stays 1.35 Å
+    opened.positions[1] = [6.9, 5.6, 5.0]
+    np.testing.assert_array_equal(find_bonds(opened), [[0, 2], [1, 2]])
+    # Still one molecule, so the molecule labels alone would miss it
+    assert same_molecules(find_molecules(ring), find_molecules(opened))
+    assert frame_checks([ring, opened], ring, mixture=False)[0]
+    assert not frame_checks([ring, ring.copy()], ring, mixture=False)[0]
 
 
 def test_molecule_centres_across_boundary(mixture_box):
