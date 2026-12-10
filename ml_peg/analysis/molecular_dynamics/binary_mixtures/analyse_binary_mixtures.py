@@ -42,6 +42,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     observables,
     read_log,
     read_production,
+    used_columns,
 )
 from ml_peg.analysis.utils.decorators import (
     build_table,
@@ -145,6 +146,10 @@ MIX = mixing_matrix(SYSTEMS, BOXES, BOX_IDS)
 DENSITY_ROWS = np.flatnonzero(SYSTEMS.density_exp.notna().to_numpy())
 VEX_ROWS = np.flatnonzero(SYSTEMS.vex_exp.notna().to_numpy())
 VEX_SIGMA = SYSTEMS.vex_sigma.fillna(0.0).to_numpy()[VEX_ROWS]
+# Each mixing property bootstraps only the boxes it uses, so a missing box it
+# does not need (e.g. water + pyridine, which has no V^E) leaves its CI intact
+HMIX_MIX, HMIX_BOXES = used_columns(MIX, BOX_IDS)
+VEX_MIX, VEX_BOXES = used_columns(MIX[VEX_ROWS], BOX_IDS)
 DENSITY_BOXES = [POINT_IDS[i] for i in DENSITY_ROWS]
 # Every pure liquid (at weight 0, as liquid_densities scores most of them)
 _PURE_BOX = BOXES[BOXES.kind == "pure"].set_index(["smiles", "temperature"]).box_id
@@ -576,8 +581,8 @@ def hmix_errors(box_results) -> tuple[dict, dict]:
     return _mae_and_maze(
         box_results,
         "h",
-        BOX_IDS,
-        lambda h: mix_product(MIX, h),
+        HMIX_BOXES,
+        lambda h: mix_product(HMIX_MIX, h),
         SYSTEMS.hmix_exp.to_numpy(),
         SYSTEMS.hmix_sigma.to_numpy(),
         SYSTEMS.sigma_ref_hmix.to_numpy(),
@@ -625,12 +630,11 @@ def vex_errors(box_results) -> tuple[dict, dict]:
     tuple[dict, dict]
         MAE and MAZE for each model.
     """
-    mix = MIX[VEX_ROWS]
     return _mae_and_maze(
         box_results,
         "v_molar",
-        BOX_IDS,
-        lambda v: mix_product(mix, v),
+        VEX_BOXES,
+        lambda v: mix_product(VEX_MIX, v),
         SYSTEMS.vex_exp.to_numpy()[VEX_ROWS],
         VEX_SIGMA,
         SYSTEMS.sigma_ref_vex.to_numpy()[VEX_ROWS],
