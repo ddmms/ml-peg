@@ -17,6 +17,8 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     frame_checks,
     holm,
     like_fraction,
+    missing_box_result,
+    mix_product,
     mixing_matrix,
     molecule_centres,
     read_production,
@@ -118,6 +120,32 @@ def test_combine():
     assert combined.ci_95 == pytest.approx(1.96 * combined.sem)
     # The zero-weight term does not count
     assert combined.n_eff == 100
+
+
+def test_missing_box_propagates_nan():
+    """A missing box makes only the points and metrics that use it NaN."""
+    missing = missing_box_result()
+    assert missing.missing
+    assert all(np.isnan(e.mean) for e in missing.estimates.values())
+    good = TimeSeriesEstimate(mean=1.0, sem=0.1, n_eff=500.0, ci_95=0.196)
+    estimates = [good, missing.estimates["h"], good]
+    assert np.isnan(combine([1.0, -0.5, 0.0], estimates).mean)
+    assert combine([1.0, 0.0, -1.0], estimates).mean == 0.0
+    # A zero weight on the NaN box leaves the point finite, unlike mix @ values
+    mix = np.array([[1.0, 0.0, -1.0], [1.0, -0.5, 0.0]])
+    values = np.array([2.0, np.nan, 3.0])
+    np.testing.assert_array_equal(mix_product(mix, values), [-1.0, np.nan])
+    np.testing.assert_allclose(
+        mix_product(mix, np.array([2.0, 4.0, 3.0])), mix @ np.array([2.0, 4.0, 3.0])
+    )
+    # A NaN estimate gives a NaN metric with a note explaining why
+    metric = bootstrap_metric(
+        lambda ref, pred: float(np.mean(np.abs(pred - ref))),
+        np.zeros(3),
+        estimates,
+    )
+    assert metric is not None
+    assert np.isnan(metric.value)
 
 
 def test_box_level_bootstrap_includes_shared_pure_boxes(toy_tables):

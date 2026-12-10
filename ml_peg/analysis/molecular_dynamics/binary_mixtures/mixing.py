@@ -61,11 +61,34 @@ class BoxResult:
         Unadjusted p-value of the drift test per observable.
     run_ps
         Time of the last logged sample.
+    missing
+        Whether the run is missing or unfinished (all estimates are then NaN).
     """
 
     estimates: dict[str, TimeSeriesEstimate]
     p_drift: dict[str, float] = field(default_factory=dict)
     run_ps: float = np.nan
+    missing: bool = False
+
+
+def missing_box_result() -> BoxResult:
+    """
+    Get placeholder statistics for a missing or unfinished run.
+
+    The NaN estimates carry through ``combine`` and the metrics, so anything
+    that uses the box is NaN rather than scored on the other boxes.
+
+    Returns
+    -------
+    BoxResult
+        NaN estimates and drift p-values, marked as missing.
+    """
+    nan = TimeSeriesEstimate(mean=np.nan, sem=np.nan, n_eff=0.0, ci_95=np.nan)
+    return BoxResult(
+        estimates=dict.fromkeys(OBSERVABLES, nan),
+        p_drift=dict.fromkeys(OBSERVABLES, np.nan),
+        missing=True,
+    )
 
 
 def read_production(
@@ -307,6 +330,28 @@ def mixing_matrix(
         matrix[i, column[pure.loc[(system.a, mix.temperature)]]] -= x
         matrix[i, column[pure.loc[(system.b, mix.temperature)]]] -= 1.0 - x
     return matrix
+
+
+def mix_product(mix: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """
+    Multiply box values by a mixing matrix, skipping zero weights.
+
+    Unlike ``mix @ values``, a NaN box only makes the rows that use it NaN
+    (``0 * nan`` is NaN), as in ``combine``.
+
+    Parameters
+    ----------
+    mix
+        Mixing matrix, one row per point and one column per box.
+    values
+        Value of each box.
+
+    Returns
+    -------
+    np.ndarray
+        Value of each point.
+    """
+    return np.where(mix != 0, mix * values, 0.0).sum(axis=1)
 
 
 def combine(
