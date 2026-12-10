@@ -217,6 +217,20 @@ def test_read_production(tmp_path: Path):
         read_production(tmp_path / "missing.csv", 200.0, 2200.0)
 
 
+def test_read_production_cut_last_row(tmp_path: Path):
+    """A run whose last row was cut off while writing is incomplete."""
+    time_ps = np.arange(0, 1500.01, 0.1)
+    data = pd.DataFrame(
+        {"step": np.arange(len(time_ps)), "time_ps": time_ps, "density_g_cm3": 1.0}
+    )
+    cut = tmp_path / "cut.csv"
+    data.to_csv(cut, index=False)
+    with cut.open("a") as handle:
+        handle.write("15001\n")  # only the step was written
+    with pytest.raises(ValueError, match="incomplete"):
+        read_production(cut, 200.0, 2200.0)
+
+
 @pytest.fixture
 def mixture_box() -> Atoms:
     """

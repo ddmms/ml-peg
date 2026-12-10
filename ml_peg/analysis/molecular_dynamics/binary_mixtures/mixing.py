@@ -101,6 +101,10 @@ def read_production(
         data = pd.read_csv(csv_path)
     except pd.errors.EmptyDataError:
         data = pd.DataFrame()
+    # A row cut short by a killed job has no time; without dropping it, the NaN
+    # last time would pass the completeness checks below
+    if not data.empty:
+        data = data[data.time_ps.notna()]
     reached_ps = data.time_ps.iloc[-1] if not data.empty else 0.0
     if reached_ps < total_ps - TIME_TOL_PS:
         raise ValueError(
