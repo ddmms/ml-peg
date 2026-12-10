@@ -1,0 +1,1083 @@
+"""Record when calculations ran, and whether they completed."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from functools import cache, lru_cache
+from hashlib import sha256
+from importlib.metadata import PackageNotFoundError, packages_distributions, version
+import json
+import os
+from pathlib import Path
+import platform
+import socket
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+from typing import Any, Literal
+import warnings
+
+from ml_peg.calcs import CALCS_ROOT
+
+#: Version of the run log format, to allow analysis to reject logs it cannot read.
+SCHEMA_VERSION = 1
+
+#: Name of the log file written within each model's output directory.
+RUN_LOG_NAME = "run_log.json"
+
+#: Key used for a benchmark that runs a model only once, so has no parameters to
+#: distinguish its cases by.
+DEFAULT_CASE = "default"
+
+#: States a case is reported in, worst first, so that a model running many cases is
+#: reported by the worst of them rather than by whichever finished last.
+CASE_STATES = ("failed", "incomplete", "stale", "skipped", "completed")
+
+#: Status of a calculation. A log left as "running" indicates the process died
+#: without ever reaching `end_run`, such as a scheduler timeout or an OOM kill.
+Status = Literal["running", "completed", "failed", "skipped"]
+
+#: Maximum number of distinct warnings recorded per run, and maximum length of each
+#: warning message, to keep logs readable when a benchmark warns per structure.
+MAX_UNIQUE_WARNINGS = 20
+MAX_WARNING_CHARS = 300
+
+#: Maximum length of a recorded error message and traceback.
+MAX_ERROR_CHARS = 500
+MAX_TRACEBACK_CHARS = 4000
+
+#: Packages whose installed versions affect results for every model.
+CORE_PACKAGES = ("ase", "numpy", "torch")
+
+#: Environment variable disabling run logging. Set by the ``--no-run-log`` option,
+#: as benchmarks built on mlipx are run by dvc in a subprocess, which no pytest
+#: option can reach.
+DISABLE_ENV_VAR = "ML_PEG_NO_RUN_LOG"
+
+#: Name of the constant each calculation declares its protocol version with.
+CALC_VERSION_NAME = "CALC_VERSION"
+
+
+def logging_disabled() -> bool:
+    """
+    Check whether run logging has been turned off.
+
+    Returns
+    -------
+    bool
+        Whether `DISABLE_ENV_VAR` is set to anything but "0" or the empty string.
+    """
+    return os.environ.get(DISABLE_ENV_VAR, "") not in ("", "0")
+
+
+def benchmark_id(path: Path) -> str | None:
+    """
+    Get the "category/test" identifier for a calculation script or directory.
+
+    Parameters
+    ----------
+    path
+        Path to a ``calc_*.py`` script, or to the benchmark directory containing it.
+
+    Returns
+    -------
+    str | None
+        Identifier of the benchmark, or `None` if `path` is not a benchmark.
+    """
+    directory = path.parent if path.suffix == ".py" else path
+    if not directory.is_relative_to(CALCS_ROOT):
+        return None
+    parts = directory.relative_to(CALCS_ROOT).parts
+    if len(parts) != 2:
+        return None
+    return "/".join(parts)
+
+
+def calc_script(path: Path) -> Path | None:
+    """
+    Get the script a benchmark's calculations are defined in.
+
+    Parameters
+    ----------
+    path
+        Path to a ``calc_*.py`` script, or to the benchmark directory containing it.
+
+    Returns
+    -------
+    Path | None
+        Path to the script, or `None` if `path` is not a benchmark.
+    """
+    if benchmark_id(path) is None:
+        return None
+    return path if path.suffix == ".py" else path / f"calc_{path.name}.py"
+
+
+@cache
+def calc_protocol(script: Path) -> dict[str, Any]:
+    """
+    Describe the calculation protocol a benchmark currently defines.
+
+    Read from the source rather than imported, as importing a benchmark loads
+    every model it is parametrised over.
+
+    Parameters
+    ----------
+    script
+        Path to the benchmark's ``calc_*.py`` script.
+
+    Returns
+    -------
+    dict[str, Any]
+        Declared protocol version, and a digest of the script declaring it. The
+        version is `None` where the script declares none, or cannot be read.
+    """
+    import ast
+
+    try:
+        source = script.read_bytes()
+    except OSError:
+        return {"version": None, "script_sha256": None}
+
+    protocol: dict[str, Any] = {
+        "version": None,
+        "script_sha256": sha256(source).hexdigest(),
+    }
+    try:
+        module = ast.parse(source)
+    except SyntaxError:
+        return protocol
+
+    # Only module level assignments are read, keeping the version static
+    for node in module.body:
+        targets = getattr(node, "targets", [getattr(node, "target", None)])
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id == CALC_VERSION_NAME:
+                try:
+                    protocol["version"] = ast.literal_eval(node.value)
+                except ValueError:
+                    protocol["version"] = None
+    return protocol
+
+
+def _timestamp() -> str:
+    """
+    Get the current time as a UTC timestamp.
+
+    Returns
+    -------
+    str
+        Current time, in ISO 8601 format.
+    """
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _run_git(*args: str) -> str | None:
+    """
+    Run a git command in the repository containing ml_peg.
+
+    Parameters
+    ----------
+    *args
+        Arguments passed to git.
+
+    Returns
+    -------
+    str | None
+        Stripped standard output, or `None` if git failed or is unavailable.
+    """
+    try:
+        result = subprocess.run(
+            ("git", *args),
+            cwd=CALCS_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _package_version(name: str) -> str | None:
+    """
+    Get the installed version of a package without importing it.
+
+    Parameters
+    ----------
+    name
+        Name of the package.
+
+    Returns
+    -------
+    str | None
+        Installed version, or `None` if the package is not installed.
+    """
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return None
+
+
+@lru_cache(maxsize=1)
+def _static_environment() -> dict[str, Any]:
+    """
+    Describe the code and environment the calculations are running from.
+
+    Cached, as nothing recorded here can change within a single process.
+
+    Returns
+    -------
+    dict[str, Any]
+        Versions, source revision and host identifying the run.
+    """
+    from ml_peg import __version__
+
+    commit = _run_git("rev-parse", "HEAD")
+    # uv.lock pins the resolved environment, but a run may not have been synced from
+    # it, so the installed versions below are recorded as well
+    lock = CALCS_ROOT.parent.parent / "uv.lock"
+
+    return {
+        "ml_peg_version": __version__,
+        "git_commit": commit,
+        "git_dirty": bool(_run_git("status", "--porcelain")) if commit else None,
+        "uv_lock_sha256": _file_digest(lock),
+        "python_version": platform.python_version(),
+        "packages": {
+            name: _package_version(name)
+            for name in CORE_PACKAGES
+            if _package_version(name)
+        },
+        "hostname": socket.gethostname(),
+        "platform": platform.platform(),
+        "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+    }
+
+
+def _file_digest(path: Path) -> str | None:
+    """
+    Get the SHA256 digest of a file.
+
+    Parameters
+    ----------
+    path
+        Path to the file to hash.
+
+    Returns
+    -------
+    str | None
+        Hex digest, or `None` if the file does not exist.
+    """
+    try:
+        return sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _device() -> str | None:
+    """
+    Get the accelerator in use, if torch has been loaded and sees one.
+
+    Returns
+    -------
+    str | None
+        Name of the CUDA device, or `None` if torch is unused or on CPU.
+    """
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return None
+    try:
+        if torch.cuda.is_available():
+            return torch.cuda.get_device_name(torch.cuda.current_device())
+    except Exception:
+        return None
+    return None
+
+
+@lru_cache(maxsize=1)
+def _distributions() -> dict[str, list[str]]:
+    """
+    Map each importable top-level module to the distributions providing it.
+
+    Cached, as it scans every installed distribution.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        Distribution names, keyed by top-level import name.
+    """
+    return packages_distributions()
+
+
+def _module_version(module: str) -> str | None:
+    """
+    Get the installed version of the distribution providing a module.
+
+    Parameters
+    ----------
+    module
+        Dotted path of the module a model is loaded from.
+
+    Returns
+    -------
+    str | None
+        Installed version, or `None` if the module is not provided by an installed
+        distribution.
+    """
+    top_level = module.split(".")[0]
+    if not top_level:
+        return None
+    # Import names often differ from distribution names, such as mace and mace-torch
+    for distribution in _distributions().get(top_level, (top_level,)):
+        if installed := _package_version(distribution):
+            return installed
+    return None
+
+
+def model_config(
+    model_name: str, models_file: Path | str | None = None
+) -> dict[str, Any]:
+    """
+    Describe the configuration a model was loaded from.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model, as defined in the models file.
+    models_file
+        Path to model definitions YAML file. Default is `None`, using models.yml.
+
+    Returns
+    -------
+    dict[str, Any]
+        Model source and a digest of its configuration, used by analysis to detect
+        results produced by a since-changed model definition.
+    """
+    from ml_peg.models.get_models import _load_models_yaml, default_models_file
+
+    try:
+        config = _load_models_yaml(models_file).get(model_name)
+    except (OSError, ValueError):
+        config = None
+
+    if config is None:
+        return {"name": model_name, "config_sha256": None}
+
+    module = str(config.get("module", ""))
+    return {
+        "name": model_name,
+        "models_file": str(models_file if models_file else default_models_file()),
+        "module": config.get("module"),
+        "module_version": _module_version(module),
+        "config_sha256": sha256(
+            json.dumps(config, sort_keys=True, default=str).encode()
+        ).hexdigest(),
+    }
+
+
+def summarise_warnings(counts: Counter[tuple[str, str]]) -> dict[str, Any]:
+    """
+    Summarise the warnings emitted by a run.
+
+    Benchmarks catch per-structure failures and warn rather than raising, so the
+    warnings are often the only record that part of a run did not succeed.
+
+    Parameters
+    ----------
+    counts
+        Number of times each (category, message) pair was emitted.
+
+    Returns
+    -------
+    dict[str, Any]
+        Total and per-message warning counts, truncated to the most common messages.
+    """
+    most_common = counts.most_common(MAX_UNIQUE_WARNINGS)
+    return {
+        "total": sum(counts.values()),
+        "n_unique": len(counts),
+        "truncated": len(counts) > len(most_common),
+        "messages": [
+            {"category": category, "message": message, "count": count}
+            for (category, message), count in most_common
+        ],
+    }
+
+
+def format_warning(category: str, message: str) -> tuple[str, str]:
+    """
+    Normalise a warning for counting.
+
+    Parameters
+    ----------
+    category
+        Name of the warning category.
+    message
+        Warning message.
+
+    Returns
+    -------
+    tuple[str, str]
+        Category and truncated message, suitable as a counter key.
+    """
+    text = " ".join(str(message).split())
+    if len(text) > MAX_WARNING_CHARS:
+        text = f"{text[:MAX_WARNING_CHARS]}..."
+    return category, text
+
+
+def format_error(
+    exc_type: str, message: str, traceback: str | None = None
+) -> dict[str, str]:
+    """
+    Describe an exception that ended a run.
+
+    Parameters
+    ----------
+    exc_type
+        Name of the exception class.
+    message
+        Exception message.
+    traceback
+        Formatted traceback. Default is `None`.
+
+    Returns
+    -------
+    dict[str, str]
+        Truncated description of the error.
+    """
+    error = {"type": exc_type, "message": str(message)[:MAX_ERROR_CHARS]}
+    if traceback:
+        error["traceback"] = traceback[-MAX_TRACEBACK_CHARS:]
+    return error
+
+
+def log_path(out_path: Path | str, model_name: str) -> Path:
+    """
+    Get the path to a model's run log.
+
+    Parameters
+    ----------
+    out_path
+        Output directory of the benchmark, containing one directory per model.
+    model_name
+        Name of the model.
+
+    Returns
+    -------
+    Path
+        Path to the model's run log.
+    """
+    return Path(out_path) / model_name / RUN_LOG_NAME
+
+
+def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> str:
+    """
+    Get the key a run is logged under.
+
+    Parameters
+    ----------
+    case
+        Identifier of the case, such as a pytest node id. Default is `None`,
+        deriving one from `params`.
+    params
+        Parameters distinguishing this case from others of the same benchmark and
+        model. Default is `None`.
+
+    Returns
+    -------
+    str
+        Key identifying the case within its model's log.
+    """
+    if case:
+        return case
+    if params:
+        return ",".join(f"{key}={value}" for key, value in sorted(params.items()))
+    return DEFAULT_CASE
+
+
+def read_cases(out_path: Path | str, model_name: str) -> dict[str, dict[str, Any]]:
+    """
+    Read the most recent run of each case logged for a model.
+
+    Parameters
+    ----------
+    out_path
+        Output directory of the benchmark, containing one directory per model.
+    model_name
+        Name of the model.
+
+    Returns
+    -------
+    dict[str, dict[str, Any]]
+        Most recent run of each case, keyed by case. Empty if the model has never
+        been run.
+    """
+    return _read_cases(log_path(out_path, model_name))
+
+
+def collect_runs(
+    category: str = "*",
+    test: str = "*",
+    models: str | None = None,
+    models_file: Path | str | None = None,
+) -> dict[str, dict[str, dict[str, dict[str, Any]]]]:
+    """
+    Read every case run by each model, for each matching benchmark.
+
+    Benchmarks are often parametrised over more than the model, so each model's
+    cases are reported separately rather than reduced to one outcome, which would
+    let a later case hide an earlier failure.
+
+    Models that have been run but are no longer defined are included, so results
+    left behind by a since-removed model are still visible, and may be selected by
+    `models`.
+
+    Parameters
+    ----------
+    category
+        Category of benchmarks to read. Default is `*`, corresponding to all
+        categories.
+    test
+        Benchmark to read. Default is `*`, corresponding to all benchmarks.
+    models
+        Models to read, in a comma-separated list. Default is `None`, corresponding
+        to all defined models.
+    models_file
+        Path to model definitions YAML file. Default is `None`, using models.yml.
+
+    Returns
+    -------
+    dict[str, dict[str, dict[str, dict[str, Any]]]]
+        Most recent run of each case, keyed by benchmark, model then case. Empty
+        where a model has never been run.
+    """
+    from ml_peg.models.get_models import get_model_names
+
+    # Selection is applied here, rather than by get_model_names, so that a model
+    # that has been run but since removed can still be named
+    selected = (
+        {name.strip() for name in models.split(",")}
+        if isinstance(models, str)
+        else None
+    )
+    defined = get_model_names(None, models_file)
+    if selected is not None:
+        defined = [name for name in defined if name in selected]
+
+    runs: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+    matched: set[str] = set(defined)
+    for script in sorted(CALCS_ROOT.glob(f"{category}/{test}/calc_*.py")):
+        benchmark = benchmark_id(script)
+        if benchmark is None:
+            continue
+
+        out_path = script.parent / "outputs"
+        logged = sorted(path.parent.name for path in out_path.glob(f"*/{RUN_LOG_NAME}"))
+        if selected is not None:
+            logged = [name for name in logged if name in selected]
+        matched.update(logged)
+
+        # Defined models first, so the table reads in the order models are listed
+        names = dict.fromkeys((*defined, *logged))
+        runs[benchmark] = {name: read_cases(out_path, name) for name in names}
+
+    if selected is not None and (unknown := sorted(selected - matched)):
+        warnings.warn(
+            f"Model name(s) not defined, and never run: {', '.join(unknown)}",
+            stacklevel=2,
+        )
+
+    return runs
+
+
+def summarise_cases(
+    cases: dict[str, dict[str, Any]], models_file: Path | str | None = None
+) -> tuple[Counter[str], dict[str, Any] | None]:
+    """
+    Count the state of every case a model ran, worst first.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    tuple[Counter[str], dict[str, Any] | None]
+        Number of cases in each state, and the first case in the worst state, to
+        report as the reason the model is in that state.
+    """
+    states = Counter(case_state(run, models_file) for run in cases.values())
+
+    worst = next((state for state in CASE_STATES if states[state]), None)
+    example = next(
+        (
+            run
+            for run in cases.values()
+            if case_state(run, models_file) == worst and worst is not None
+        ),
+        None,
+    )
+    return states, example
+
+
+def case_state(run: dict[str, Any], models_file: Path | str | None = None) -> str:
+    """
+    Get the state of a single case.
+
+    Parameters
+    ----------
+    run
+        Logged run of one case.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    str
+        State of the case, as one of `CASE_STATES`.
+    """
+    status = run.get("status")
+    if status == "running":
+        # Nothing finalised the case, so it was interrupted, unless still running
+        return "incomplete"
+    if status == "completed" and is_stale(run, models_file):
+        return "stale"
+    return status if status in CASE_STATES else "failed"
+
+
+def stale_reasons(
+    run: dict[str, Any], models_file: Path | str | None = None
+) -> list[str]:
+    """
+    Check whether anything determining a run's results has since changed.
+
+    Parameters
+    ----------
+    run
+        Logged run to check.
+    models_file
+        Path to model definitions YAML file to compare against. Default is `None`,
+        using models.yml.
+
+    Returns
+    -------
+    list[str]
+        Why the run no longer reflects the current benchmark, empty if nothing it
+        depends on has changed.
+    """
+    reasons = []
+
+    logged_version = (run.get("protocol") or {}).get("version")
+    script = calc_script(CALCS_ROOT / str(run.get("benchmark")))
+    current_version = calc_protocol(script)["version"] if script else None
+    # A run logged before either version was declared cannot be compared
+    if (
+        logged_version is not None
+        and current_version is not None
+        and logged_version != current_version
+    ):
+        reasons.append(f"protocol v{logged_version} -> v{current_version}")
+
+    logged_config = (run.get("model_config") or {}).get("config_sha256")
+    if logged_config is not None and logged_config != model_config(
+        run["model"], models_file
+    ).get("config_sha256"):
+        reasons.append("model definition changed")
+
+    return reasons
+
+
+def is_stale(run: dict[str, Any], models_file: Path | str | None = None) -> bool:
+    """
+    Check whether a run's results no longer reflect the current benchmark.
+
+    Parameters
+    ----------
+    run
+        Logged run to check.
+    models_file
+        Path to model definitions YAML file to compare against. Default is `None`,
+        using models.yml.
+
+    Returns
+    -------
+    bool
+        Whether the protocol or the model definition have since changed.
+    """
+    return bool(stale_reasons(run, models_file))
+
+
+def format_timestamp(timestamp: str | None) -> str:
+    """
+    Format a logged timestamp for display.
+
+    Parameters
+    ----------
+    timestamp
+        Timestamp in ISO 8601 format, or `None` if it was not recorded.
+
+    Returns
+    -------
+    str
+        Date and time, to the minute.
+    """
+    if not timestamp:
+        return "-"
+    try:
+        return datetime.fromisoformat(timestamp).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return timestamp
+
+
+def describe_run(
+    cases: dict[str, dict] | None, models_file: Path | str | None = None
+) -> tuple[str, str]:
+    """
+    Describe the state of every case a model ran, and why it is in that state.
+
+    A benchmark is often parametrised over more than the model, so a model is
+    reported by the worst of its cases. Reporting only the last would let a case
+    that succeeded hide one that failed.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case. Empty or `None` if the
+        calculation has never been run.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    tuple[str, str]
+        State to report, and a note explaining it.
+    """
+    if not cases:
+        return "not run", ""
+
+    states, example = summarise_cases(cases, models_file)
+    state = worst_state(states)
+    return state, state_note(state, states, example, models_file)
+
+
+def worst_state(states: Counter[str]) -> str:
+    """
+    Get the state a model is reported in, given the state of each of its cases.
+
+    Parameters
+    ----------
+    states
+        Number of cases in each state.
+
+    Returns
+    -------
+    str
+        Worst state any of the model's cases is in.
+    """
+    return next(state for state in CASE_STATES if states[state])
+
+
+def state_note(
+    state: str,
+    states: Counter[str],
+    example: dict | None,
+    models_file: Path | str | None = None,
+) -> str:
+    """
+    Explain why a model is in the state it is.
+
+    Parameters
+    ----------
+    state
+        State the model is reported in.
+    states
+        Number of cases in each state.
+    example
+        A case in that state, to report the reason from.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    str
+        Note explaining the state, naming how many cases are in it if not all are.
+    """
+    total = sum(states.values())
+    count = states[state]
+    # Only worth saying when the model did not run as one case, or not all agree
+    prefix = f"{count}/{total} cases, " if total > 1 and count < total else ""
+
+    if state == "failed" and example:
+        error = example.get("error") or {}
+        message = " ".join(str(error.get("message", "")).split())
+        return f"{prefix}{error.get('type', 'error')}: {message[:60]}"
+    if state == "incomplete" and example:
+        return f"{prefix}started {format_timestamp(example.get('started'))}"
+    if state == "stale" and example:
+        return f"{prefix}{', '.join(stale_reasons(example, models_file))}"
+    return prefix.rstrip(", ")
+
+
+def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
+    """
+    Read previously logged cases.
+
+    Parameters
+    ----------
+    path
+        Path to the run log.
+
+    Returns
+    -------
+    dict[str, dict[str, Any]]
+        Most recent run of each case, keyed by case. Empty if the log is missing
+        or unreadable.
+    """
+    try:
+        log = json.loads(path.read_text(encoding="utf8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(log, dict):
+        return {}
+
+    # Written by a newer ml_peg, so its cases may not mean what is expected here
+    schema = log.get("schema_version", SCHEMA_VERSION)
+    if isinstance(schema, int) and schema > SCHEMA_VERSION:
+        warnings.warn(
+            f"Ignoring {path}, written in run log schema v{schema}, newer than the "
+            f"v{SCHEMA_VERSION} this version of ml_peg reads",
+            stacklevel=2,
+        )
+        return {}
+
+    cases = log.get("cases", {})
+    return cases if isinstance(cases, dict) else {}
+
+
+def _write_cases(path: Path, cases: dict[str, dict[str, Any]]) -> None:
+    """
+    Write cases to a log, replacing it atomically.
+
+    A partially written log would be unreadable by analysis, so the replacement is
+    staged in the same directory and moved into place.
+
+    Parameters
+    ----------
+    path
+        Path to the run log.
+    cases
+        Most recent run of each case, keyed by case.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    log = {"schema_version": SCHEMA_VERSION, "cases": cases}
+    with NamedTemporaryFile(
+        "w", encoding="utf8", dir=path.parent, delete=False
+    ) as file:
+        json.dump(log, file, indent=2, default=str)
+        temporary = Path(file.name)
+    temporary.replace(path)
+
+
+def start_run(
+    out_path: Path | str,
+    model_name: str,
+    benchmark: str | None = None,
+    params: dict[str, Any] | None = None,
+    case: str | None = None,
+) -> tuple[Path, str]:
+    """
+    Record the start of a calculation.
+
+    The run is logged as "running" before the calculation begins, so a run killed
+    without warning, such as by a scheduler timeout, is still distinguishable from
+    one that was never started.
+
+    Each case is logged under its own key, replacing whatever was recorded for it
+    before, so a re-run updates its own result rather than appending to a history.
+
+    Parameters
+    ----------
+    out_path
+        Output directory of the benchmark, containing one directory per model.
+    model_name
+        Name of the model being run.
+    benchmark
+        Identifier of the benchmark. Default is `None`, deriving it from `out_path`.
+    params
+        Parameters distinguishing this run from others of the same benchmark and
+        model, such as a pressure index. Default is `None`.
+    case
+        Identifier of the case, such as a pytest node id. Default is `None`,
+        deriving one from `params`.
+
+    Returns
+    -------
+    tuple[Path, str]
+        Path to the run log and the case logged, to be passed to `end_run`.
+    """
+    out_path = Path(out_path)
+    path = log_path(out_path, model_name)
+    case = case_id(case, params)
+    benchmark = benchmark if benchmark else benchmark_id(out_path.parent)
+    # Found through the benchmark, as a benchmark need not write below its own
+    # directory, and the protocol belongs to the script rather than the outputs
+    script = calc_script(CALCS_ROOT / benchmark) if benchmark else None
+
+    cases = _read_cases(path)
+    cases[case] = {
+        "benchmark": benchmark,
+        "model": model_name,
+        "params": params or {},
+        "protocol": dict(calc_protocol(script)) if script else {"version": None},
+        "status": "running",
+        "started": _timestamp(),
+        "finished": None,
+        "duration_s": None,
+        "environment": _static_environment(),
+        "model_config": model_config(model_name),
+    }
+    _write_cases(path, cases)
+    return path, case
+
+
+def end_run(
+    path: Path,
+    case: str,
+    status: Status,
+    error: dict[str, str] | None = None,
+    warning_counts: Counter[tuple[str, str]] | None = None,
+) -> None:
+    """
+    Record the end of a calculation.
+
+    Updates the case started by `start_run`, rather than whichever was logged last,
+    so overlapping runs of the same model do not finalise each other.
+
+    Parameters
+    ----------
+    path
+        Path to the run log, as returned by `start_run`.
+    case
+        Case to finalise, as returned by `start_run`.
+    status
+        Outcome of the run.
+    error
+        Description of the exception that ended the run, from `format_error`.
+        Default is `None`.
+    warning_counts
+        Number of times each (category, message) pair was warned. Default is `None`.
+    """
+    cases = _read_cases(path)
+    run = cases.get(case)
+    if run is None:
+        warnings.warn(f"No run to finalise for '{case}' in {path}", stacklevel=2)
+        return
+
+    finished = datetime.now(timezone.utc)
+    run["status"] = status
+    run["finished"] = finished.isoformat(timespec="seconds")
+    try:
+        started = datetime.fromisoformat(run["started"])
+        run["duration_s"] = round((finished - started).total_seconds(), 1)
+    except (TypeError, ValueError):
+        run["duration_s"] = None
+    if error:
+        run["error"] = error
+    if warning_counts is not None:
+        run["warnings"] = summarise_warnings(warning_counts)
+    if device := _device():
+        run["environment"]["device"] = device
+
+    _write_cases(path, cases)
+
+
+@contextmanager
+def log_run(
+    out_path: Path | str,
+    model_name: str,
+    benchmark: str | None = None,
+    params: dict[str, Any] | None = None,
+    case: str | None = None,
+) -> Iterator[None]:
+    """
+    Log a calculation that pytest does not run directly, such as a zntrack node.
+
+    Warnings raised within the block are captured alongside the outcome. Does
+    nothing if logging has been turned off, as these calculations run in a
+    subprocess that the pytest plugin is not loaded into.
+
+    Parameters
+    ----------
+    out_path
+        Output directory of the benchmark, containing one directory per model.
+    model_name
+        Name of the model being run.
+    benchmark
+        Identifier of the benchmark. Default is `None`, deriving it from `out_path`.
+    params
+        Parameters distinguishing this run from others of the same benchmark and
+        model. Default is `None`.
+    case
+        Identifier of the case, distinguishing blocks that log the same model for
+        the same benchmark. Default is `None`, deriving one from `params`.
+
+    Yields
+    ------
+    None
+        Yielded while the calculation runs.
+    """
+    import traceback as traceback_module
+
+    if logging_disabled():
+        yield
+        return
+
+    path, case = start_run(out_path, model_name, benchmark, params, case)
+    counts: Counter[tuple[str, str]] = Counter()
+
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        try:
+            yield
+        except BaseException as exc:
+            counts.update(
+                format_warning(warning.category.__name__, warning.message)
+                for warning in recorded
+            )
+            end_run(
+                path,
+                case,
+                "failed",
+                format_error(
+                    type(exc).__name__, str(exc), traceback_module.format_exc()
+                ),
+                counts,
+            )
+            raise
+        counts.update(
+            format_warning(warning.category.__name__, warning.message)
+            for warning in recorded
+        )
+
+    # Re-emit, as recording them above suppresses them
+    for warning in recorded:
+        warnings.warn_explicit(
+            warning.message,
+            warning.category,
+            warning.filename,
+            warning.lineno,
+        )
+
+    end_run(path, case, "completed", warning_counts=counts)

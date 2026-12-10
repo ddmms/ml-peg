@@ -44,6 +44,9 @@ DEFAULT_DATA_FILES: dict[str, list[str]] = {
 DATA_PATH = BENCHMARK_DATA_DIR / "low_dimensional_relaxation"
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Relaxation parameters
 FMAX = 0.0002  # eV/A - tight convergence
 MAX_STEPS = 500

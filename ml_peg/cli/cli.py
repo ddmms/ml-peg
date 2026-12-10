@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Literal, get_args
+from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
 from typer import Context, Exit, Option, Typer
 from yaml import safe_load
@@ -12,7 +12,13 @@ from ml_peg import __version__
 from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.utils.run_log import describe_run, format_timestamp
 from ml_peg.cli.profile import register_profile_command
+
+if TYPE_CHECKING:
+    from collections import Counter
+
+    from rich.table import Table
 
 
 def get_categories(root: Path, script_prefix: str) -> tuple[str, ...]:
@@ -299,6 +305,15 @@ def run_calcs(
     run_multi_day: Annotated[
         bool, Option(help="Whether to run calculations labelled multi-day.")
     ] = False,
+    skip_completed: Annotated[
+        bool,
+        Option(
+            help=(
+                "Whether to skip calculations already logged as completed, to "
+                "resume a run rather than repeat it."
+            )
+        ),
+    ] = False,
     verbose: Annotated[
         bool, Option(help="Whether to run pytest with verbose and stdout printed.")
     ] = True,
@@ -334,6 +349,9 @@ def run_calcs(
         Whether to run very slow calculations. Default is `False`.
     run_multi_day
         Whether to run multi-day calculations. Default is `False`.
+    skip_completed
+        Whether to skip calculations already logged as completed. Default is
+        `False`.
     verbose
         Whether to run pytest with verbose and stdout printed. Default is `True`.
     """
@@ -358,6 +376,9 @@ def run_calcs(
 
     if run_multi_day:
         options.extend(["--run-multi-day"])
+
+    if skip_completed:
+        options.extend(["--skip-completed"])
 
     if run_mock:
         options.extend(["--run-mock"])
@@ -483,6 +504,342 @@ def run_analysis(
         options.extend(["--update"])
 
     pytest.main(options)
+
+
+def format_duration(seconds: float | None) -> str:
+    """
+    Format a duration for display.
+
+    Parameters
+    ----------
+    seconds
+        Duration in seconds, or `None` if it was not recorded.
+
+    Returns
+    -------
+    str
+        Duration in hours, minutes and seconds, as appropriate.
+    """
+    if seconds is None:
+        return "-"
+    if seconds < 60:
+        return f"{seconds:.0f}s"
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m {seconds:02d}s"
+
+
+#: States a calculation is reported in, in the order they are reported.
+STATES = ("completed", "stale", "failed", "incomplete", "skipped", "not run")
+
+#: Colour used to report each state of a run. States needing no attention are left
+#: uncoloured, rather than dimmed, so their counts are as readable as any other.
+STATE_COLOURS = {
+    "completed": "green",
+    "failed": "red",
+    "incomplete": "yellow",
+    "stale": "yellow",
+}
+
+
+@app.command(
+    name="status", help="Report when calculations ran, and whether they completed"
+)
+def run_status(
+    models: Annotated[
+        str | None,
+        Option(
+            help="Comma-separated models to report on. Default is all models.",
+            autocompletion=complete_models,
+        ),
+    ] = None,
+    models_file: Annotated[
+        Path | None,
+        Option(
+            help=(
+                "Path to model definitions YAML file. Default is models.yml in models "
+                "directory."
+            ),
+        ),
+    ] = None,
+    category: Annotated[
+        CalcCategories,
+        Option(
+            help="Category to report on. Default is all categories.",
+            case_sensitive=False,
+        ),
+    ] = "*",
+    test: Annotated[
+        str,
+        Option(
+            help="Test to report on. Default is all tests.",
+            autocompletion=complete_test,
+        ),
+    ] = "*",
+    detail: Annotated[
+        bool,
+        Option(help="Whether to report every model separately, rather than totals."),
+    ] = False,
+    state: Annotated[
+        str | None,
+        Option(
+            help=(
+                "Comma-separated states to report, such as failed,incomplete. "
+                "Default is every state but not-run."
+            )
+        ),
+    ] = None,
+) -> None:
+    """
+    Report the state of logged calculations.
+
+    Parameters
+    ----------
+    models
+        Models to report on, in comma-separated list. Default is `None`,
+        corresponding to all available models.
+    models_file
+        Path to model definitions YAML file. Default is models.yml in models directory.
+    category
+        Category to report on. Default is `*`, corresponding to all categories.
+    test
+        Test to report on. Default is `*`, corresponding to all tests in the category.
+    detail
+        Whether to report each model separately, rather than totals per benchmark.
+        Default is `False`.
+    state
+        States to report, in comma-separated list. Implies `detail`. Default is
+        `None`, reporting every state but "not run", which would otherwise be most
+        of the table.
+    """
+    from rich.console import Console
+    from rich.table import Table
+
+    from ml_peg.calcs.utils.run_log import collect_runs
+
+    runs = collect_runs(category, test, models, models_file)
+    if not runs:
+        raise ValueError(
+            f"No tests were found matching {category}/{test}/calc_*.py in {CALCS_ROOT}"
+        )
+
+    # Hyphens and underscores are easier to type than the space in "not run"
+    wanted = (
+        {name.strip().replace("-", " ").replace("_", " ") for name in state.split(",")}
+        if state
+        else set(STATES) - {"not run"}
+    )
+    console = Console()
+    table = Table(title="Calculation status")
+
+    if detail or state:
+        hidden = _add_detail_rows(table, runs, wanted, models_file)
+        console.print(table)
+        if hidden:
+            console.print(
+                f"[dim]{hidden} model(s) in other states. Use --state to report "
+                "them, for example --state not-run.[/]"
+            )
+        return
+
+    _add_summary_rows(table, runs, models_file)
+    console.print(table)
+
+
+def _add_detail_rows(
+    table: Table,
+    runs: dict[str, dict[str, dict[str, dict]]],
+    wanted: set[str],
+    models_file: Path | str | None = None,
+) -> int:
+    """
+    Add one row per model to a status table.
+
+    Parameters
+    ----------
+    table
+        Rich table to add rows to.
+    runs
+        Most recent run of each case, keyed by benchmark, model then case.
+    wanted
+        States to report.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+
+    Returns
+    -------
+    int
+        Number of models left out, as they are in a state not being reported.
+    """
+    table.add_column("Category")
+    table.add_column("Test", overflow="fold")
+    for column in ("Model", "State"):
+        table.add_column(column)
+    table.add_column("Cases", justify="right")
+    for column in ("Finished", "Duration"):
+        table.add_column(column)
+    table.add_column("Warnings", justify="right")
+    table.add_column("Note")
+
+    hidden = 0
+    previous = None
+    for benchmark, models in runs.items():
+        category, _, test = benchmark.partition("/")
+        for model_name, cases in models.items():
+            run_state, note = describe_run(cases, models_file)
+            if run_state not in wanted:
+                hidden += 1
+                continue
+
+            new_category = previous is None or category != previous[0]
+            if previous is not None and new_category:
+                table.add_section()
+
+            # Only name the benchmark on its first row, so models read as a group
+            colour = STATE_COLOURS.get(run_state)
+            table.add_row(
+                category if new_category else "",
+                test if previous is None or (category, test) != previous else "",
+                model_name,
+                f"[{colour}]{run_state}[/]" if colour else run_state,
+                str(len(cases)) if cases else "",
+                format_timestamp(_last_finished(cases)),
+                format_duration(_total_duration(cases)),
+                str(_total_warnings(cases) or ""),
+                note,
+            )
+            previous = (category, test)
+
+    return hidden
+
+
+def _last_finished(cases: dict[str, dict] | None) -> str | None:
+    """
+    Get the time the last of a model's cases finished.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+
+    Returns
+    -------
+    str | None
+        Latest timestamp recorded, or `None` if no case has finished.
+    """
+    finished = [run.get("finished") for run in (cases or {}).values()]
+    return max((stamp for stamp in finished if stamp), default=None)
+
+
+def _total_duration(cases: dict[str, dict] | None) -> float | None:
+    """
+    Get how long all of a model's cases took together.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+
+    Returns
+    -------
+    float | None
+        Total duration in seconds, or `None` if no case recorded one.
+    """
+    durations = [run.get("duration_s") for run in (cases or {}).values()]
+    recorded = [seconds for seconds in durations if isinstance(seconds, int | float)]
+    return sum(recorded) if recorded else None
+
+
+def _total_warnings(cases: dict[str, dict] | None) -> int:
+    """
+    Count the warnings raised across all of a model's cases.
+
+    Parameters
+    ----------
+    cases
+        Most recent run of each case, keyed by case.
+
+    Returns
+    -------
+    int
+        Total number of warnings recorded.
+    """
+    return sum(
+        (run.get("warnings") or {}).get("total", 0) for run in (cases or {}).values()
+    )
+
+
+def _count(count: int) -> str:
+    """
+    Format a count of models, dimming it where there are none to report.
+
+    Parameters
+    ----------
+    count
+        Number of models in a state.
+
+    Returns
+    -------
+    str
+        Count, dimmed if zero so that non-zero counts stand out.
+    """
+    return str(count) if count else "[dim]0[/]"
+
+
+def _add_summary_rows(
+    table: Table,
+    runs: dict[str, dict[str, dict[str, dict]]],
+    models_file: Path | str | None = None,
+) -> None:
+    """
+    Add one row per benchmark to a status table, totalling the states of its models.
+
+    Parameters
+    ----------
+    table
+        Rich table to add rows to.
+    runs
+        Most recent run of each case, keyed by benchmark, model then case.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using models.yml.
+    """
+    from collections import Counter
+
+    table.add_column("Category")
+    table.add_column("Test", overflow="fold")
+    for run_state in STATES:
+        table.add_column(
+            run_state.title(), justify="right", style=STATE_COLOURS.get(run_state, "")
+        )
+
+    totals: Counter[str] = Counter()
+    previous = None
+    for benchmark, models in runs.items():
+        # Each model counts once, in the worst state any of its cases is in
+        counts = Counter(
+            describe_run(cases, models_file)[0] for cases in models.values()
+        )
+        totals.update(counts)
+
+        category, _, test = benchmark.partition("/")
+        if previous is not None and category != previous:
+            table.add_section()
+        # Only name the category on its first row, so its tests read as a group
+        table.add_row(
+            category if category != previous else "",
+            test,
+            *(_count(counts[run_state]) for run_state in STATES),
+        )
+        previous = category
+
+    table.add_section()
+    table.add_row(
+        "Total",
+        "",
+        *(f"[bold]{_count(totals[run_state])}[/]" for run_state in STATES),
+    )
 
 
 list_app = Typer(

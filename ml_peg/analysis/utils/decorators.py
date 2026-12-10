@@ -24,6 +24,7 @@ from ml_peg.analysis.utils.periodic_table import (
     PERIODIC_TABLE_POSITIONS,
     PERIODIC_TABLE_ROWS,
 )
+from ml_peg.analysis.utils.run_log import model_run_states
 from ml_peg.analysis.utils.utils import (
     DENSITY_GRID_SIZE,
     DENSITY_MAX_POINTS_PER_CELL,
@@ -1992,6 +1993,47 @@ def warn_dropped_models(dropped_models: Iterable[str], filename: str | Path) -> 
     )
 
 
+def warn_unused_results(
+    metrics_data: list[dict[str, Any]],
+    run_states: dict[str, dict[str, str]],
+    filename: str | Path,
+) -> None:
+    """
+    Warn that a model's completed calculations produced nothing for a table.
+
+    Analyses fill in a placeholder for every file they cannot read, so a model
+    whose outputs are missing or unreadable is otherwise silently blank. Only
+    models logged as having completed are reported, as a model that failed, or was
+    never run, is expected to have no results.
+
+    Parameters
+    ----------
+    metrics_data
+        Table rows built for each model.
+    run_states
+        State of each model's calculations, keyed by model name.
+    filename
+        Filename of the table being written.
+    """
+    unused = sorted(
+        str(row["id"])
+        for row in metrics_data
+        if run_states.get(str(row["id"]), {}).get("state") == "completed"
+        and all(
+            value is None for key, value in row.items() if key not in ("MLIP", "id")
+        )
+    )
+    if not unused:
+        return
+
+    warnings.warn(
+        f"Calculations completed for {', '.join(unused)}, but produced no results "
+        f"for {filename}. Their outputs may be missing, unreadable, or named "
+        "differently than the analysis expects.",
+        stacklevel=3,
+    )
+
+
 def order_models(model_data: dict[str, Any]) -> dict[str, Any]:
     """
     Order models to match the model registry, keeping unrecognised models last.
@@ -2524,6 +2566,13 @@ def build_table(
             # Get all models (including those without results for this benchmark)
             mlips = tuple(get_model_names())
 
+            # Read from the analysis module, as the pytest plugin reads OUT_PATH,
+            # so no benchmark has to pass its calculation path in
+            calc_path = func.__globals__.get("CALC_PATH")
+            run_states = (
+                model_run_states(calc_path, mlips) if calc_path is not None else {}
+            )
+
             name_map = mlip_name_map if mlip_name_map else {}
             display_names = {mlip: name_map.get(mlip, mlip) for mlip in mlips}
             display_values = list(display_names.values())
@@ -2558,6 +2607,8 @@ def build_table(
                 # the display name (e.g. store mace-mp-0a instead of mace-mp-0a-D3)
                 row_data["id"] = mlip
                 metrics_data.append(row_data)
+
+            warn_unused_results(metrics_data, run_states, filename)
 
             summary_tooltips = {
                 "MLIP": "Model identifier, hover for configuration details.",
@@ -2625,6 +2676,7 @@ def build_table(
                         "metric_levels_of_theory": metric_levels,
                         "model_configs": model_configs,
                         "model_name_map": model_name_map,
+                        "model_run_states": run_states,
                     },
                     fp,
                 )

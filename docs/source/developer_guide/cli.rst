@@ -9,6 +9,7 @@ commands::
     ml_peg app
     ml_peg calc
     ml_peg analyse
+    ml_peg status
     ml_peg download
     ml_peg list
 
@@ -35,3 +36,120 @@ The ``ml_peg list`` command provides a further set of subcommands::
 
 which list the available tests and categories that may be run for ``ml_peg calc``,
 ``ml_peg analyse`` and ``ml_peg app``, and the MLIPs that these can be run for.
+
+
+Calculation status
+==================
+
+Each calculation records when it ran, and whether it completed, in a ``run_log.json``
+written alongside its outputs. The ``ml_peg status`` command reports these logs,
+totalling the state of each model per benchmark::
+
+    ml_peg status --category supramolecular
+
+Benchmarks are often parametrised over more than the model, so each case is recorded
+separately, keyed by the pytest node id that ran it. Re-running a case replaces its
+own result, and a model is reported by the worst state any of its cases is in, so a
+case that succeeded cannot hide one that failed.
+
+Passing ``--detail`` reports each model separately, with how many cases it ran, the
+time the last finished, how long they took together, how many warnings they raised,
+and why the model is in the state it is. To look only at calculations that need
+attention::
+
+    ml_peg status --state failed,incomplete
+
+Models that have never been run are left out of ``--detail``, as they would
+otherwise be most of the table. To list them::
+
+    ml_peg status --state not-run
+
+A calculation is reported as:
+
+``completed``
+    Every case ran to the end. They may still have warned about individual
+    structures, so check the warning count.
+``failed``
+    A case raised an exception, which is reported alongside it.
+``incomplete``
+    A case started but never finished, so was interrupted, by a scheduler timeout
+    or an out-of-memory kill. A calculation currently running also appears this way.
+``stale``
+    Completed, but something the results depend on has since changed: the model's
+    definition in the models file, or the benchmark's protocol version. The note
+    says which.
+``not run``
+    Has no log, so was never started.
+
+Where only some cases are in the reported state, the note says how many, such as
+``2/12 cases``.
+
+Logging can be turned off with ``--no-run-log``, or by exporting
+``ML_PEG_NO_RUN_LOG=1``. The environment variable is what reaches benchmarks that
+dvc runs in a subprocess, which the pytest option cannot.
+
+
+Resuming a run
+--------------
+
+A sweep killed part way can be resumed rather than repeated::
+
+    ml_peg calc --test S30L --skip-completed
+
+Each case already logged as completed is skipped, and anything that failed, was
+interrupted, or never ran is attempted again. A case whose model definition or
+protocol version has changed since it ran is not skipped, as its results no
+longer reflect the current benchmark.
+
+
+Reporting in the app
+--------------------
+
+``build_table`` records the same states in each table it writes, reading the
+benchmark's ``CALC_PATH`` from the analysis module, so no benchmark has to pass
+anything in.
+
+The app previously hid any model with no result for a benchmark, which made a
+model that was never run indistinguishable from one whose calculations failed. A
+model is now only hidden when it was never run; one that failed, was interrupted,
+or produced results under a superseded protocol is shown, with the reason in its
+tooltip beside the model overview.
+
+So a blank row means "this ran and something went wrong, see the tooltip", and an
+absent row means "this was never run" — neither means "the model cannot do this".
+
+
+.. _calc-version:
+
+Calculation protocol versions
+=============================
+
+Each ``calc_*.py`` declares the version of the protocol it implements::
+
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
+
+The version is recorded in every case logged, so results produced by a superseded
+protocol can be found afterwards::
+
+    ml_peg status --state stale
+
+reporting them as ``protocol v1 -> v2`` rather than as a model change.
+
+**Bump ``CALC_VERSION`` in the same commit as any change that would alter the
+numbers a benchmark produces**: a different convergence criterion, optimiser,
+cutoff, cell, or set of structures. Do not bump it for refactoring, comments,
+logging, or anything else results are indifferent to, as a bump marks every
+existing result for that benchmark as needing to be re-run, which may be days of
+GPU time.
+
+Three limits are worth knowing:
+
+- The version is declared by hand, because whether a change affects results is a
+  judgement no tool can make. Each case also records a digest of the script, so a
+  change made without a bump can be found afterwards, but it is not reported.
+- A version covers only its own script. Where the protocol lives in a shared
+  module, such as the one ``PLA15`` and ``PLF547`` both call, a change there means
+  bumping each benchmark that uses it.
+- Cases logged before a version was declared record none, and are never reported
+  stale on that basis, as nothing can be concluded by comparing against them.

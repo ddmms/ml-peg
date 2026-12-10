@@ -18,12 +18,14 @@ from ml_peg.app.utils.speed import speed_for_table_path
 from ml_peg.app.utils.utils import (
     apply_column_decimals,
     build_level_of_theory_warnings,
+    build_run_state_warnings,
     calculate_column_widths,
     clean_table_data,
     clean_thresholds,
     clean_weights,
     drop_empty_model_rows,
     is_numeric_column,
+    merge_tooltip_rows,
     none_to_nan,
 )
 from ml_peg.models.get_models import load_model_configs
@@ -91,9 +93,10 @@ def rebuild_table(
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
-    # Hide models with no result in any metric column for this benchmark
-    # An empty row cannot currenrly gain data
-    data = order_model_rows(drop_empty_model_rows(data))
+    # Hide models with no result in any metric column for this benchmark, unless
+    # their calculations failed, which is worth reporting rather than hiding
+    run_states = table_json.get("model_run_states") or {}
+    data = order_model_rows(drop_empty_model_rows(data, run_states))
 
     model_name_map = dict(table_json.get("model_name_map") or {})
     thresholds = clean_thresholds(table_json.get("thresholds"))
@@ -169,7 +172,9 @@ def rebuild_table(
     warning_styles, tooltip_rows = build_level_of_theory_warnings(
         data, model_levels, metric_levels, model_configs
     )
-    style_with_warnings = style + warning_styles
+    run_state_styles, run_state_tooltips = build_run_state_warnings(data, run_states)
+    tooltip_rows = merge_tooltip_rows(tooltip_rows, run_state_tooltips)
+    style_with_warnings = style + warning_styles + run_state_styles
 
     # Proportional widths (percent of total) with a pixel minWidth floor, matching
     # the summary tables: the table fills its container up to the wrapper's cap and

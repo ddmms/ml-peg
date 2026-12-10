@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_periodic_table
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -346,7 +347,7 @@ def eos_stats() -> dict[tuple[str, str], dict[str, float]]:
     OUT_PATH.mkdir(parents=True, exist_ok=True)
     results: dict[tuple[str, str], dict[str, float]] = {}
 
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
         if not model_dir.exists():
             continue

@@ -257,6 +257,9 @@ the same calculation is run for each model name-model pair:
     MODELS = load_models(current_models)
     OUT_PATH = Path(__file__).parent / "outputs"
 
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
+
 
     @pytest.mark.parametrize("mlip", MODELS.items())
     def test_benchmark(mlip: tuple[str, Any]) -> None:
@@ -294,6 +297,12 @@ the same calculation is run for each model name-model pair:
         write(write_dir / "struct.extxyz", struct)
 
 
+.. note::
+
+    Every benchmark must declare ``CALC_VERSION``, recorded each time it runs.
+    Bump it whenever a change would alter the results produced, so existing
+    results are reported as needing to be re-run. See :ref:`calc-version`.
+
 
 b. Defining a ``ZnTrack`` node to run via ``mlipx``
 +++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -330,6 +339,9 @@ run identified and run using ``pytest``.
 
     # Local directory to store output data
     OUT_PATH = Path(__file__).parent / "outputs"
+
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
 
     # New benchmark node
     class NewBenchmark(zntrack.Node):
@@ -408,6 +420,41 @@ required result should normally propagate to the aggregate metric as ``NaN``. Do
 failed values with zero or silently remove them and score only the successful subset, as this
 rewards a model for failing difficult systems. Reference data should be loaded once and
 independently of which model happens to have an output directory.
+
+Two helpers in ``ml_peg.analysis.utils.run_log`` implement this, using the run log described in
+:ref:`calc-version`:
+
+.. code-block:: python3
+
+    from ml_peg.analysis.utils.run_log import completed_models, reference_path
+
+    # References come from the same calculation as the system names
+    ref_dir = reference_path(CALC_PATH)
+    for system in SYSTEMS:
+        results["ref"].append(read(ref_dir / f"{system}.xyz").info["ref_energy"])
+
+    for model_name in completed_models(CALC_PATH, MODELS):
+        for system in SYSTEMS:
+            struct_path = CALC_PATH / model_name / f"{system}.xyz"
+
+            # Placeholders keep predictions aligned with their references
+            if not struct_path.exists():
+                results[model_name].append(float("nan"))
+                continue
+            ...
+
+``reference_path`` returns the directory holding the reference values, taken from the ``mock``
+calculation, which evaluates every structure. If it was never run the analysis skips, as it does
+when ``get_struct_info`` finds no structures; if it ran but did not complete, the analysis warns
+and continues. Do not instead loop over models until one is found with a full set of outputs, as
+that leaves the analysis silently without references when none is complete.
+
+``completed_models`` returns the models worth reading, leaving out those whose calculations
+failed or were interrupted, since partial results cannot give a valid score. The app reports
+those models and the reason for their state, so they are not lost by being left out here. Keep
+per-file placeholders inside the loop: they stand in for files a model is missing, keeping its
+predictions aligned with the references, which is a different thing from a model with no results
+at all.
 
 In principle, the exact form of this is flexible, as long as the outputs can be assembled as
 required in :ref:`dash` to build the new application tab.

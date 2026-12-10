@@ -20,6 +20,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 IRON_SALTS = ["Fe2Cl", "Fe3Cl"]
 
 

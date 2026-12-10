@@ -35,6 +35,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 OUT_PATH = CALCS_ROOT / "bulk_crystal" / "phonons_ti64" / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 DFT_REF_PATH = OUT_PATH / "DFT"
 
 # Relaxation settings: FIRE with fixed symmetry, as in the general phonon

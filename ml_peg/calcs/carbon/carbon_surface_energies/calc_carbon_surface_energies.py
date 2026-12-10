@@ -18,6 +18,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 AMORPHOUS_SYSTEM = "Amorphous_Bulk_Unrelaxed_2"
 
 EV_ANGSTROM2_TO_J_M2 = units.m**2 / units.J
