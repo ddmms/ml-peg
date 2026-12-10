@@ -909,6 +909,10 @@ def convergence_plots(box_results, flags) -> None:
     """
     Write block-mean and running-mean time series per model and box.
 
+    The density block means and running mean are of the instantaneous density,
+    ⟨M/V⟩, while the plotted estimate is M/⟨V⟩. So the running mean can end
+    about 10⁻⁴ g/cm³ above the estimate (though that's inside its 95 % CI).
+
     Parameters
     ----------
     box_results
