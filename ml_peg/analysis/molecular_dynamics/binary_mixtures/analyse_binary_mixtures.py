@@ -922,6 +922,12 @@ def convergence_plots(box_results, flags) -> None:
     for model_name, model_results in box_results.items():
         for box_id, result in model_results.items():
             if result.missing:
+                # Remove plots of an earlier run, so the app does not show them
+                for obs in ("h", "density"):
+                    path = (
+                        OUT_PATH / model_name / f"convergence_{obs}" / f"{box_id}.json"
+                    )
+                    path.unlink(missing_ok=True)
                 continue
             data = read_log(run_path(model_name, box_id, ".csv"))
             values = {
@@ -974,9 +980,17 @@ def mixing_convergence_plots(box_results) -> None:
         for observable, prop, name, label, rows in properties:
             points = point_estimates(results, observable)
             for i in rows:
+                path = (
+                    OUT_PATH
+                    / model_name
+                    / f"convergence_{prop}"
+                    / f"{POINT_IDS[i]}.json"
+                )
                 used = [b for w, b in zip(MIX[i], BOX_IDS, strict=True) if w]
                 if any(b not in series for b in used):
-                    continue  # a box of this point is missing
+                    # A box of this point is missing: remove any earlier plot
+                    path.unlink(missing_ok=True)
+                    continue
                 terms = [
                     (w, *series[b]) for w, b in zip(MIX[i], BOX_IDS, strict=True) if w
                 ]
@@ -986,10 +1000,7 @@ def mixing_convergence_plots(box_results) -> None:
                         f"{model_name}/{POINT_IDS[i]}: boxes logged at different times"
                     )
                 write_convergence(
-                    OUT_PATH
-                    / model_name
-                    / f"convergence_{prop}"
-                    / f"{POINT_IDS[i]}.json",
+                    path,
                     time,
                     sum(w * obs[observable] for w, _, obs in terms),
                     points[i],
@@ -1042,6 +1053,9 @@ def final_structures(box_results) -> None:
     """
     Write the last frame of each run for the app.
 
+    The structure from an earlier analysis is removed for a run that is now
+    missing or whose trajectory cannot be read, so the app does not show it.
+
     Parameters
     ----------
     box_results
@@ -1049,7 +1063,9 @@ def final_structures(box_results) -> None:
     """
     for model_name, results in box_results.items():
         for box_id, result in results.items():
+            struct_path = OUT_PATH / model_name / f"{box_id}.xyz"
             if result.missing:
+                struct_path.unlink(missing_ok=True)
                 continue
             traj_path = run_path(model_name, box_id, ".traj")
             # A missing, zero-byte, cut or short trajectory raises one of these
@@ -1062,9 +1078,10 @@ def final_structures(box_results) -> None:
                     f"Could not read {traj_path}: {err}; no final structure.",
                     stacklevel=2,
                 )
+                struct_path.unlink(missing_ok=True)
                 continue
-            (OUT_PATH / model_name).mkdir(parents=True, exist_ok=True)
-            write(OUT_PATH / model_name / f"{box_id}.xyz", atoms)
+            struct_path.parent.mkdir(parents=True, exist_ok=True)
+            write(struct_path, atoms)
 
 
 @pytest.fixture(scope="module")
