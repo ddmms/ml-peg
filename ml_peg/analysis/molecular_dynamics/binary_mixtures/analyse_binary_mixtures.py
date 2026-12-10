@@ -22,6 +22,7 @@ import json
 from pathlib import Path
 
 from ase.io import Trajectory, read, write
+from botocore.exceptions import BotoCoreError, ClientError
 import numpy as np
 import pandas as pd
 import pytest
@@ -116,7 +117,17 @@ def load_data() -> tuple[Path, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     )
 
 
-DATA_PATH, SYSTEMS, BOXES, PURE = load_data()
+# Module-level code runs at collection, where an error would stop every
+# benchmark in the session, so skip if the inputs cannot be loaded: botocore
+# errors (offline, S3 down), OSError (missing or unreadable files) and
+# ValueError (bad zip from extract_zip, unparsable CSV). Anything else is a bug
+# and still raises.
+try:
+    DATA_PATH, SYSTEMS, BOXES, PURE = load_data()
+except (BotoCoreError, ClientError, OSError, ValueError) as err:
+    pytest.skip(
+        f"Binary mixtures input data unavailable: {err}", allow_module_level=True
+    )
 BOX_IDS = sorted(BOXES.box_id)
 N_MOLECULES = {
     box.box_id: sum(int(c) for c in str(box.counts).split(";"))
