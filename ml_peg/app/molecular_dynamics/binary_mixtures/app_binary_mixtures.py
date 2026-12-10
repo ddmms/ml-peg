@@ -150,7 +150,7 @@ def get_app() -> BinaryMixturesApp:
         name=BENCHMARK_NAME,
         description=(
             "Enthalpy of mixing, mixture density, excess molar volume and pure "
-            "density of 10 binary liquid mixtures (30 compositions, 2 aqueous), "
+            "density of 10 binary liquid mixtures (30 compositions, 3 aqueous), "
             "against experiment, from 1 ns NPT MD after 0.2 ns equilibration. "
             "Click a cell for a parity plot, then a point for its composition "
             "curve or time series and final structure (ΔHmix and V^E points also "
