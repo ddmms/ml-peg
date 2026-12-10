@@ -26,6 +26,7 @@ from ml_peg.app.utils.filtering import (
     write_values,
 )
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
+from ml_peg.app.utils.utils import drop_empty_model_rows
 
 SYSTEMS = ["sys_a", "sys_b", "sys_c"]
 REF = [1.0, 2.0, 3.0]
@@ -213,14 +214,13 @@ class _StubApp(BaseApp):
         return {"MAE": {"model_a": float(sum(keep))}}
 
 
-@pytest.fixture
-def stub_app(tmp_path: Path) -> _StubApp:
+def _build_app(tmp_path: Path, rows: list[dict]) -> _StubApp:
     """Build an app over three systems, two of which contain iron."""
     table_path = tmp_path / "table.json"
     table_path.write_text(
         json.dumps(
             {
-                "data": [{"MLIP": "model_a", "id": "model_a", "MAE": 10.0}],
+                "data": rows,
                 "columns": [
                     {"name": "MLIP", "id": "MLIP"},
                     {"name": "MAE", "id": "MAE"},
@@ -240,6 +240,24 @@ def stub_app(tmp_path: Path) -> _StubApp:
         table_path=table_path,
         extra_components=[Div(id="stub")],
         info_path=info_path,
+    )
+
+
+@pytest.fixture
+def stub_app(tmp_path: Path) -> _StubApp:
+    """Build an app holding one model with a result."""
+    return _build_app(tmp_path, [{"MLIP": "model_a", "id": "model_a", "MAE": 10.0}])
+
+
+@pytest.fixture
+def failed_model_app(tmp_path: Path) -> _StubApp:
+    """Build an app whose second model failed every system."""
+    return _build_app(
+        tmp_path,
+        [
+            {"MLIP": "model_a", "id": "model_a", "MAE": 10.0},
+            {"MLIP": "model_failed", "id": "model_failed", "MAE": "NaN"},
+        ],
     )
 
 
@@ -290,6 +308,37 @@ def test_failed_metrics_survive_the_store_round_trip(stub_app: _StubApp) -> None
     )
     assert scored[0]["Score"] == "NaN"
     assert scored[1]["Score"] == 2.0
+
+
+def test_filter_recovers_a_model_that_failed_everything(
+    failed_model_app: _StubApp,
+) -> None:
+    """A model hidden for failing every system reappears once its failures go.
+
+    Dropping the systems a model failed can leave it a valid metric, so the rows
+    hidden at load have to be recomputed too, not just the visible ones.
+    """
+    app = failed_model_app
+    assert [row["MLIP"] for row in app.table.data] == ["model_a"]
+
+    app.recomputed = {"MAE": {"model_a": 1.0, "model_failed": 2.0}}
+    rows = app.filter_table(["Fe"])
+    assert [(row["MLIP"], row["MAE"]) for row in rows] == [
+        ("model_a", 1.0),
+        ("model_failed", 2.0),
+    ]
+
+    # Clearing the filter hides it again
+    assert [row["MLIP"] for row in app.filter_table([])] == ["model_a"]
+
+
+def test_unrecovered_models_stay_hidden(failed_model_app: _StubApp) -> None:
+    """A model the filter cannot help holds nothing, so the table drops it again."""
+    app = failed_model_app
+    app.recomputed = {"MAE": {"model_a": 1.0, "model_failed": float("nan")}}
+
+    rows = app.filter_table(["Fe"])
+    assert [row["MLIP"] for row in drop_empty_model_rows(rows)] == ["model_a"]
 
 
 def test_filter_blanks_without_partial_support(stub_app: _StubApp) -> None:

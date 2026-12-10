@@ -243,6 +243,8 @@ analysis computed. Where the benchmark has a parity plot, read them back from it
             return values
 
         def recompute_metrics(self, keep: list[bool]) -> dict[str, dict] | None:
+            if self.lattice_energies is None:
+                return None
             values = subset_values(self.lattice_energies, keep)
             return drop_unavailable_models(get_metrics(values), values)
 
@@ -265,6 +267,9 @@ Note the following when implementing ``recompute_metrics``:
   NaN, which would score them as having failed rather than blanking them.
 - Metrics are loaded into rows keyed by display name, which may differ from the model
   name the analysis uses, so ``BaseApp`` matches them on ``row["id"]``.
+- Models holding no result are hidden, but are still recomputed, since dropping the
+  systems a model failed may leave it a valid metric. Such a model appears while the
+  filter that recovers it is applied, and is hidden again once it is cleared.
 
 Where a metric has no systems left to average over, while others still do, it should
 be reported as ``None`` rather than NaN, so that it is displayed as filtered rather

@@ -24,6 +24,9 @@ from ml_peg.app.utils.head_scripts import inject_head_scripts
 # B2 leaves its column holding nothing for any model.
 MODELS = ["mace-mp-0a", "mace-mp-0b3", "mace-mpa-0", "mace-omat-0"]
 
+# "mace-omol" failed both oxygen systems, so it has no MAE until they are filtered
+PARTIAL_MODELS = [*MODELS, "mace-omol"]
+
 # Absolute errors giving MAEs of 4, 6, 5, 6; dropping oxygen leaves 2, 4, 0, 6,
 # and dropping hydrogen leaves them unchanged.
 PARTIAL_SYSTEMS = ["s1", "s2", "s3", "s4"]
@@ -34,6 +37,7 @@ PARTIAL_VALUES = {
     "mace-mp-0b3": [4.0, 8.0, 4.0, 8.0],
     "mace-mpa-0": [0.0, 10.0, 0.0, 10.0],
     "mace-omat-0": [6.0, 6.0, 6.0, 6.0],
+    "mace-omol": [1.0, float("nan"), 1.0, float("nan")],
 }
 
 
@@ -142,6 +146,8 @@ def build_partial_app(root: Path) -> Dash:
         App using the production layout, stores and callbacks.
     """
     app, assets = _new_app(root)
+    build_app.MODELS = PARTIAL_MODELS
+    build_components.MODELS = PARTIAL_MODELS
 
     folder = assets / "Gamma" / "B4"
     folder.mkdir(parents=True)
@@ -156,7 +162,7 @@ def build_partial_app(root: Path) -> Dash:
                         "MAE": metrics[model],
                         "Score": 1 - metrics[model] / 10,
                     }
-                    for model in MODELS
+                    for model in PARTIAL_MODELS
                 ],
                 "columns": [
                     {"id": key, "name": key} for key in ("MLIP", "Score", "MAE")

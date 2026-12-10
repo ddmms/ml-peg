@@ -19,6 +19,8 @@ B = "mace-mp-0b3"
 C = "mace-mpa-0"
 # Its errors are the same for every system, so filtering never changes its score
 D = "mace-omat-0"
+# It failed both oxygen systems, leaving it no MAE until they are filtered out
+E = "mace-omol"
 
 
 def visit(page, path) -> None:
@@ -78,8 +80,14 @@ def score(page, table, expected, model=A) -> None:
 
 def metric(page, table, model) -> str:
     """Read a model's rendered MAE cell."""
-    row = page.locator(f'[id="{table}"] tbody tr', has_text=model)
-    return row.locator('[data-dash-column="MAE"]').inner_text().strip()
+    return (
+        row(page, table, model).locator('[data-dash-column="MAE"]').inner_text().strip()
+    )
+
+
+def row(page, table, model):
+    """Locate a model's row in the named table."""
+    return page.locator(f'[id="{table}"] tbody tr', has_text=model)
 
 
 def test_partial_filter_rescores_surviving_systems(partial_page, page_errors) -> None:
@@ -93,6 +101,39 @@ def test_partial_filter_rescores_surviving_systems(partial_page, page_errors) ->
 
     for model, after in [(A, 0.8), (B, 0.6), (C, 1.0), (D, 0.4)]:
         score(page, "B4-table", after, model)
+
+
+def test_partial_filter_recovers_a_model_that_failed(partial_page, page_errors) -> None:
+    """A model hidden for failing every system reappears when its failures go.
+
+    Its row is dropped at load, so it can only come back if the filter recomputes
+    the hidden rows as well as the shown ones.
+    """
+    page = partial_page
+    visit(page, "/category/gamma")
+    expect(row(page, "B4-table", E)).to_have_count(0)
+
+    apply_filter(page, "O")
+
+    expect(row(page, "B4-table", E)).to_have_count(1)
+    score(page, "B4-table", 0.9, E)
+
+    clear_filter(page)
+    expect(row(page, "B4-table", E)).to_have_count(0)
+
+
+def test_partial_filter_leaves_unrecovered_models_hidden(
+    partial_page, page_errors
+) -> None:
+    """A filter that leaves a model's failures in place keeps it hidden."""
+    page = partial_page
+    visit(page, "/category/gamma")
+
+    # Drops one of the two systems it failed, so it still has no MAE
+    apply_filter(page, "H")
+
+    score(page, "B4-table", 0.6)
+    expect(row(page, "B4-table", E)).to_have_count(0)
 
 
 def test_partial_filter_propagates_to_summary(partial_page, page_errors) -> None:

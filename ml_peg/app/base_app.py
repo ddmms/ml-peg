@@ -312,6 +312,9 @@ class BaseApp(ABC):
                     row[metric] = None
             return table_data
 
+        # Models hidden for failing everything may be recovered, and re-hidden
+        table_data = deepcopy(getattr(self.table, "all_data", self.table.data))
+
         for row in table_data:
             # Display name may differ from the analysis' (e.g. a -D3 suffix)
             model = row.get("id", row["MLIP"])
