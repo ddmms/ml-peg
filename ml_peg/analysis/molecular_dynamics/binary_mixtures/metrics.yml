@@ -33,7 +33,7 @@ metrics:
     level_of_theory: Experimental
     weight: 0
   Density MAZE:
-    good: 1.1
+    good: 1.0
     bad: 70.0
     unit: null
     tooltip: Mean absolute z-score of the mixture densities (27 points), dividing
@@ -68,7 +68,7 @@ metrics:
     level_of_theory: Experimental
     weight: 0
   Pure density MAZE:
-    good: 1.1
+    good: 1.0
     bad: 70.0
     unit: null
     tooltip: Mean absolute z-score of the pure-liquid densities (19 points),
