@@ -902,7 +902,10 @@ def convergence_plots(box_results, flags) -> None:
             }
             box_flags = flags.get(model_name, {}).get(box_id)
             title_flags = "flags: " + "; ".join(box_flags) if box_flags else "no flags"
-            for obs, label in (("h", "h / kJ mol⁻¹"), ("density", "density / g cm⁻³")):
+            for obs, label in (
+                ("h", "(E_pot + pV) / N / kJ mol⁻¹"),
+                ("density", "density / g cm⁻³"),
+            ):
                 write_convergence(
                     OUT_PATH / model_name / f"convergence_{obs}" / f"{box_id}.json",
                     data.time_ps.to_numpy(),
