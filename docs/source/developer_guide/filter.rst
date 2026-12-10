@@ -121,6 +121,10 @@ Instead of a single list of elements, this will save elements as a list of lists
 ``OUT_PATH / "info.json"``, as well as storing the other extracted informaiton in the
 same file.
 
+The module-level call above is all that basic filtering needs. Benchmarks going on to
+support partial filtering must defer it instead, as described in
+`Metrics for partial filtering`_.
+
 The main other change that may be required is to ensure analyses can handle missing files
 and invalid values when calculating metrics. In these cases, metric values should be set to
 NaN/None (in either case, they will be treated as a NaN when calculating scores).
@@ -153,9 +157,26 @@ module. In the elemental slab oxygen adsorption benchmark, for example, the Hubb
 metrics depend on which element each slab is, so ``get_metrics`` takes that list
 alongside the energies.
 
+This function will be called with a subset of the systems, so it must cope with
+fewer, and with none at all. A metric left with nothing to average over must return
+``None``, rather than raising or returning NaN, so that it is shown as filtered
+rather than as a failed calculation:
+
+.. code-block:: python
+
+    def subset_mae(energies, elements, subset=None):
+        refs = [...]
+        if not refs:
+            return None
+        ...
+
+
+This applies per metric, not per benchmark: a filter can empty one metric while
+others still have systems, as filtering every Hubbard U element does to ``U MAE``.
+
 Reading calculation outputs at import time should also be avoided, since the app
 imports these functions and the outputs may not be present. Wrap the call in a cached
-function instead of assigning it to a module-level constant:
+function, rather than the module-level constant shown earlier:
 
 .. code-block:: python
 
@@ -193,6 +214,11 @@ This saves one value per system per model, keyed by model name, alongside the la
 identifying each system. Models outside the current run are preserved when updating
 in place, as for saved tables and figures.
 
+The labels must identify the systems in the same order as the elements written to
+``info.json``, since the app applies the mask by position. Taking both from the same
+``get_struct_info`` call, as above, keeps them aligned. The same holds for a parity
+plot, whose labels come from its ``hoverdata``.
+
 
 Application
 -----------
@@ -228,17 +254,31 @@ analysis computed. Where the benchmark has a parity plot, read them back from it
 
 .. code-block:: python
 
+    from functools import cached_property
+
+    from ml_peg.analysis.molecular_crystal.X23.analyse_X23 import get_metrics
     from ml_peg.app.utils.filtering import (
         drop_unavailable_models,
         subset_values,
         values_from_parity,
     )
 
+    FIGURE_PATH = DATA_PATH / "figure_lattice_energies.json"
+
+
     class X23App(BaseApp):
         @cached_property
         def lattice_energies(self) -> dict[str, list[float]] | None:
-            labels, values = values_from_parity(read_plot(FIGURE_PATH).figure)
-            if labels != list(self.info["system"]):
+            if not FIGURE_PATH.exists():
+                warnings.warn(f"{FIGURE_PATH} not found", stacklevel=2)
+                return None
+            try:
+                labels, values = values_from_parity(read_plot(FIGURE_PATH).figure)
+            except (KeyError, ValueError) as err:
+                warnings.warn(f"Unable to read values: {err}", stacklevel=2)
+                return None
+
+            if labels != list(self.info.get("system", [])):
                 return None
             return values
 
@@ -250,18 +290,53 @@ analysis computed. Where the benchmark has a parity plot, read them back from it
 
 
 Parity traces store one full-precision point per system per model, so this is
-lossless and requires no extra data. Where the plots transform their values, as the
-periodic tables do with their symmetric log colour scale, or aggregate them, as
-histograms and violins do, use ``values_from_json`` to read the file the analysis
-wrote with ``write_values`` instead. Both return the same pair of labels and values,
-so the rest of the implementation is identical.
+lossless and requires no extra data. The labels come from the ``hoverdata`` key used
+to identify each system, which is the first by default; pass ``label_index`` to
+``values_from_parity`` if it is not.
+
+Where the plots transform their values, as the periodic tables do with their
+symmetric log colour scale, or aggregate them, as histograms and violins do, read
+the file the analysis wrote with ``write_values`` instead:
+
+.. code-block:: python
+
+    from ml_peg.app.utils.filtering import subset_list, values_from_json
+
+    VALUES_PATH = DATA_PATH / "adsorption_energies.json"
+
+
+    class ElementalSlabApp(BaseApp):
+        @cached_property
+        def adsorption_energies(self) -> dict[str, list[float]] | None:
+            ...
+            labels, values = values_from_json(VALUES_PATH)
+            if labels != list(self.info.get("filenames", [])):
+                return None
+            return values
+
+        def recompute_metrics(self, keep: list[bool]) -> dict[str, dict] | None:
+            if self.adsorption_energies is None:
+                return None
+            values = subset_values(self.adsorption_energies, keep)
+            elements = subset_list(self.info["slab_element"], keep)
+            return drop_unavailable_models(get_metrics(values, elements), values)
+
+
+Both sources return the same pair of labels and values, so the rest of the
+implementation is identical. Note that anything else the metric function needs per
+system, such as the slab elements above, must be masked with ``subset_list`` so that
+it stays aligned with the values.
 
 Note the following when implementing ``recompute_metrics``:
 
 - Always pass the values back through the analysis' own metric function, so that the
   app and the analysis cannot report different numbers for the same data.
 - Check that the labels returned alongside the values match those in ``info.json``,
-  since the mask is applied by position.
+  since the mask is applied by position. Comparing them is what catches a figure or
+  values file written against a different set of systems, which would otherwise
+  report plausible numbers for the wrong ones.
+- Catch failures reading the values and return ``None``. One callback recomputes
+  every table, so an exception here disables filtering for the whole app.
 - Use ``drop_unavailable_models`` for models the values do not cover, such as a model
   added since the figure was last written. Metric functions typically report these as
   NaN, which would score them as having failed rather than blanking them.
@@ -275,3 +350,21 @@ Where a metric has no systems left to average over, while others still do, it sh
 be reported as ``None`` rather than NaN, so that it is displayed as filtered rather
 than as a failed calculation. A metric that is missing for every model is dropped
 from the score, rather than invalidating it.
+
+
+Testing partial filtering
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two harnesses already cover this path, and a new benchmark is best checked against
+both:
+
+- ``tests/app/test_partial_filtering.py`` tests the pieces directly, including
+  reading values back, masking them, and the resulting table rows.
+- ``tests/app/scoring/test_partial_filter.py`` drives a synthetic benchmark
+  (``PartialBenchmark`` in ``tests/app/scoring/synthetic_app.py``) through the real
+  filter controls in a browser, with hand-calculated expected scores.
+
+Browser assertions here pass easily by accident, as the recompute is asynchronous
+and an expected value is often one the table is already showing. Filtering through
+another element first, so the value has to change back, is what makes the assertion
+meaningful.
