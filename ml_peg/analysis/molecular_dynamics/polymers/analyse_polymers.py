@@ -230,23 +230,24 @@ def density_estimates() -> dict[str, list[TimeSeriesEstimate | float]]:
         for poly_id in poly_ids:
             traj_path = CALC_PATH / model_name / poly_id / f"{PRODUCTION_STAGE}.traj"
             traj = _open_trajectory(traj_path)
-            if traj is None or len(traj) == 0:
-                _write_polymer_structure(poly_id, structs_dir)
-            else:
-                _write_polymer_structure(poly_id, structs_dir, traj[-1])
+            final_frame = None
+            density: TimeSeriesEstimate | float = float("nan")
+            if traj is not None and len(traj) > 0:
+                # Frames are only read here, so a truncated trajectory raises
+                # OSError, ValueError or IndexError. Keep its density as NaN.
+                try:
+                    final_frame = traj[-1]
+                    if poly_id not in csv_densities:
+                        # Average over the full production-NPT stage; the
+                        # preceding `npt_equilibration` stage is the warm-up window.
+                        density = _density_estimate(
+                            traj, label=f"{model_name}/{poly_id}"
+                        )
+                except (OSError, ValueError, IndexError) as err:
+                    LOG.warning(f"Could not read {traj_path}: {err}")
+            _write_polymer_structure(poly_id, structs_dir, final_frame)
 
-            if poly_id in csv_densities:
-                results[model_name].append(csv_densities[poly_id])
-                continue
-
-            # Average over the full production-NPT stage; the preceding
-            # `npt_equilibration` stage is the warm-up window.
-            if traj is None or len(traj) == 0:
-                results[model_name].append(float("nan"))
-                continue
-            results[model_name].append(
-                _density_estimate(traj, label=f"{model_name}/{poly_id}")
-            )
+            results[model_name].append(csv_densities.get(poly_id, density))
 
     return results
 
