@@ -376,6 +376,9 @@ def combine(
     terms = [(w, e) for w, e in zip(weights, estimates, strict=True) if w != 0]
     mean = float(sum(w * e.mean for w, e in terms))
     sem = float(np.sqrt(sum((w * e.sem) ** 2 for w, e in terms)))
+    # Normal 1.96 rather than estimate_mean's Student t: a sum of means has no
+    # simple degrees of freedom, and the factors differ by ~1 % at MIN_N_EFF
+    # (lower n_eff is flagged). Only plot error bars use ci_95; metrics use sem.
     return TimeSeriesEstimate(
         mean=mean,
         sem=sem,
