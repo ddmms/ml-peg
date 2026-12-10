@@ -496,6 +496,7 @@ def plot_from_scatter_files(
     plot_dir: Path,
     clear_plot_ids: Sequence[str] = (),
     graph_id: str | None = None,
+    skip_empty_clicks: bool = False,
 ) -> str:
     """
     Attach callback to show a plot read from disk when a scatter point is clicked.
@@ -519,6 +520,12 @@ def plot_from_scatter_files(
     graph_id
         ID of the rendered `Graph`. Default is ``f"{scatter_id}-plot"``; set it
         when one scatter fills more than one placeholder, so the IDs differ.
+    skip_empty_clicks
+        Whether to leave the output unchanged when the scatter has no clicked
+        point. Set it for a scatter inserted by another callback: Dash fires
+        callbacks on an inserted input whose outputs are already on the page,
+        even with ``prevent_initial_call``, which would otherwise replace what
+        the inserting click has just shown. Default is False.
 
     Returns
     -------
@@ -556,6 +563,8 @@ def plot_from_scatter_files(
             Plot on scatter click, followed by an empty Div per ID in
             ``clear_plot_ids``.
         """
+        if skip_empty_clicks and not click_data:
+            raise PreventUpdate
         plot = Div(POINT_HINT, style=INSTRUCTION_STYLE)
 
         if click_data:
@@ -579,6 +588,7 @@ def struct_from_scatter(
     follow_frames: bool | None = None,
     struct_template: str | None = None,
     frame_groups: list[list[int]] | None = None,
+    skip_empty_clicks: bool = False,
 ) -> None:
     """
     Attach callback to show a structure when a scatter point is clicked.
@@ -619,6 +629,12 @@ def struct_from_scatter(
     frame_groups
         Optional unique XYZ trajectory frame indices per plotted point. When given,
         only these frames are displayed, starting at the first selected frame.
+    skip_empty_clicks
+        Whether to leave the output unchanged when the scatter has no clicked
+        point. Set it for a scatter inserted by another callback: Dash fires
+        callbacks on an inserted input whose outputs are already on the page,
+        even with ``prevent_initial_call``, which would otherwise replace what
+        the inserting click has just shown. Default is False.
     """
     if follow_frames is None:
         follow_frames = (
@@ -646,6 +662,8 @@ def struct_from_scatter(
             Visualised structure on plot click.
         """
         if not click_data:
+            if skip_empty_clicks:
+                raise PreventUpdate
             return Div()
         point = click_data["points"][0]
 
