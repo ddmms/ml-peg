@@ -48,11 +48,16 @@ DETAIL_DIRS = {
     "parity_pure_density": "convergence_density",
     "flag_summary": "convergence_h",
 }
-# Second panel, shown alongside the first: ΔHmix and V^E running averages
+# Second panel, shown alongside the first: ΔHmix and V^E running averages, and
+# the density time series of a flagged box beside its enthalpy time series
 SECOND_DETAIL_DIRS = {
     "parity_hmix": "convergence_hmix",
     "parity_vex": "convergence_vex",
+    "flag_summary": "convergence_density",
 }
+# Figures whose first detail plot is a composition curve, whose points also
+# select the second panel and the structure
+CHAINED_FIGURES = {"parity_hmix", "parity_vex"}
 
 
 class BinaryMixturesApp(BaseApp):
@@ -96,10 +101,11 @@ class BinaryMixturesApp(BaseApp):
                     plot_dir=model_dir / DETAIL_DIRS[figure],
                 )
                 sources = [scatter_id]
-                if figure in SECOND_DETAIL_DIRS:
-                    # Clicking a parity point or a point of its composition curve
-                    # shows that composition's running average
+                if figure in CHAINED_FIGURES:
+                    # Clicking a point of the composition curve also selects
+                    # that composition
                     sources.append(detail_id)
+                if figure in SECOND_DETAIL_DIRS:
                     for source in sources:
                         plot_from_scatter_files(
                             scatter_id=source,
@@ -149,7 +155,8 @@ def get_app() -> BinaryMixturesApp:
             "Click a cell for a parity plot, then a point for its composition "
             "curve or time series and final structure (ΔHmix and V^E points also "
             "show their running average; click a point of the composition curve "
-            "to switch composition)."
+            "to switch composition; flagged-box points show the enthalpy and "
+            "density time series)."
         ),
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "binary_mixtures_metrics_table.json",
