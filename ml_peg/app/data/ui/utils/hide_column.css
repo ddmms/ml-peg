@@ -1,0 +1,22 @@
+/* The ✕ for the per-row "hide model" control (``hide_column_spec`` in
+   app/utils/utils.py). Drawn here rather than written into the row data: a
+   "hide" key in a row dict would be scored and weighted like a metric. A text
+   glyph rather than the masked SVG the link column uses — ✕ is monochrome, so
+   it already follows `color` and the theme. The dimmed "only one model left"
+   state is an inline style_data_conditional rule on the cell, so its opacity
+   and `cursor: not-allowed` override what is set here. */
+td[data-dash-column="hide"] {
+    cursor: pointer;
+}
+td[data-dash-column="hide"] .dash-cell-value {
+    user-select: none;
+}
+td[data-dash-column="hide"] .dash-cell-value::after {
+    content: "✕";
+    color: var(--mlpeg-muted);
+    font-size: 13px;
+    line-height: 1;
+}
+td[data-dash-column="hide"]:hover .dash-cell-value::after {
+    color: var(--mlpeg-danger);
+}

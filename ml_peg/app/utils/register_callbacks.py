@@ -131,7 +131,9 @@ _HIDE_CALLBACKS_REGISTERED: set[str] = set()
 
 # `active_cell` after a hide click: must change (or re-clicking the control
 # never fires) but stay a hide cell, so the other consumers' `is_hide_cell`
-# guards ignore the echo. Row -1 matches no rendered cell.
+# guards ignore the echo. Row -1 matches no rendered cell, which Dash's own
+# keyboard navigation cannot resolve: data/ui/utils/hide_column_keys.js holds
+# the keys until a real cell is clicked.
 HIDE_CELL_CONSUMED = {
     "row": -1,
     "column": -1,
