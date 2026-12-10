@@ -21,6 +21,11 @@ For each system, the density is calculated by taking the average density of an N
 dynamics run. The initial part of the simulation, here 500 ps, is omitted from the density
 calculation. This is compared to the reference density, obtained from experiment.
 
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar. Confidence
+intervals of the metrics, propagated from these by a parametric bootstrap, are shown in
+the table cell tooltips and included in table downloads.
+
 Benchmark speed
 ---------------
 
@@ -62,6 +67,13 @@ protocol uses a 0.5 fs timestep and runs for about 2.06 ns per model and
 polymer at the default time prefactor. The predicted density is compared to the
 experimental reference density.
 
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar. Confidence
+intervals of the metrics, propagated from these by a parametric bootstrap, are shown in
+the table cell tooltips and included in table downloads.
+These only include sampling noise within each trajectory, not variation between
+independent simulations (e.g. from different chain packings).
+
 Benchmark speed
 ---------------
 
@@ -100,6 +112,11 @@ For each system, the density is calculated by taking the average density of an N
 dynamics run. The initial part of the simulation, here 500 ps, is omitted from the density
 calculation. This is compared to the reference density, obtained from experiment.
 
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar. Confidence
+intervals of the metrics, propagated from these by a parametric bootstrap, are shown in
+the table cell tooltips and included in table downloads.
+
 Benchmark speed
 ---------------
 
@@ -137,10 +154,16 @@ Metrics
 
 
 For each system, the density is calculated by taking the average density of an NPT molecular
-dynamics run. The initial part of the simulation, here 500 ps, is omitted from the density
+dynamics run. The first half of the simulation, here 500 ps, is omitted from the density
 calculation. This is compared to the reference density, obtained from experiment.
 The excess volume is computed as the difference between the actual molar volume of the mixture and the ideal molar volume obtained by linear combination of the pure-component molar volumes.
 The concentration of the minimal excess volume is estimated by fitting a quadratic to the three grid points surrounding the minimum and taking the vertex of the parabola.
+
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar on the density
+curve. Confidence intervals of the metrics, propagated from these by a parametric
+bootstrap, are shown in the table cell tooltips and included in table downloads. These
+do not include uncertainties in the experimental reference data.
 
 Benchmark speed
 ---------------
