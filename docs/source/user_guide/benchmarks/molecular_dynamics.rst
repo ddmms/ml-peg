@@ -73,6 +73,9 @@ intervals of the metrics, propagated from these by a parametric bootstrap, are s
 the table cell tooltips and included in table downloads.
 These only include sampling noise within each trajectory, not variation between
 independent simulations (e.g. from different chain packings).
+Densities taken from precomputed values, rather than trajectories, have no uncertainty
+estimate. These are shown without error bars, and metrics that use them have no
+confidence interval.
 
 Benchmark speed
 ---------------
