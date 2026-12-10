@@ -1102,6 +1102,7 @@ def metrics(
     vex_errors,
     pure_density_errors,
     flags,
+    box_results,
 ) -> dict[str, dict]:
     """
     Get all metrics.
@@ -1118,12 +1119,23 @@ def metrics(
         Pure density MAE and MAZE for each model.
     flags
         Flags keyed by model and box.
+    box_results
+        Box statistics for all models.
 
     Returns
     -------
     dict[str, dict]
         Metric names and values for all models.
     """
+    # A model with no usable runs gets no flag count, rather than 49 missing
+    # runs, so its row is empty like any other model without results, and the
+    # app hides it
+    flagged = {
+        model: None
+        if all(result.missing for result in box_results[model].values())
+        else len(flags.get(model, {}))
+        for model in MODELS
+    }
     return {
         "ΔHmix MAE": hmix_errors[0],
         "ΔHmix MAZE": hmix_errors[1],
@@ -1133,7 +1145,7 @@ def metrics(
         "V^E MAZE": vex_errors[1],
         "Pure density MAE": pure_density_errors[0],
         "Pure density MAZE": pure_density_errors[1],
-        "Flagged boxes": {model: len(flags.get(model, {})) for model in MODELS},
+        "Flagged boxes": flagged,
     }
 
 
