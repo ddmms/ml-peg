@@ -137,9 +137,13 @@ def restart_state(traj_path: Path, csv_path: Path) -> tuple[Atoms | None, int]:
         atoms = traj[-1]
     step = (n_frames - 1) * TRAJ_INTERVAL
     # Keep only the rows up to the last frame: the steps after it are rerun and
-    # logged again
+    # logged again. A row cut short by the kill has None for its missing fields.
     with open(csv_path) as handle:
-        rows = [row for row in csv.DictReader(handle) if int(row["step"]) <= step]
+        rows = [
+            row
+            for row in csv.DictReader(handle)
+            if None not in row.values() and int(row["step"]) <= step
+        ]
     # Rewrite the log with just those rows ("w" empties the file first)
     with open(csv_path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=LogRow._fields)
