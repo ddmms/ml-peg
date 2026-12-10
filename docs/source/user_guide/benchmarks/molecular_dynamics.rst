@@ -309,7 +309,7 @@ pure-density errors (for Sage, the pure densities alone account for 0.0103 of th
 
 5. Flagged boxes (not scored)
 
-   The number of boxes with fewer than 100 effective samples, a significant drift
+   The number of boxes with fewer than 50 effective samples, a significant drift
    (a linear trend in the means of 10 production blocks, Holm-corrected, family-wise
    p < 0.05), a change in covalent bonding, or a like-neighbour fraction well above
    that of the Sage runs (demixing).
