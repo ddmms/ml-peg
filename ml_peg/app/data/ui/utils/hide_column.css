@@ -26,9 +26,20 @@ td[data-dash-column="hide"]:hover .dash-cell-value::after {
    div rather than the cell: theme.css un-pins the cell on phones, which would
    leave `absolute` resolving against the scroll container. Transparent, so the
    glyph above (and its hover colour) still does the drawing; without the asset
-   there is no button and the control stays exactly as it was, mouse-only. */
-td[data-dash-column="hide"] .dash-cell-value {
+   there is no button and the control stays exactly as it was, mouse-only.
+
+   The value div is also laid out block and full width here: Dash lays its
+   value boxes out inline, which would size the control (and so its focus
+   ring) to the glyph rather than to the column. Overriding that takes the
+   weight of Dash's own selector, hence the full path it writes. */
+.dash-table-container
+    .dash-spreadsheet-container
+    .dash-spreadsheet-inner
+    td[data-dash-column="hide"]
+    div.dash-cell-value {
     position: relative;
+    display: block;
+    width: 100%;
 }
 button.mlpeg-hide {
     position: absolute;
@@ -41,7 +52,15 @@ button.mlpeg-hide {
     font: inherit;
     cursor: inherit;
 }
-button.mlpeg-hide:focus-visible {
+/* Dash kills focus rings inside tables wholesale, with
+   `.dash-table-container .dash-spreadsheet-container :focus {outline: none}`.
+   That outweighs both this file's own selector and theme.css's global
+   `:focus-visible` ring, so the path has to be spelled out to outweigh it in
+   turn. Drawn inside the control (negative offset): a ring outside it would be
+   clipped by the pinned cell. */
+.dash-table-container
+    .dash-spreadsheet-container
+    button.mlpeg-hide:focus-visible {
     outline: 2px solid var(--mlpeg-accent-strong);
     outline-offset: -2px;
 }

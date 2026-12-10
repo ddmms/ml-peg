@@ -68,6 +68,13 @@ def test_control_is_a_named_focusable_button(ready_page: Page) -> None:
             '#summary-table td[data-dash-column="hide"] button.mlpeg-hide').tabIndex"""
     )
     assert tab_index >= 0, "the control must be reachable in the tab order"
+    # Dash shrink-wraps the cell's value box: left alone, the control and its
+    # focus ring come out the width of the glyph rather than of the column.
+    cell_box = ready_page.locator(HIDE_CELL).first.bounding_box()
+    button_box = button.bounding_box()
+    assert button_box["width"] >= 0.8 * cell_box["width"], (
+        f"control is {button_box['width']}px wide in a {cell_box['width']}px column"
+    )
 
 
 @pytest.mark.parametrize("key", ["Enter", "Space"])
@@ -86,6 +93,70 @@ def test_keyboard_activation_hides_that_model(ready_page: Page, key: str) -> Non
         arg=hidden,
     )
     assert sorted(_selected_models(ready_page)) == sorted(set(before) - {hidden})
+
+
+def test_table_controls_show_a_focus_ring(ready_page: Page) -> None:
+    """Focused controls in a table must look focused.
+
+    Dash suppresses rings table-wide with ``.dash-table-container
+    .dash-spreadsheet-container :focus {outline: none}``, which outweighs both
+    theme.css's global ring and a plainly written override. Both controls in
+    the pinned block — this one and the docs link — restate it heavily enough
+    to win, so a lighter selector regressing to no ring should fail here.
+    """
+    expect(ready_page.locator(MLIP_CELL).first).to_be_visible(timeout=TIMEOUT)
+    # Reached by key, not by `focus()`: `:focus-visible` wants a keyboard.
+    ready_page.locator("#summary-table-download-button").focus()
+    outlines = {}
+    for name in ("hide", "link"):
+        ready_page.keyboard.press("Tab")
+        outlines[name] = ready_page.evaluate(
+            "() => getComputedStyle(document.activeElement).outlineStyle"
+        )
+    assert outlines == {"hide": "solid", "link": "solid"}, outlines
+
+
+def test_tab_walks_through_the_table(ready_page: Page) -> None:
+    """Tab must keep moving once it is inside a table.
+
+    Dash cancels every navigation key whenever no cell is active, which is the
+    normal state, so focus would otherwise stop at the first control it lands
+    on and the rest of the column's controls could never be reached.
+    """
+    expect(ready_page.locator(MLIP_CELL).first).to_be_visible(timeout=TIMEOUT)
+    ready_page.locator(HIDE_BUTTON).first.focus()
+    seen = []
+    for _ in range(6):
+        ready_page.keyboard.press("Tab")
+        seen.append(
+            ready_page.evaluate(
+                "() => document.activeElement.tagName + '.'"
+                " + (document.activeElement.className || '').toString().trim()"
+            )
+        )
+    assert seen.count("BUTTON.mlpeg-hide") >= 2, (
+        f"tab order stalls inside the table: {seen}"
+    )
+
+
+def test_enter_on_a_cell_link_is_not_cancelled(ready_page: Page) -> None:
+    """The same cancelling breaks the docs links, which activate on Enter."""
+    link = ready_page.locator('#summary-table td[data-dash-column="link"] a').first
+    expect(link).to_be_visible(timeout=TIMEOUT)
+    link.focus()
+    ready_page.evaluate(
+        """() => {
+            window.__prevented = null;
+            // Capture, on the node the guard listens on: a bubble listener
+            // would never see an event the guard stops on the way down. Same
+            // node and phase, registered later, so it runs straight after it.
+            document.addEventListener('keydown', e => {
+                window.__prevented = e.defaultPrevented;
+            }, true);
+        }"""
+    )
+    ready_page.keyboard.press("Enter")
+    assert ready_page.evaluate("() => window.__prevented") is False
 
 
 def test_control_refuses_the_last_visible_model(ready_page: Page) -> None:

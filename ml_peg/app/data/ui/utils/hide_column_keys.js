@@ -15,6 +15,14 @@
  * `switchCell` would dereference its coordinates and throw instead of moving
  * focus. No cell carrying the "focused" class means there is nothing to
  * navigate from, which is what Dash itself assumes when `active_cell` is unset.
+ *
+ * Two ways to intercept, and the difference matters. `suppress` keeps the key
+ * from Dash but leaves the browser's own handling alone, so Tab still moves
+ * focus and Enter still follows a link. `block` additionally cancels the
+ * default, and is only for keys whose default would do nothing useful anyway.
+ * Dash reaches for the second everywhere — `switchCell` cancels the event
+ * before it checks whether any cell is active — which is what strands focus
+ * on the first control it lands on inside a table.
  */
 (function () {
     // The data tarball can ship an older flat copy, registering this twice.
@@ -31,7 +39,12 @@
         Enter: true,
         Tab: true
     };
+    var INTERACTIVE = "a[href], button, input, select, textarea";
     var HIDE = "hide";
+
+    function suppress(e) {
+        e.stopPropagation();
+    }
 
     function block(e) {
         e.preventDefault();
@@ -52,11 +65,10 @@
             if (!container) {
                 return;
             }
-            // The control itself (hide_column_button.js). Keep Dash's cell
-            // navigation out of it, but never preventDefault: that would
-            // cancel the click the browser makes from Enter or Space.
-            if (target.closest("button.mlpeg-hide")) {
-                e.stopPropagation();
+            // Anything in a cell that handles its own keys — the docs link,
+            // the hide control itself (hide_column_button.js) — owns them.
+            if (target.closest(INTERACTIVE)) {
+                suppress(e);
                 return;
             }
             // Only cell focus navigates; leave any input in the table alone.
@@ -66,7 +78,8 @@
 
             var active = container.querySelector("td.dash-cell.focused");
             if (!active) {
-                block(e);
+                // Nothing to navigate from, so nothing to cancel either.
+                suppress(e);
                 return;
             }
             // Cycling keys, in a selection the control is part of: the wrap
@@ -79,7 +92,11 @@
                     'td.dash-cell.cell--selected[data-dash-column="hide"]'
                 )
             ) {
-                block(e);
+                if (e.key === "Tab") {
+                    suppress(e);
+                } else {
+                    block(e);
+                }
                 return;
             }
             if (active.getAttribute("data-dash-column") === HIDE) {
