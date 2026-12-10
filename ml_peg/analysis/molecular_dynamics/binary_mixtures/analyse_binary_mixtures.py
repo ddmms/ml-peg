@@ -145,7 +145,7 @@ MIX = mixing_matrix(SYSTEMS, BOXES, BOX_IDS)
 # Points with an experimental mixture density (and V^E)
 DENSITY_ROWS = np.flatnonzero(SYSTEMS.density_exp.notna().to_numpy())
 VEX_ROWS = np.flatnonzero(SYSTEMS.vex_exp.notna().to_numpy())
-VEX_SIGMA = SYSTEMS.vex_sigma.fillna(0.0).to_numpy()[VEX_ROWS]
+VEX_SIGMA = SYSTEMS.vex_sigma.iloc[VEX_ROWS]
 # Each mixing property bootstraps only the boxes it uses, so a missing box it
 # does not need (e.g. water + pyridine, which has no V^E) leaves its CI intact
 HMIX_MIX, HMIX_BOXES = used_columns(MIX, BOX_IDS)
@@ -774,7 +774,7 @@ def parity_plots(box_results) -> None:
                 [POINT_IDS[i] for i in VEX_ROWS],
                 SYSTEMS.vex_exp.iloc[VEX_ROWS],
                 [vex[i] for i in VEX_ROWS],
-                pd.Series(VEX_SIGMA),
+                VEX_SIGMA,
             ),
             ("pure_density", PURE_BOXES, PURE.density, pure, PURE.sigma),
         ):
