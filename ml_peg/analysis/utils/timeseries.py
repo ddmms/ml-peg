@@ -312,7 +312,7 @@ def bootstrap_metric(
     alpha: float = 0.05,
     seed: int = 0,
     note: str | None = None,
-) -> MetricEstimate | None:
+) -> MetricEstimate:
     """
     Estimate a confidence interval for a metric with a parametric bootstrap.
 
@@ -334,7 +334,8 @@ def bootstrap_metric(
     pred
         Predictions for each system. Plain floats are treated as having no known
         uncertainty, in which case no confidence interval is returned. Likewise if
-        the uncertainty of any prediction could not be estimated.
+        the uncertainty of any prediction could not be estimated. `None` marks a
+        missing prediction and is treated as NaN.
     ref_sigma_1sd
         Standard uncertainty (one standard deviation) of each reference value. If
         given, a second interval that also includes these is returned.
@@ -349,12 +350,13 @@ def bootstrap_metric(
 
     Returns
     -------
-    MetricEstimate | None
-        Metric value and confidence intervals, or `None` if any prediction is `None`.
+    MetricEstimate
+        Metric value and confidence intervals. The value is NaN, with a note, if
+        any prediction is missing or NaN.
     """
-    # Missing predictions: skip the metric, as for an incomplete subset
-    if any(p is None for p in pred):
-        return None
+    # A missing prediction is NaN, so the metric is NaN and the note says why
+    missing = TimeSeriesEstimate(mean=np.nan, sem=np.nan, n_eff=0.0, ci_95=np.nan)
+    pred = [missing if p is None else p for p in pred]
 
     # Reported value: the metric of the time-averaged predictions
     ref = np.asarray(ref, dtype=float)
