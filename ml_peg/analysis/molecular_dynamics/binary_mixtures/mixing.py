@@ -91,6 +91,43 @@ def missing_box_result() -> BoxResult:
     )
 
 
+def read_log(csv_path: Path) -> pd.DataFrame:
+    """
+    Read a scalar log as numbers, dropping a last row cut off by a killed job.
+
+    Parameters
+    ----------
+    csv_path
+        Scalar CSV written by the calc (or the Sage runner).
+
+    Returns
+    -------
+    pd.DataFrame
+        Every complete row, with numeric columns (empty for an empty file).
+
+    Raises
+    ------
+    FileNotFoundError
+        If the file is missing.
+    ValueError
+        If a row other than the last has a missing or non-numeric value.
+    """
+    try:
+        data = pd.read_csv(csv_path)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+    # A killed job can leave the last row cut anywhere, e.g. "1200000,1200.0,-",
+    # which would otherwise make that column non-numeric
+    data = data.apply(pd.to_numeric, errors="coerce")
+    if not data.empty and data.iloc[-1].isna().any():
+        data = data.iloc[:-1]
+    if data.isna().to_numpy().any():
+        raise ValueError(
+            f"{csv_path} is corrupt: missing or non-numeric values before the last row"
+        )
+    return data
+
+
 def read_production(
     csv_path: Path, equilibration_ps: float, total_ps: float
 ) -> pd.DataFrame:
@@ -118,16 +155,9 @@ def read_production(
     ValueError
         If the run did not reach ``total_ps``, or ran past it (a different
         protocol, which would also put pure and mixture boxes on different
-        time grids).
+        time grids), or the log is corrupt (see :func:`read_log`).
     """
-    try:
-        data = pd.read_csv(csv_path)
-    except pd.errors.EmptyDataError:
-        data = pd.DataFrame()
-    # A row cut short by a killed job has no time; without dropping it, the NaN
-    # last time would pass the completeness checks below
-    if not data.empty:
-        data = data[data.time_ps.notna()]
+    data = read_log(csv_path)
     reached_ps = data.time_ps.iloc[-1] if not data.empty else 0.0
     if reached_ps < total_ps - TIME_TOL_PS:
         raise ValueError(

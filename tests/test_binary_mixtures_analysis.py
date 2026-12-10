@@ -21,6 +21,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     mix_product,
     mixing_matrix,
     molecule_centres,
+    read_log,
     read_production,
     same_molecules,
 )
@@ -257,6 +258,42 @@ def test_read_production_cut_last_row(tmp_path: Path):
         handle.write("15001\n")  # only the step was written
     with pytest.raises(ValueError, match="incomplete"):
         read_production(cut, 200.0, 2200.0)
+
+
+def test_read_log_non_numeric_rows(tmp_path: Path):
+    """A last row cut inside a value is dropped; a bad earlier row is an error."""
+    time_ps = np.arange(0, 1200.01, 0.1)
+    data = pd.DataFrame(
+        {
+            "step": np.arange(len(time_ps)) * 100,
+            "time_ps": time_ps,
+            "epot_eV": -1.0,
+            "volume_A3": 1000.0,
+            "density_g_cm3": 1.0,
+        }
+    )
+    complete = tmp_path / "complete.csv"
+    data.to_csv(complete, index=False)
+
+    # Cut after the time of the final row: the run stops short of 1200 ps
+    cut = tmp_path / "cut.csv"
+    data.iloc[:-1].to_csv(cut, index=False)
+    with cut.open("a") as handle:
+        handle.write("1200000,1200.0000,-")
+    log = read_log(cut)
+    assert len(log) == len(data) - 1
+    assert all(pd.api.types.is_float_dtype(log[c]) for c in ("epot_eV", "time_ps"))
+    with pytest.raises(ValueError, match="incomplete"):
+        read_production(cut, 200.0, 1200.0)
+
+    corrupt = tmp_path / "corrupt.csv"
+    bad = data.astype({"epot_eV": object})
+    bad.loc[10, "epot_eV"] = "-"
+    bad.to_csv(corrupt, index=False)
+    with pytest.raises(ValueError, match="corrupt"):
+        read_production(corrupt, 200.0, 1200.0)
+
+    assert len(read_production(complete, 200.0, 1200.0)) == 10000
 
 
 @pytest.fixture
