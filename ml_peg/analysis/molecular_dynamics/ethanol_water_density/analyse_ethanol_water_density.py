@@ -205,8 +205,8 @@ def compute_density(fname, density_col=13, label=None) -> TimeSeriesEstimate | N
     Returns
     -------
     TimeSeriesEstimate | None
-        Average density in g/cm3, with its uncertainty. None if the run is missing or
-        incomplete.
+        Average density in g/cm3, with its uncertainty. None if the run is missing,
+        incomplete or contains non-finite densities.
     """
     density_series = []
     try:
@@ -222,7 +222,7 @@ def compute_density(fname, density_col=13, label=None) -> TimeSeriesEstimate | N
     if len(density_series) != n_expected:
         warn(
             f"{fname} has {len(density_series)}/{n_expected} frames "
-            "(incomplete run?); density set to NaN.",
+            "(incomplete run?); density omitted, so metrics set to NaN.",
             stacklevel=2,
         )
         return None
@@ -231,7 +231,12 @@ def compute_density(fname, density_col=13, label=None) -> TimeSeriesEstimate | N
     equilibrated = density_series[skip_frames:]
     if len(equilibrated) == 0:
         return None
-    return estimate_mean(equilibrated, label=label)
+    estimate = estimate_mean(equilibrated, label=label)
+    # A NaN density would make the excess volume curve NaN, and the peak search
+    # could then return a finite (but meaningless) composition
+    if not np.isfinite(estimate.mean):
+        return None
+    return estimate
 
 
 @pytest.fixture
@@ -409,8 +414,6 @@ def curve_plots(ref_curve, model_curves) -> None:
         if not rhos or any(rho is None for rho in rhos):
             continue
         rho_m = np.array([rho.mean for rho in rhos])
-        if not np.all(np.isfinite(rho_m)):
-            continue
         model_ci = [rho.ci_95 for rho in rhos]
         plot_model_curves(model_name, ref_curve, (x_m, rho_m), model_ci)
 
