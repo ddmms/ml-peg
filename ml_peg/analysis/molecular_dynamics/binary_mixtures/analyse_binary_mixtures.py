@@ -706,8 +706,8 @@ def write_parity(
     plot_parity(
         filename=filename,
         title=f"{model_name}: click a point for details",
-        x_label=f"Predicted {label}",
-        y_label=f"Experimental {label}",
+        x_label=f"Experimental {label}",
+        y_label=f"Predicted {label}",
         hoverdata={"Labels": list(labels)},
     )(lambda: data)()
 
