@@ -68,6 +68,8 @@ def backend(monkeypatch):
 
         def calculate(self, atoms, properties, system_changes):
             super().calculate(atoms, properties, system_changes)
+            if 35 in atoms.numbers:
+                raise ValueError("unsupported element Br")
             assert not self.stress or atoms.pbc.all()
             if self.spatial_partitioning is None:
                 assert self.neighbors is None
@@ -94,6 +96,7 @@ def backend(monkeypatch):
         lr_cutoff=12.0,
         dispersion_energy_cutoff_lr_damping=2.0,
         neighbor_backend="auto",
+        skin=0.0,
     ):
         if neighbor_backend not in ("auto", "glp", "exact"):
             raise ValueError(f"bad neighbor_backend {neighbor_backend!r}")
@@ -281,6 +284,37 @@ def test_so3lr_rejects_unknown_constructor_options(backend):
     """A misspelled cutoff must not silently select a backend default."""
     with pytest.raises(ValueError, match="would be ignored"):
         SO3LRCalc(kwargs={"lr_cuttof": 8}).get_calculator(precision="low")
+
+
+def test_so3lr_failed_calculation_does_not_return_previous_energy(backend):
+    """A failed direct calculate call must not attach old results to new atoms."""
+    calc = SO3LRCalc().get_calculator(precision="low")
+    water = molecule("H2O")
+    water.calc = calc
+    energy = water.get_potential_energy()
+    unsupported = Atoms("Br")
+    unsupported.calc = calc
+
+    with pytest.raises(ValueError, match="unsupported element Br"):
+        calc.calculate(unsupported)
+    with pytest.raises(ValueError, match="unsupported element Br"):
+        unsupported.get_potential_energy()
+    assert water.get_potential_energy() == energy
+
+
+@pytest.mark.parametrize("skin", [0.5, -0.5])
+def test_so3lr_requires_zero_skin(backend, skin):
+    """Reject unsafe skin from either the model configuration or an override."""
+    model = SO3LRCalc(kwargs={"skin": skin})
+    with pytest.raises(ValueError, match="requires skin=0"):
+        model.get_calculator(precision="high")
+    assert not backend.calls
+    assert not backend.x64
+
+    model.get_calculator(precision="high", skin=0.0)
+    with pytest.raises(ValueError, match="requires skin=0"):
+        SO3LRCalc(kwargs={"skin": 0.0}).get_calculator(precision="high", skin=skin)
+    assert len(backend.calls) == 1
 
 
 @pytest.mark.parametrize("dtype", ["float16", "mixed"])

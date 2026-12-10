@@ -90,8 +90,11 @@ families:
       system sizes. Stress is available for fully periodic cells.
       Isolated structures use the nonperiodic backend for energy and
       forces, even if they carry a bounding box. One calculator can evaluate
-      molecules with different atom counts. The original code and weights are
-      MIT licensed. SO3LR Tauri models are outside this entry's scope.
+      molecules with different atom counts. Keep ``skin=0`` with the pinned
+      backend. Its GLP neighbour search does not include the skin buffer,
+      even for isolated structures when ``neighbor_backend: exact`` is set.
+      The original code and weights are MIT licensed. SO3LR Tauri models are
+      outside this entry's scope.
 
   Vivace:
     class_names: [MLFFCalculator]

@@ -1395,6 +1395,9 @@ class _SO3LRCalculator(Calculator):
         if periodic and atoms.cell.volume == 0:
             raise ValueError("SO3LR requires a nonzero-volume periodic cell")
 
+        # ASE records the new atoms here. If the backend raises, a later
+        # property request must not see the previous structure's results.
+        self.results = {}
         super().calculate(atoms, properties, system_changes)
         with jax.default_device(self._device):
             if periodic not in self._backends:
@@ -1549,6 +1552,10 @@ class SO3LRCalc(SumCalc):
             self.class_name,
             reserved=("device", "default_dtype", "dtype", "precision"),
         )
+        # The pinned GLP backend delays rebuilding with a positive skin but
+        # does not add the buffer to its actual neighbour search cutoffs.
+        if options.get("skin", 0) != 0:
+            raise ValueError("The pinned SO3LR backend requires skin=0")
         calculate_stress = options.pop("calculate_stress", False)
 
         # Process-wide, and check_kwargs validates names but not values, so the
