@@ -77,6 +77,7 @@ def toy_tables() -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
             "kind": ["mixture", "mixture", "pure", "pure"],
             "smiles": ["A;B", "A;B", "A", "B"],
             "temperature": [298.15] * 4,
+            "counts": ["6;19", "10;10", "20", "20"],
             "x": [0.24, 0.5, 1.0, 0.0],
         }
     )
@@ -89,10 +90,19 @@ def test_mixing_matrix(toy_tables):
     matrix = mixing_matrix(systems, boxes, order)
     h = {"pure_b": -10.0, "a_b_x500": -12.0, "pure_a": -15.0, "a_b_x250": -11.5}
     values = matrix @ np.array([h[b] for b in order])
-    # The exact box composition (0.24), not the nominal x_box, is used
+    # The exact box composition from the counts (6/25 = 0.24), not the nominal
+    # x_box, is used
     expected_250 = -11.5 - 0.24 * -15.0 - 0.76 * -10.0
     expected_500 = -12.0 - 0.5 * -15.0 - 0.5 * -10.0
     np.testing.assert_allclose(values, [expected_250, expected_500])
+
+
+def test_mixing_matrix_rejects_counts_not_matching_x(toy_tables):
+    """Counts in the wrong order (x = 0.76, labelled 0.24) raise an error."""
+    systems, boxes, order = toy_tables
+    boxes.loc[boxes.box_id == "a_b_x250", "counts"] = "19;6"
+    with pytest.raises(ValueError, match="a_b_x250"):
+        mixing_matrix(systems, boxes, order)
 
 
 def test_combine():
@@ -180,7 +190,7 @@ def test_holm_ignores_nan():
 
 
 def test_read_production(tmp_path: Path):
-    """Truncated runs are rejected and equilibration is discarded."""
+    """Truncated and overlong runs are rejected; equilibration is discarded."""
     time_ps = np.arange(0, 2200.01, 0.1)
     data = pd.DataFrame(
         {
@@ -201,6 +211,8 @@ def test_read_production(tmp_path: Path):
     assert len(prod) == 20_000
     with pytest.raises(ValueError, match="incomplete"):
         read_production(truncated, 200.0, 2200.0)
+    with pytest.raises(ValueError, match="too long"):
+        read_production(full, 200.0, 2000.0)
     with pytest.raises(FileNotFoundError):
         read_production(tmp_path / "missing.csv", 200.0, 2200.0)
 

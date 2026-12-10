@@ -42,6 +42,10 @@ FRAME_EVERY_PS = 100.0
 BOND_CUTOFF_MULT = 1.2
 NEIGHBOUR_SHELL = 1.5  # like-neighbour cutoff, in mean intermolecular spacings
 OBSERVABLES = ("h", "density", "v_molar")
+# Slack on the logged run length (time_ps is written to 4 decimals)
+TIME_TOL_PS = 1e-3
+# Largest |x - n_a/N| from rounding boxes.csv x to 4 decimals (plus float slack)
+X_ROUNDING_TOL = 5e-5 + 1e-12
 
 
 @dataclass
@@ -89,16 +93,22 @@ def read_production(
     FileNotFoundError
         If the file is missing.
     ValueError
-        If the run did not reach ``total_ps``.
+        If the run did not reach ``total_ps``, or ran past it (a different
+        protocol, which would also put pure and mixture boxes on different
+        time grids).
     """
     try:
         data = pd.read_csv(csv_path)
     except pd.errors.EmptyDataError:
         data = pd.DataFrame()
     reached_ps = data.time_ps.iloc[-1] if not data.empty else 0.0
-    if reached_ps < total_ps:
+    if reached_ps < total_ps - TIME_TOL_PS:
         raise ValueError(
             f"{csv_path} is incomplete: reached {reached_ps:g} of {total_ps:g} ps"
+        )
+    if reached_ps > total_ps + TIME_TOL_PS:
+        raise ValueError(
+            f"{csv_path} is too long: reached {reached_ps:g} of {total_ps:g} ps"
         )
     return data[data.time_ps > equilibration_ps].reset_index(drop=True)
 
@@ -242,13 +252,21 @@ def mixing_matrix(
     ``systems``, with x the exact composition of the mixture box. Applied to
     per-molecule enthalpies this is ΔHmix; applied to molar volumes it is V^E.
 
+    x is computed from the molecule counts, not the rounded ``x`` column: the
+    error from a wrong x is Δx·(h_a - h_b), and MLIP absolute energies make
+    h_a - h_b ~10⁵-10⁶ kJ/mol, so 4-decimal rounding alone gives errors of
+    tens of kJ/mol. The ``x`` column is still checked against the counts, to
+    catch a mislabelled box or counts in the wrong order.
+
     Parameters
     ----------
     systems
         ``systems.csv`` (columns ``system_id``, ``a``, ``b``, ``x_box``).
     boxes
-        ``boxes.csv`` (columns ``box_id``, ``kind``, ``smiles``,
-        ``temperature``, ``x``).
+        ``boxes.csv`` (columns ``box_id``, ``kind``, ``smiles``, ``counts``,
+        ``temperature`` and ``x``; ``smiles`` and ``counts`` are
+        ``;``-separated in the same order, and ``x`` is rounded to 4
+        decimals).
     box_ids
         Column order of the matrix.
 
@@ -256,6 +274,11 @@ def mixing_matrix(
     -------
     np.ndarray
         Matrix with shape (len(systems), len(box_ids)).
+
+    Raises
+    ------
+    ValueError
+        If a mixture box's ``x`` does not match its counts.
     """
     column = {box_id: i for i, box_id in enumerate(box_ids)}
     by_id = boxes.set_index("box_id")
@@ -264,7 +287,18 @@ def mixing_matrix(
     for i, system in enumerate(systems.itertuples()):
         mix_id = mixture_box_id(system.system_id, system.x_box)
         mix = by_id.loc[mix_id]
-        x = float(mix.x)
+        counts = dict(
+            zip(
+                mix.smiles.split(";"),
+                (int(c) for c in str(mix.counts).split(";")),
+                strict=True,
+            )
+        )
+        x = counts[system.a] / sum(counts.values())
+        if abs(x - mix.x) > X_ROUNDING_TOL:
+            raise ValueError(
+                f"{mix_id}: x = {mix.x} but counts {mix.counts} give x = {x:.6f}"
+            )
         matrix[i, column[mix_id]] += 1.0
         matrix[i, column[pure.loc[(system.a, mix.temperature)]]] -= x
         matrix[i, column[pure.loc[(system.b, mix.temperature)]]] -= 1.0 - x
