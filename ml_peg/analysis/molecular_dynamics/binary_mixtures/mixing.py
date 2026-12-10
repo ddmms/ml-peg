@@ -384,6 +384,32 @@ def mix_product(mix: np.ndarray, values: np.ndarray) -> np.ndarray:
     return np.where(mix != 0, mix * values, 0.0).sum(axis=1)
 
 
+def used_columns(
+    mix: np.ndarray, box_ids: Sequence[str]
+) -> tuple[np.ndarray, list[str]]:
+    """
+    Restrict a mixing matrix to the boxes that some point uses.
+
+    Bootstrapping over unused boxes would let one of them (e.g. a missing box
+    with NaN uncertainty) remove the confidence interval of a metric that does
+    not depend on it.
+
+    Parameters
+    ----------
+    mix
+        Mixing matrix, one row per point and one column per box.
+    box_ids
+        Box of each column.
+
+    Returns
+    -------
+    tuple[np.ndarray, list[str]]
+        The matrix without all-zero columns, and the boxes of its columns.
+    """
+    used = np.any(mix != 0, axis=0)
+    return mix[:, used], [box for box, u in zip(box_ids, used, strict=True) if u]
+
+
 def combine(
     weights: Sequence[float], estimates: Sequence[TimeSeriesEstimate]
 ) -> TimeSeriesEstimate:

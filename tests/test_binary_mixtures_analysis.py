@@ -24,6 +24,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     read_log,
     read_production,
     same_molecules,
+    used_columns,
 )
 from ml_peg.analysis.utils.timeseries import (
     TimeSeriesEstimate,
@@ -98,6 +99,20 @@ def test_mixing_matrix(toy_tables):
     expected_250 = -11.5 - 0.24 * -15.0 - 0.76 * -10.0
     expected_500 = -12.0 - 0.5 * -15.0 - 0.5 * -10.0
     np.testing.assert_allclose(values, [expected_250, expected_500])
+
+
+def test_used_columns(toy_tables):
+    """Only boxes used by some point are kept, with their columns unchanged."""
+    systems, boxes, order = toy_tables
+    # Only the x = 0.5 point, so the x = 0.25 box is unused
+    matrix = mixing_matrix(systems, boxes, order)[[1]]
+    sub, used = used_columns(matrix, order)
+    assert used == ["pure_b", "a_b_x500", "pure_a"]
+    np.testing.assert_array_equal(sub, [[-0.5, 1.0, -0.5]])
+    # A NaN in the unused box no longer reaches the result
+    values = np.array([-10.0, -12.0, -15.0, np.nan])
+    keep = [order.index(b) for b in used]
+    np.testing.assert_allclose(mix_product(sub, values[keep]), [0.5])
 
 
 def test_mixing_matrix_rejects_counts_not_matching_x(toy_tables):
