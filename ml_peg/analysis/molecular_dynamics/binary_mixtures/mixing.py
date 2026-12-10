@@ -443,6 +443,30 @@ def combine(
     )
 
 
+def find_bonds(atoms: Atoms) -> np.ndarray:
+    """
+    Find the covalent bonds of a periodic box.
+
+    Two atoms are bonded if they are closer than ``BOND_CUTOFF_MULT`` times the
+    sum of their natural (covalent) radii.
+
+    Parameters
+    ----------
+    atoms
+        Periodic box.
+
+    Returns
+    -------
+    np.ndarray
+        Bonded atom pairs (i, j) with i < j, with shape (n_bonds, 2), sorted.
+    """
+    cutoffs = natural_cutoffs(atoms, mult=BOND_CUTOFF_MULT)
+    i, j = neighbor_list("ij", atoms, cutoffs)
+    pairs = np.column_stack((i, j))[i < j]
+    # Sort, so the bonds of two frames can be compared with np.array_equal
+    return np.unique(pairs, axis=0).reshape(-1, 2)
+
+
 def find_molecules(atoms: Atoms) -> np.ndarray:
     """
     Label the covalently bonded molecules of a periodic box.
@@ -458,8 +482,7 @@ def find_molecules(atoms: Atoms) -> np.ndarray:
         Molecule label of every atom. Labels are numbered in order of each
         molecule's lowest atom index.
     """
-    cutoffs = natural_cutoffs(atoms, mult=BOND_CUTOFF_MULT)
-    i, j = neighbor_list("ij", atoms, cutoffs)
+    i, j = find_bonds(atoms).T
     n_atoms = len(atoms)
     graph = coo_matrix((np.ones(len(i)), (i, j)), shape=(n_atoms, n_atoms))
     _, labels = connected_components(graph, directed=False)
@@ -667,15 +690,17 @@ def frame_checks(
     Returns
     -------
     tuple[bool, float]
-        Whether any frame's molecules differ from the reference, and the mean
-        like-neighbour fraction (NaN for pure boxes or no frames).
+        Whether any frame's covalent bonds differ from the reference (which
+        also catches a ring that opens without splitting its molecule), and
+        the mean like-neighbour fraction (NaN for pure boxes or no frames).
     """
+    ref_bonds = find_bonds(reference)
     ref_labels = find_molecules(reference)
     is_a = component_a_molecules(reference, ref_labels) if mixture else None
     reacted = False
     fractions = []
     for frame in frames:
-        reacted |= not same_molecules(ref_labels, find_molecules(frame))
+        reacted |= not np.array_equal(ref_bonds, find_bonds(frame))
         if mixture:
             fractions.append(like_fraction(frame, ref_labels, is_a))
     return reacted, float(np.mean(fractions)) if fractions else np.nan
