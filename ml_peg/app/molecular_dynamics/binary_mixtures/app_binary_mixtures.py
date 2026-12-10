@@ -112,6 +112,9 @@ class BinaryMixturesApp(BaseApp):
                             plot_id=second_detail_placeholder,
                             plot_dir=model_dir / SECOND_DETAIL_DIRS[figure],
                             graph_id=f"{scatter_id}-second-plot",
+                            # The composition curve is inserted with no clicked
+                            # point; keep what the parity click just showed
+                            skip_empty_clicks=source == detail_id,
                         )
                 if structs:
                     for source in sources:
@@ -120,6 +123,7 @@ class BinaryMixturesApp(BaseApp):
                             struct_id=struct_placeholder,
                             structs=structs,
                             follow_frames=True,
+                            skip_empty_clicks=source == detail_id,
                         )
 
         plot_from_table_cell(
