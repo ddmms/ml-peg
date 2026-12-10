@@ -101,24 +101,42 @@ def compute_density(fname, density_col=13, label=None) -> TimeSeriesEstimate:
 @pytest.fixture
 def density_estimates() -> dict[str, list[TimeSeriesEstimate]]:
     """
-    Get water density estimates for all models and temperatures.
+    Get water density estimates for all models, and write final structures.
 
     Returns
     -------
     dict[str, list[TimeSeriesEstimate]]
         Density estimates for each model, in the order of ``INFO["filenames"]``.
-        All values are NaN for systems with missing outputs.
+        All values are NaN for systems with missing or unreadable outputs.
     """
+    missing = TimeSeriesEstimate(mean=nan, sem=nan, n_eff=0.0, ci_95=nan)
     estimates = {model_name: [] for model_name in MODELS}
     for model_name in MODELS:
+        structs_dir = OUT_PATH / model_name
+        structs_dir.mkdir(parents=True, exist_ok=True)
+
         for label in INFO["filenames"]:
             traj_path = CALC_PATH / model_name / f"{label}.traj"
             log_path = CALC_PATH / model_name / f"{label}.log"
             if not traj_path.exists() or not log_path.exists():
-                estimates[model_name].append(
-                    TimeSeriesEstimate(mean=nan, sem=nan, n_eff=0.0, ci_95=nan)
-                )
+                estimates[model_name].append(missing)
                 continue
+
+            # Zero-byte, truncated or empty trajectories raise OSError, ValueError
+            # or IndexError. Treat these as failed runs, even if the log has data
+            try:
+                with Trajectory(traj_path) as traj:
+                    final_frame = traj[-1]
+            except (OSError, ValueError, IndexError) as err:
+                warn(
+                    f"Could not read {traj_path}: {err}; density set to NaN.",
+                    stacklevel=2,
+                )
+                estimates[model_name].append(missing)
+                continue
+
+            # Write structures for app
+            write(structs_dir / f"{label}.xyz", final_frame)
 
             estimates[model_name].append(
                 compute_density(log_path, label=f"{model_name}/{label}")
@@ -162,29 +180,6 @@ def water_density(
         estimates = density_estimates[model_name]
         results[model_name] = [estimate.mean for estimate in estimates]
         results["pred_err"][model_name] = [estimate.ci_95 for estimate in estimates]
-
-        structs_dir = OUT_PATH / model_name
-        structs_dir.mkdir(parents=True, exist_ok=True)
-
-        for label in INFO["filenames"]:
-            traj_path = CALC_PATH / model_name / f"{label}.traj"
-            if not traj_path.exists():
-                continue
-
-            # Zero-byte, truncated or empty trajectories raise OSError, ValueError
-            # or IndexError. Their densities are already NaN, so skip the structure
-            try:
-                with Trajectory(traj_path) as traj:
-                    final_frame = traj[-1]
-            except (OSError, ValueError, IndexError) as err:
-                warn(
-                    f"Could not read {traj_path}: {err}; structure not exported.",
-                    stacklevel=2,
-                )
-                continue
-
-            # Write structures for app
-            write(structs_dir / f"{label}.xyz", final_frame)
 
     return results
 
