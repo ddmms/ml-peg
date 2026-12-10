@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from math import nan
 from pathlib import Path
+from warnings import warn
 
 from ase.io import Trajectory, write
 import pytest
@@ -170,8 +171,20 @@ def water_density(
             if not traj_path.exists():
                 continue
 
+            # Zero-byte, truncated or empty trajectories raise OSError, ValueError
+            # or IndexError. Their densities are already NaN, so skip the structure
+            try:
+                with Trajectory(traj_path) as traj:
+                    final_frame = traj[-1]
+            except (OSError, ValueError, IndexError) as err:
+                warn(
+                    f"Could not read {traj_path}: {err}; structure not exported.",
+                    stacklevel=2,
+                )
+                continue
+
             # Write structures for app
-            write(structs_dir / f"{label}.xyz", Trajectory(traj_path)[-1])
+            write(structs_dir / f"{label}.xyz", final_frame)
 
     return results
 
