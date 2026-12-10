@@ -674,6 +674,12 @@ def test_parity_error_bars(tmp_path):
     assert "error_y" not in traces["model_2"]
     assert list(traces["model_2"]["error_x"]["array"]) == [0.05, 0.05]
 
+    # The parity line spans the error bars, from 1.0 - 0.05 (reference) to
+    # 2.1 + 0.2 (model_1), padded by 5 % of the span
+    with open(filename) as fp:
+        parity_line = json.load(fp)["data"][-1]
+    assert parity_line["x"] == pytest.approx([0.8825, 2.3675])
+
 
 def test_scatter_error_bars(tmp_path):
     """
