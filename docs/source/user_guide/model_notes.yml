@@ -56,6 +56,46 @@ families:
     notes: |
       Model weights are licensed under CC BY 4.0.
 
+  SO3LR:
+    class_names: [So3lrCalculator]
+    notes: |
+      .. TODO: switch to ``--extra so3lr`` once a so3lr release carries the original
+         legacy checkpoint (see the so3lr entry in pyproject.toml
+         [dependency-groups]).
+
+      Install the original SO3LR backend with ``uv sync --group so3lr`` using
+      Python 3.12 or 3.13. No so3lr release carries the original legacy
+      checkpoint, so ML-PEG pins its public source to an immutable git revision.
+      That makes it a group rather than an extra, because PyPI rejects a package
+      whose published metadata contains a direct reference.
+      Install SO3LR and ``mlipaudit`` in separate environments because their
+      JAX/JAX-MD requirements differ.
+      This installs JAX for CPU; for NVIDIA GPUs install the matching JAX CUDA
+      plugin separately (for example ``uv pip install "jax[cuda12]==0.10.2"``
+      on a compatible CUDA 12 Linux system).
+      ``device: auto`` follows JAX's default backend; ``cpu`` and ``cuda`` (or
+      ``gpu``) select an explicit backend and fail if it is unavailable. A
+      ``:index`` suffix is supported. Construction and subsequent ASE
+      evaluations use that device.
+      Low/high precision requests map to float32/float64; ``overwrite_dtype``
+      overrides the mapping. A float64 request enables JAX x64 process-wide.
+      The entry explicitly selects ``model: so3lr``: the original eight-element
+      H/C/N/O/F/P/S/Cl model, not the current package's Tauri default.
+      Electrostatics and dispersion are already included; no D3 is added.
+      Periodic calculations use the configured 12 Angstrom long-range cutoff
+      (the model's own short-range cutoff is 4.5 Angstrom) and 2 Angstrom
+      dispersion damping, and build their neighbour lists from explicit
+      periodic images (``neighbor_backend: exact``) rather than from GLP's
+      minimum-image path, which returns wrong energies for some cell and
+      system sizes. Stress is available for fully periodic cells.
+      Isolated structures use the nonperiodic backend for energy and
+      forces, even if they carry a bounding box. One calculator can evaluate
+      molecules with different atom counts. Keep ``skin=0`` with the pinned
+      backend. Its GLP neighbour search does not include the skin buffer,
+      even for isolated structures when ``neighbor_backend: exact`` is set.
+      The original code and weights are MIT licensed. SO3LR Tauri models are
+      outside this entry's scope.
+
   Vivace:
     class_names: [MLFFCalculator]
 
@@ -850,3 +890,20 @@ models:
     docs_url: https://github.com/microsoft/simpoly#ase-quick-start
     source_url: https://github.com/microsoft/simpoly/tree/main/src/simpoly/vivace
     download_url: https://huggingface.co/microsoft/simpoly/tree/main/checkpoints
+
+  so3lr-v1:
+    docs_url: https://so3lr.github.io/usage/ase/
+    source_url: https://github.com/general-molecular-simulations/so3lr
+    download_url: https://github.com/general-molecular-simulations/so3lr/tree/900a0f04fcf09a3c5d56c6ea33f76f542333f487/so3lr/models/so3lr
+    notes: |
+      - **Citation:** Kabylda et al. (2025).
+        `Molecular Simulations with a Pretrained Neural Network and Universal Pairwise Force Fields <https://doi.org/10.1021/jacs.5c09558>`__.
+      - **Architecture:** Frank et al. (2024).
+        `A Euclidean transformer for fast and stable machine learned force fields <https://doi.org/10.1038/s41467-024-50620-6>`__.
+
+      .. details:: BibTeX
+
+         .. literalinclude:: model_references.bib
+            :language: bibtex
+            :start-after: % begin so3lr %
+            :end-before: % end so3lr %

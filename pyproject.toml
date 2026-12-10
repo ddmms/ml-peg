@@ -152,6 +152,12 @@ aimnet = [
     "aimnet[ase]",
 ]
 
+# No release carries the original legacy checkpoint, and a Git reference in an extra
+# lands in Requires-Dist, which PyPI rejects, so pin the revision as a group instead.
+so3lr = [
+    "so3lr @ git+https://github.com/general-molecular-simulations/so3lr.git@900a0f04fcf09a3c5d56c6ea33f76f542333f487 ; python_version >= '3.12'",
+]
+
 dev = [
     "coverage[toml]<8.0.0,>=7.4.1",
     "ipykernel>=6.29.5",
@@ -259,13 +265,20 @@ default-groups = [
 ]
 
 override-dependencies = [
+    # GLP uses a floating comms branch; mirror SO3LR's tested transitive pin.
+    "comms @ git+https://github.com/sirmarcel/comms.git@496034fd9bbb58d3b82dbe1affd11b33a7537c42",
     # MPICH, required by deepmd-kit's torch extra, has no Windows wheels, and is only
     # loaded by deepmd-kit on Linux and macOS.
     "mpich; sys_platform != 'win32'",
 ]
 
-# aimnet is a group, not an extra, until a fixed release becomes available (see [dependency-groups]).
+# aimnet and so3lr are groups, not extras (see [dependency-groups]).
 conflicts = [
+    # SO3LR requires its pinned JAX-MD fork and JAX <0.11.
+    [
+        { group = "so3lr" },
+        { extra = "mlipaudit" },
+    ],
     # deepmd-kit 3.2.0 pins torch==2.11.0.
     [
         { extra = "tace" },
