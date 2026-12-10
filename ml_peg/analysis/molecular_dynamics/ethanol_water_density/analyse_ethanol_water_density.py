@@ -1,9 +1,10 @@
 """Analyse ethanol-water density curves."""
 
-# TODO: Allow for experimental uncertainties, as in the other density benchmarks.
-# Add 1-sd uncertainties on the reference grid, interpolate them onto each model
-# grid and pass them to `bootstrap_metric`. `_peak_x_error` fixes the reference
-# peak, so would need to refit it for each bootstrap draw to include them.
+# Experimental uncertainties are not included, as the reference data
+# (densities_293.15.txt) give none. Including them would need 1-sd uncertainties on
+# the reference grid, interpolated onto each model grid and passed to
+# `bootstrap_metric`, and the reference peak in `_peak_x_error` refitted for each
+# bootstrap draw.
 
 from __future__ import annotations
 
