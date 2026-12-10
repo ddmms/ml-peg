@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 from functools import cache
+import os
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -144,11 +145,16 @@ def restart_state(traj_path: Path, csv_path: Path) -> tuple[Atoms | None, int]:
             for row in csv.DictReader(handle)
             if None not in row.values() and int(row["step"]) <= step
         ]
-    # Rewrite the log with just those rows ("w" empties the file first)
-    with open(csv_path, "w", newline="") as handle:
+    # Write the kept rows to a temporary file and only then replace the log, so a
+    # job killed during the rewrite leaves the original log intact
+    tmp_path = csv_path.with_name(f"{csv_path.name}.tmp")
+    with open(tmp_path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=LogRow._fields)
         writer.writeheader()
         writer.writerows(rows)
+        handle.flush()
+        os.fsync(handle.fileno())
+    tmp_path.replace(csv_path)
     return atoms, step
 
 
