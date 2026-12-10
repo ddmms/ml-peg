@@ -14,6 +14,7 @@ from dash.dash_table import DataTable
 import dash.dash_table.Format as TableFormat
 from matplotlib import colormaps
 import numpy as np
+import pandas as pd
 import yaml
 
 from ml_peg.models import MODELS_ROOT
@@ -745,6 +746,27 @@ WARNING_CATEGORY_DESCRIPTIONS = {
 }
 DEFAULT_WARNING_CATEGORY = "dft"
 
+# Labels for the fields of ``MetricEstimate`` shown in tooltips and exported to
+# CSVs. Confidence intervals map (low, high) fields to the kind of interval.
+UNCERTAINTY_INTERVALS = {
+    ("ci_low", "ci_high"): "sampling",
+    ("ci_low_ref", "ci_high_ref"): "incl. reference",
+}
+UNCERTAINTY_LABELS = {
+    "n_eff_min": "Min. effective samples",
+    "method": "Uncertainty method",
+    "note": "Uncertainty note",
+}
+# Uncertainty fields exported to table CSVs, and the suffix of each column name
+UNCERTAINTY_CSV_FIELDS = {
+    **{
+        field: f"95 % CI {bound} ({kind})"
+        for fields, kind in UNCERTAINTY_INTERVALS.items()
+        for field, bound in zip(fields, ("low", "high"), strict=True)
+    },
+    **UNCERTAINTY_LABELS,
+}
+
 # Tokens grouped by category keeps the classification simple.
 CATEGORY_TOKENS = {
     "experimental": ("experimental",),
@@ -824,24 +846,74 @@ def add_uncertainty_tooltips(
             unit = f" {unit}" if unit else ""
 
             lines = []
-            if "ci_low" in info:
-                lines.append(
-                    f"95 % CI (sampling): [{info['ci_low']:.{decimals}f}, "
-                    f"{info['ci_high']:.{decimals}f}]{unit}"
-                )
-            if "ci_low_ref" in info:
-                lines.append(
-                    f"95 % CI (incl. reference): [{info['ci_low_ref']:.{decimals}f}, "
-                    f"{info['ci_high_ref']:.{decimals}f}]{unit}"
-                )
-            if "n_eff_min" in info:
-                lines.append(f"Min. effective samples: {info['n_eff_min']:.0f}")
-            if "method" in info:
-                lines.append(f"Method: {info['method']}")
-            if "note" in info:
-                lines.append(f"Note: {info['note']}")
+            for (low, high), kind in UNCERTAINTY_INTERVALS.items():
+                if low in info:
+                    lines.append(
+                        f"95 % CI ({kind}): [{info[low]:.{decimals}f}, "
+                        f"{info[high]:.{decimals}f}]{unit}"
+                    )
+            for field, label in UNCERTAINTY_LABELS.items():
+                if field in info:
+                    value = info[field]
+                    if field == "n_eff_min":
+                        value = f"{value:.0f}"
+                    lines.append(f"{label}: {value}")
             tooltip_row[metric] = {"type": "markdown", "value": "  \n".join(lines)}
     return tooltip_rows
+
+
+def build_table_csv_frame(
+    rows: Sequence[Mapping[str, Any]] | None,
+    export_cols: Sequence[str],
+    uncertainties: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    show_normalized: bool = False,
+) -> pd.DataFrame:
+    """
+    Build the data frame exported when a table is downloaded as CSV.
+
+    Each metric with uncertainties is followed by a column for each uncertainty
+    field that any row has, matching the information shown in the cell tooltips.
+
+    Parameters
+    ----------
+    rows
+        Table rows currently displayed, each with an ``id`` of the model name.
+    export_cols
+        Columns to export, in order.
+    uncertainties
+        Uncertainty information keyed by model name, then metric name. Default is
+        `None`.
+    show_normalized
+        Whether normalised scores are displayed. Confidence intervals are in the
+        units of the raw metrics, so are not exported if `True`. Default is `False`.
+
+    Returns
+    -------
+    pd.DataFrame
+        Table data to export.
+    """
+    rows = rows or []
+    frame = pd.DataFrame(list(rows)).reindex(columns=export_cols)
+    if not uncertainties or show_normalized:
+        return frame
+
+    columns = {}
+    for metric in export_cols:
+        columns[metric] = frame[metric]
+        # Cells cleared by the element filter no longer show the saved metric, so
+        # their saved uncertainties no longer apply
+        metric_info = [
+            uncertainties.get(row.get("id"), {}).get(metric, {})
+            if row.get(metric) is not None
+            else {}
+            for row in rows
+        ]
+        for field, suffix in UNCERTAINTY_CSV_FIELDS.items():
+            if any(field in info for info in metric_info):
+                columns[f"{metric} {suffix}"] = [
+                    info.get(field) for info in metric_info
+                ]
+    return pd.DataFrame(columns, index=frame.index)
 
 
 def build_level_of_theory_warnings(

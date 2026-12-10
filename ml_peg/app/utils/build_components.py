@@ -812,7 +812,7 @@ def build_weight_components(
         table.id, columns, input_ids, getattr(table, "weights", None)
     )
 
-    register_download_callbacks(table.id)
+    register_download_callbacks(table.id, uncertainties=uncertainties)
 
     return Div(layout)
 

@@ -25,7 +25,6 @@ from dash import (
 )
 from dash.dash_table import DataTable
 from dash.exceptions import PreventUpdate
-import pandas as pd
 
 from ml_peg.analysis.utils.utils import (
     calc_metric_scores,
@@ -42,6 +41,7 @@ from ml_peg.app.utils.utils import (
     add_uncertainty_tooltips,
     apply_column_decimals,
     build_level_of_theory_warnings,
+    build_table_csv_frame,
     build_threshold_input_style,
     clean_thresholds,
     drop_empty_model_rows,
@@ -1155,11 +1155,14 @@ def register_plot_download_callbacks() -> None:
     )
 
 
-def register_download_callbacks(table_id: str) -> None:
+def register_download_callbacks(
+    table_id: str, uncertainties: dict[str, Any] | None = None
+) -> None:
     """
     Register minimal table download callbacks for CSV, PNG, and SVG.
 
-    CSV exports are generated from the table's Dash data payload. PNG/SVG exports
+    CSV exports are generated from the table's Dash data payload, with columns for
+    any metric uncertainties shown in the cell tooltips. PNG/SVG exports
     are different: Python sends a small request to the browser, then the browser
     captures the table exactly as it has already been drawn on the page. That is
     what preserves conditional colours, warning styles, current column headers, and
@@ -1169,6 +1172,8 @@ def register_download_callbacks(table_id: str) -> None:
     ----------
     table_id
         ID of table to export.
+    uncertainties
+        Optional metric uncertainties, keyed by model name then metric name.
     """
 
     @callback(
@@ -1178,6 +1183,7 @@ def register_download_callbacks(table_id: str) -> None:
         State(f"{table_id}-download-format", "value"),
         State(table_id, "data"),
         State(table_id, "columns"),
+        State(f"{table_id}-normalized-toggle", "value"),
         prevent_initial_call=True,
         optional=True,
         **COMPRESS_STORES,
@@ -1187,6 +1193,7 @@ def register_download_callbacks(table_id: str) -> None:
         download_format: str,
         table_data: list[dict] | None,
         columns: list[dict] | None,
+        toggle_value: list[str] | None,
     ) -> tuple[dict | Any, dict | Any]:
         """
         Dispatch table download request.
@@ -1201,6 +1208,8 @@ def register_download_callbacks(table_id: str) -> None:
             Currently visible table rows.
         columns
             Current table column metadata.
+        toggle_value
+            Value of the normalised toggle, if the table has one.
 
         Returns
         -------
@@ -1219,11 +1228,12 @@ def register_download_callbacks(table_id: str) -> None:
         export_cols = [col for col in column_ids if col != "id"]
 
         if fmt == "csv":
-            if table_data:
-                frame = pd.DataFrame(table_data)
-                frame = frame.reindex(columns=export_cols)
-            else:
-                frame = pd.DataFrame(columns=export_cols)
+            frame = build_table_csv_frame(
+                table_data,
+                export_cols,
+                uncertainties,
+                show_normalized=bool(toggle_value) and toggle_value[0] == "norm",
+            )
             return (
                 dcc.send_data_frame(
                     frame.to_csv,
