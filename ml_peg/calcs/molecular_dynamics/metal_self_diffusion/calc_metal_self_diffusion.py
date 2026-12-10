@@ -33,14 +33,16 @@ TIMESTEP = 2.0 * units.fs
 MELT_SCALE = 1.5
 
 NPT_MELT = 5000
-NPT_EQ = 10000
-NPT_PROD = 25000
+NPT_EQ = 5000
+NPT_PROD = 12500
 
-VACF_SAMPLES = 50
+VACF_SAMPLES = 25
 VACF_STEPS = 500
 
 THERMOSTAT_STEPS = 100
 BAROSTAT_STEPS = 1000
+
+REPEAT = 2
 
 PRESSURE = 0.0 * units.bar
 
@@ -272,7 +274,7 @@ def test_metal_self_diffusion(mlip: tuple[str, Any], system) -> None:
     )
 
     input_path = sorted(data_path.glob("*.xyz"))[system]
-    crystal = read(input_path)
+    crystal = read(input_path, index=0).repeat((REPEAT, REPEAT, REPEAT))
     model_dir = OUT_PATH / model_name
     model_dir.mkdir(exist_ok=True, parents=True)
     copy2(input_path, model_dir / input_path.name)
