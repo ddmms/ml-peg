@@ -102,7 +102,6 @@ DEMIX_SD = 5.0  # like-fraction above Sage by this many Sage SDs...
 DEMIX_MIN = 0.05  # ...and by at least this much
 CONVERGENCE_BLOCK_PS = 100.0
 RUNNING_MEAN_SKIP_PS = 50.0
-SAGE_LABEL = "Sage 2.3.0 (classical)"
 
 
 @cache
@@ -829,8 +828,6 @@ def system_plots(box_results) -> None:
                 }
                 sigma = system.hmix_sigma if prop == "hmix" else system.vex_sigma
                 data["y_err"]["ref"] = (1.96 * sigma.fillna(0.0)).tolist()
-                if f"{prop}_sage" in system:
-                    data[SAGE_LABEL] = [x, system[f"{prop}_sage"].tolist()]
                 # One copy per box, so clicking any point of the system opens it.
                 # Each point carries its box, so clicking it in the app selects
                 # that composition's running average.
