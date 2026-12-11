@@ -42,10 +42,11 @@ Metrics
    The energy error at the 96 DFT minima and transition states, each method
    measured from its own per-molecule mean so that a constant offset cancels.
 
-   DFT forces are zero there by construction, so there is no reference to
-   compare against. What the model reports is the residual: how far from
-   stationary the DFT geometry is under this model, as an RMSE over every
-   force component. It predicts whether the structure will survive
+   DFT forces are zero there to within the reference's convergence (an RMS of
+   2.6 meV/Å), so there is no reference to compare against. What the model
+   reports is the residual: how far from stationary the DFT geometry is under
+   this model, as an RMSE over every force component. It predicts whether the
+   structure will survive
    reconvergence, and it is not interchangeable with the RMSD on reconvergence
    below -- a model can disagree sharply along a stiff direction and barely
    move, or mildly along a soft one and travel far.
@@ -57,17 +58,27 @@ Metrics
    distance it travels is the metric. Saddles are the harder case, having one
    direction of negative curvature, and a model may have no saddle nearby at
    all. Saddles converged is the fraction of the 67 for which Sella reaches a
-   first-order saddle within its step budget, and the saddle distances are
-   taken over those alone.
+   first-order saddle within its step budget, and Minima converged the fraction
+   of the 29 minima whose relaxation ends at a minimum. The distances are taken
+   over every reference structure, a failure counting as worse than any
+   distance (see Scoring).
 
 3. Connectivity preserved
 
-   The fraction of all 67 reference transition states whose reconverged saddle
-   still joins the same two minima as in DFT, so a saddle that fails to
+   The fraction of 66 of the 67 reference transition states whose reconverged
+   saddle still joins the same two minima as in DFT, so a saddle that fails to
    reconverge counts against it. This is reported with the saddle
    reconvergence rather than as a test of its own, because the search already
    descends from each saddle to the minima it joins; separating them would
    mean running the whole search twice for a result already in hand.
+
+   Azobenzene's ts0_1_0 is left out, as in the landscape search: one nitrogen
+   inverts through a linear C-N=N, and as the saddle and its reaction mode are
+   mirror-symmetric, which minima a descent from it reaches is decided by
+   numerical noise -- two identical runs of mace-omol disagreed there. It still
+   counts towards Saddles converged and the saddle drift. Even without it, two
+   identical runs can differ by a connection, though every saddle lands in the
+   same place.
 
 4. Hessian comparison
 
@@ -83,11 +94,13 @@ Metrics
    the 67 saddles where the model, at the DFT geometry, curves like a
    first-order saddle along DFT's reaction: downhill along the mode matched to
    DFT's reaction mode, and along no other direction more than a hundredth as
-   steep. DFT's own second downhill directions are at least 393 times flatter
-   than its reaction modes, so it passes at all 67. A surface that curves
-   downhill in several directions is downhill along the matched mode too, so
-   that alone is not enough. The reaction mode overlap and curvature are taken
-   over those saddles alone. It is a snapshot at the DFT
+   steep. The hundredth is a tolerance for a nearly flat direction rather than a
+   measured threshold; DFT has a single downhill direction at every saddle, so
+   it passes at all 67. A surface that curves downhill in several directions is
+   downhill along the matched mode too, so that alone is not enough. The
+   reaction mode overlap is taken over those saddles alone, and the curvature
+   over all 67, a saddle without the reaction mode counting as 0. It is a
+   snapshot at the DFT
    geometry, unlike Saddles converged, which counts searches that walk to a
    saddle of the model's own, and the two can differ widely.
 
@@ -100,26 +113,27 @@ Metrics
 Scoring
 -------
 
-Force RMSE is reported but not scored. It mostly measures the gap between
-levels of theory rather than the model: the reference geometries are not
-stationary at other levels, and ωB97M-V/def2-TZVPD, the OMol25 level of
-theory, itself has an RMS force of 129 meV/Å at them.
+Force RMSE, Stiffness error, Soft mode curvature error, Reaction modes present
+and Reaction mode curvature carry half the weight of the other metrics. They
+depend on the level of theory a model was trained at: a model trained at
+another level is neither stationary at these geometries nor curved like these
+Hessians, even if it reproduces its own level perfectly. Normal mode overlap
+keeps full weight, as mode directions barely depend on the level: the four
+molecular MACE models tested score 0.990 to 0.995 against the ωB97X/6-31G(d)
+Hessians of Landscape17 v2 and 0.998 to 1.000 against these.
 
-Stiffness error, Soft mode curvature error, Reaction mode curvature and
-Reaction modes present are not scored either, until the reference Hessians are
-at the OMol25 level. Against these ωB97X/6-31G(d) Hessians, ωB97M-V/def2-TZVPD
-itself is 6.4% softer and scores 0.076 eV/Å² on Soft mode curvature error, in
-both cases where the best models sit, and 0.44 on Reaction mode curvature, what
-a single constant scores. It also has the reaction mode at only 41 of the 67
-saddles. For now, all four mostly measure the gap between the two levels of
-theory.
+Reaction mode overlap is reported but not scored. It is taken over the saddles
+where the model has the reaction mode, so scoring it would reward a model for
+losing the mode at its hardest saddles: mace-mp-0a's 0.984 is over 2 of the
+67.
 
-Reaction mode overlap is not scored either, although ωB97M-V/def2-TZVPD scores
-0.996 on it. Like Reaction mode curvature, it is taken only over the saddles
-counted by Reaction modes present, so without that count scored beside it, a
-model with the reaction mode at a few saddles could score as well as one with
-it at all 67. Both are to be scored only alongside Reaction modes present, as
-the saddle drift is alongside Saddles converged.
+No scored metric counts a failure as better than a miss. The drift metrics are taken over every reference structure, each
+drift capped at 0.34 Å, their *bad*, and a relaxation or search that did not
+converge counted as 0.5 Å, beyond it: failing a structure never improves them,
+and a drift metric above 0.34 Å shows failures. Reaction mode curvature counts
+a saddle where the model does not have the reaction mode as 0. Minima
+converged, Saddles converged and Reaction modes present say how many such
+structures there are.
 
 A model whose outputs of one kind are incomplete -- a structure missing, or a
 file that cannot be read -- scores NaN on every metric built on them, rather
@@ -133,61 +147,66 @@ The thresholds come from the reference wherever it supplies one:
 
 * **Energies.** *Bad* is what a model that knows nothing scores -- the same
   energy for every structure of a molecule -- which is the spread of the
-  reference's own relative energies: 13.8 meV/atom at the stationary points.
-  *Good* is the reference uncertainty: scored against this reference,
-  ωB97M-V/def2-TZVPD gets 1.98 meV/atom at the stationary points, so the
-  threshold is 2.0.
-* **Forces** (unscored, so the thresholds only colour the columns). *Good* is
-  the same measured gap, 129 meV/Å at the stationary points. *Bad* is 153
-  meV/Å, what predicting zero force along the paths scores.
+  reference's own relative energies: 12.6 meV/atom at the stationary points.
+  *Good* is 1 meV/atom, a judgement call: about half a kcal/mol over the
+  largest molecule, azobenzene (24 atoms).
+* **Forces.** *Good* is the reference's own residual force, 2.6 meV/Å: its
+  geometries are converged until no force component exceeds 1e-3 eV/Å at the
+  minima and 1e-2 eV/Å at the transition states. *Bad* is 129 meV/Å, the RMS
+  of the analytic forces ωB97M-V/def2-TZVPD feels at the same structures
+  optimised at ωB97X/6-31G(d) (Landscape17 v2; gpu4pyscf, direct SCF,
+  (99, 590) grid, (50, 194) VV10 grid): the force one level of theory's
+  stationary points carry at another.
 * **Drift** (minima and saddle RMSD, median and 90th percentile). *Bad* is
   0.34 Å, the separation of the closest two distinct reference minima: past it,
   a structure that drifted cannot be told from one that landed on another
-  minimum. *Good* is 0.01 Å, about the run-to-run noise of the saddle search on
-  GPU, which leaves room for small geometry differences between functionals.
+  minimum. *Good* is 0.01 Å, room for the geometry differences of a model
+  trained at another level of theory; the search itself repeats to 2e-5 Å.
 * **Coverage** (saddles converged, connectivity preserved). A perfect model of
   the reference scores 1 by construction, since every search starts at its own
   saddle. *Good* is 0.95 and 0.9, a judgement call leaving room for a model
-  trained on another functional, whose surface may have lost or moved a few of
-  these saddles. *Bad* is 0, what a model that finds nothing scores.
-* **Reaction modes present** (unscored for now). The thresholds of Saddles
-  converged: DFT has a reaction mode at all 67 saddles, so a perfect model
-  scores 1, and one with none scores 0.
-* **Mode overlaps** (Reaction mode overlap unscored for now). *Good* is 0.99,
+  trained at another level of theory, whose surface may have lost or moved a
+  few of these saddles. *Bad* is 0, what a model that finds nothing scores.
+* **Minima converged.** *Good* is 1, with no slack: a model that has lost a
+  reference minimum still relaxes to one of its own, and its drift records the
+  loss. *Bad* is 0.
+* **Reaction modes present.** The thresholds of Saddles converged: DFT has a
+  reaction mode at all 67 saddles, so a perfect model scores 1, and one with
+  none scores 0.
+* **Mode overlaps** (Reaction mode overlap unscored). *Good* is 0.99,
   an 8° misalignment. *Bad* is 0.33, what a model that knows nothing scores:
   the reference eigenvalues on modes pointing in random directions, through the
   same projection and matching, give 0.33 on both overlaps, a 71° misalignment.
-* **Stiffness** (unscored for now). *Good* is the measured gap:
-  ωB97M-V/def2-TZVPD is 6.4% softer than these Hessians. *Bad* is 20%. An
-  error that scales the whole Hessian scales every frequency by its square
-  root, so 20% is about 10% in frequency, the error of uncorrected Hartree-Fock
+* **Stiffness.** *Good* is 2%, a judgement call, about 1% in frequency. *Bad*
+  is 20%. An error
+  that scales the whole Hessian scales every frequency by its square root, so
+  20% is about 10% in frequency, the error of uncorrected Hartree-Fock
   frequencies. A know-nothing score cannot serve as *bad*, as the metric
   measures overall scale only: modes in random directions, or the reference's
   mean curvature on every mode, score 58%, but one well-chosen curvature on
-  every mode (94 eV/Å²) scores 1.5%. The other Hessian metrics catch such a
+  every mode (90 eV/Å²) scores 1.6%. The other Hessian metrics catch such a
   model.
-* **Soft mode curvature** (unscored for now). 0.02 and 0.2 eV/Å², about 1%
-  and 7% of the median curvature of the softest third of the reference modes,
-  2.7 eV/Å².
-* **Reaction mode curvature** (unscored for now). *Good* is 1. *Bad* is 0.44,
-  what a single imaginary eigenvalue predicted for every saddle scores, so a
-  model at or below it shows no skill there.
-
-The ωB97M-V/def2-TZVPD figures are energies, analytic forces and analytic
-Hessians at the reference geometries (gpu4pyscf, direct SCF, (99, 590) grid,
-(50, 194) VV10 grid), scored exactly as a model is.
+* **Soft mode curvature.** 0.02 and 0.2 eV/Å², about 1% and 8% of the median
+  curvature of the softest third of the reference modes, 2.61 eV/Å².
+* **Reaction mode curvature.** *Good* is 1. *Bad* is 0.53, what a single
+  imaginary eigenvalue predicted for every saddle scores, so a model at or
+  below it shows no skill there.
 
 Protocol
 --------
 
 The settings are fixed in ``calc_stationary_points.py``:
 
-* Minima are relaxed with L-BFGS-B to a gradient criterion of 1e-6 eV/Å,
-  within 1000 iterations; it usually stops just short of that, once the
-  energy no longer decreases at machine precision, leaving forces of at most
-  3e-5 eV/Å. A relaxation that scipy does not report as converged, or whose
-  end point topsearch's curvature check does not accept as a minimum, has
-  not arrived, and contributes NaN.
+* Minima are relaxed with topsearch's L-BFGS-B to a gradient criterion of
+  1e-6 eV/Å, within 1000 iterations; it usually stops just short of that, once
+  the energy no longer decreases at machine precision, leaving forces of at
+  most 5.3e-5 eV/Å. topsearch bounds every coordinate, so L-BFGS-B's first
+  step moves each atom by its force, read in Å, and a model with a hole within
+  that reach can fall into it. A relaxation that scipy does not report as
+  converged (the iteration limit, or a line search that could go no further),
+  or whose end point topsearch's curvature check does not accept as a minimum,
+  has not converged: it counts against Minima converged, and as a failure in
+  the minima drift.
 * Transition states are refined by Sella (first order, internal coordinates)
   within 150 steps, until no atom has more than 1e-2 eV/Å of force left,
   starting from the model's Hessian (central differences, 1e-3 Å steps). The
@@ -197,26 +216,34 @@ The settings are fixed in ``calc_stationary_points.py``:
   A search is stopped if it brings two atoms within 0.7 Å of each other, or
   would need more than 20 Hessians.
 * From each saddle, topsearch's steepest descent pushes off along the reaction
-  mode both ways and minimises to 1e-3 eV/Å. Each endpoint is then relaxed as
-  the minima are, and has reached a minimum when no atom has more than
-  1e-2 eV/Å of force left and topsearch's curvature check accepts it as one;
-  it is identified with the nearest reference minimum within 0.3 Å, and
-  connectivity is credited only when both endpoints reach minima. A saddle not
-  reached within the budget, or not first order, counts against Saddles
-  converged and Connectivity preserved.
+  mode both ways and minimises with the same L-BFGS-B to 1e-3 eV/Å, within a
+  budget of 200 iterations that more than half of the descents use up. Its
+  first step is the same too, so a hole within its reach can lose the
+  connection. Each endpoint is then relaxed as the minima are, and has reached
+  a minimum when no atom has more than 1e-2 eV/Å of force left and topsearch's
+  curvature check accepts it as one; it is identified with the nearest
+  reference minimum within 0.3 Å, and connectivity is credited only when both
+  endpoints reach minima. A saddle not reached within the budget, or not first
+  order, counts against Saddles converged and Connectivity preserved, and as a
+  failure in the saddle drift.
 * Every structure is a neutral singlet.
-* No dispersion correction is added to any model.
+* No dispersion correction is added to any model, although the reference,
+  ωB97M-V, includes dispersion through its VV10 term: a model trained without
+  it, such as mace-mp-0a (PBE), is compared as it is.
 
 A model error on a structure is warned about and recorded rather than stopping
-the run: it voids that model's metrics that depend on the structure, or, for a
-saddle, counts as one not reached.
+the run: in a minimum's relaxation or a saddle search it counts as one not
+converged, and anywhere else it voids that model's metrics that depend on the
+structure.
 
 Benchmark speed
 ---------------
 
-Slow: about 2.5 to 5 hours per model on one NVIDIA H200 for the MACE models
-tested, almost all of it the saddle reconvergence (mace-mp-0a: 4.6 hours for the
-saddles, half an hour for everything else).
+Slow: about 45 minutes to 1.6 hours of NVIDIA H200 time per model for the MACE
+models tested, about three quarters of it the saddle reconvergence (mace-omol:
+76 minutes for the saddles, 20 for everything else). The saddles and the rest
+can run at once on separate GPUs; these times were measured with ten such jobs
+sharing one eight-GPU machine.
 
 Data availability
 -----------------

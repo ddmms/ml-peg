@@ -230,7 +230,8 @@ def test_stationary_points(mlip: tuple[str, Any]) -> None:
     """
     Evaluate MLIP energies and residual forces at the DFT stationary points.
 
-    DFT forces are zero at these geometries by construction, so the model's own
+    DFT forces are zero at these geometries to within the reference's
+    convergence (an RMS of 2.6 meV/A), so the model's own
     force magnitude is the quantity of interest: it says how far the DFT
     structure is from being stationary under the model, which is what decides
     whether it will survive reconvergence.
@@ -259,18 +260,19 @@ SEED = 0
 # pgtol on the largest gradient component, so this is about a thousand times
 # tighter than an ordinary geometry optimisation, and it has to be. The metric
 # is how far a structure travels, and a loose criterion stops it before it has
-# finished travelling, which flatters the model: measured on MACE-OFF, relaxing
-# this to 1e-3 cuts paracetamol's median drift from 0.065 to 0.020 A, because
-# the last third of the journey happens along soft torsions at gradients below
-# 1e-3. In practice L-BFGS-B usually stops just short of it, once the energy
-# no longer decreases at machine precision, which scipy also reports as
-# convergence; on the MACE models that leaves forces of at most 3e-5 eV/A.
+# finished travelling, which flatters the model: on mace-off-23-L, relaxing this
+# to 1e-3 cuts paracetamol's median drift from 0.057 to 0.006 A, because most of
+# the journey happens along soft torsions at gradients below 1e-3. In practice
+# L-BFGS-B usually stops just short of it, once the energy no longer decreases
+# at machine precision, which scipy also reports as convergence; on the MACE
+# models that leaves forces of at most 5.3e-5 eV/A.
 MINIMISE_CONV_CRIT = 1e-6
-# topsearch defaults this to 200, which is not enough: on MACE-OFF these minima
-# need 460 to 670 iterations to reach the criterion above, and at 200 every one
-# of them stops on the iteration limit instead -- reporting a converged minimum
-# from an optimisation that never converged. Raising it to 5000 changes the
-# drift by nothing, so 1000 is the budget rather than the ceiling.
+# topsearch defaults this to 200, which is not enough: on Landscape17 v3 the
+# five MACE models tested need up to 780 iterations to reach the criterion
+# above (medians 223 to 349), so at 200 most minima stop on the iteration limit
+# instead -- reporting a converged minimum from an optimisation that never
+# converged. None needs more than 780, so a larger budget changes no minimum's
+# result: 1000 is the budget rather than the ceiling.
 MINIMISE_STEPS = 1000
 # A saddle endpoint has settled into a minimum when the largest force left on
 # any atom is at most this, in eV/A, and topsearch's curvature check accepts it
@@ -279,15 +281,16 @@ MINIMISE_STEPS = 1000
 # decides which. A minimum's drift needs the relaxation to finish travelling;
 # identifying an endpoint needs only that it lies in a real basin. It is the
 # tolerance the saddle search accepts a saddle at (TS_CONV_CRIT). On the MACE
-# models an endpoint at the right minimum that runs out of steps creeping along
-# a soft torsion has ended with up to 4e-4 eV/A left, varying tenfold between
-# runs, while one whose atoms collapse onto each other carries more than 1 eV/A.
+# models an endpoint that runs out of steps creeping along a soft torsion has
+# ended with up to 2.2e-4 eV/A left, while one whose atoms collapse onto each
+# other carries more than 1 eV/A. Residuals this small are noise: a settled
+# endpoint's differs between identical runs by a factor of 2 typically, and of
+# up to 26.
 SETTLED_FORCE = 1e-2
-# Saddles are converged by Sella (see ``_SellaSaddleSearch``). In earlier runs
-# of this search from the reference saddles, with a 1e-4 A finite-difference
-# Hessian and a 300-step budget, none needed more than 100 steps: Sella took a
-# median of 2 on four of the five MACE models measured (at most 41), and 12 on
-# MACE-MP-0a. ``steps`` is recorded per saddle, so this can be checked from the
+# Saddles are converged by Sella (see ``_SellaSaddleSearch``). From the
+# Landscape17 v3 saddles, none of the five MACE models tested needed more than
+# 63 steps: Sella took a median of 1 on four of them (at most 49), and 13 on
+# mace-mp-0a. ``steps`` is recorded per saddle, so this can be checked from the
 # output.
 TS_STEPS = 150
 # Largest force left on any atom at a converged saddle, in eV/A.
@@ -302,7 +305,8 @@ STEEPEST_DESCENT_CONV_CRIT = 1e-3
 # that short, H-H being 0.74 A. topsearch checks a band for such clashes as it
 # interpolates it, but not after relaxing it under the model, and Sella can
 # converge a guess from such a band into a saddle the model really has, far
-# from any chemistry: mace-omol has some with atoms 0.39 to 0.61 A apart,
+# from any chemistry: landscape searches found some on mace-omol with atoms
+# 0.39 to 0.61 A apart,
 # whose descents fuse atoms outright. On these geometries Sella also slows to
 # an hour or two per guess. So a guess this close is refused, and a search
 # that gets this close is stopped.
@@ -467,7 +471,7 @@ def _identify(
 
     The nearest reference minimum wins rather than the first one inside the
     threshold. On this reference the closest distinct pair is paracetamol 2-3
-    at 0.3404 A, only just clear of ``SAME_STRUCTURE``, so a structure can lie
+    at 0.3401 A, only just clear of ``SAME_STRUCTURE``, so a structure can lie
     within the threshold of both and only the ordering is meaningful.
 
     Parameters
@@ -507,24 +511,31 @@ def _settle(
     Relax a saddle endpoint as the minima are, and check that it reached one.
 
     The saddle search descends only to ``STEEPEST_DESCENT_CONV_CRIT``, which
-    is looser than ``MINIMISE_CONV_CRIT``. The endpoints are therefore relaxed
-    here as far as the minima are; whether they arrived is judged differently
-    (see ``SETTLED_FORCE``).
+    is looser than ``MINIMISE_CONV_CRIT``, and within topsearch's budget of 200
+    iterations, which more than half of the descents use up. The endpoints are
+    therefore relaxed here as far as the minima are; whether they arrived is
+    judged differently (see ``SETTLED_FORCE``).
 
-    Measured on malonaldehyde, this moves the endpoints by 80 to 175 further
-    iterations and does not change which reference minimum they identify as,
-    so it buys consistency rather than a different answer.
+    Measured on malonaldehyde, this takes the endpoints a further 51 to 490
+    iterations, and it can change the answer: of 36 endpoints over five MACE
+    models, one of mace-omol's, left more than 0.3 A from every reference
+    minimum by its descent, settled into minimum 2.
 
     Whether it got there is checked rather than assumed, and from where the
     relaxation ended rather than from scipy's report, which is wrong both ways
-    here. A model can send an endpoint where it has no minimum at all: on
-    MACE-OFF23-L, and less often on other MACE models, some descents run into a
-    region where atoms collapse onto one another, with forces of up to
-    1e14 eV/A, and L-BFGS-B has reported convergence on such a structure. It
-    can still lie within ``SAME_STRUCTURE`` of a reference minimum and so
-    credit a connection the model does not make. And an endpoint at the right
-    minimum can run out of steps creeping along a soft torsion, which would
-    deny a connection the model does make.
+    here. A descent can end where the model has no minimum at all. topsearch
+    bounds every coordinate, so L-BFGS-B's first step moves each atom by its
+    force, read in A, and when that lands in a hole in the model the energy
+    there is lower, so the step is kept. mace-off-23-L has one: along the lines
+    its descents took, its energy falls below its minima's once an O-H bond is
+    shortened to about half its length. On Landscape17 v3 its descents from 14
+    saddles end with an H collapsed onto its own O and forces of up to
+    5e12 eV/A, and mace-mp-0a's from 2 with other atoms collapsed, and L-BFGS-B
+    has reported convergence on such structures. One can still lie within
+    ``SAME_STRUCTURE`` of a reference minimum and so credit a connection the
+    model does not make. And an endpoint at the right minimum can run out of
+    steps creeping along a soft torsion, which would deny a connection the
+    model does make.
 
     Parameters
     ----------
@@ -907,7 +918,7 @@ def test_reconverge_minima(mlip: tuple[str, Any]) -> None:
                     stacklevel=2,
                 )
                 # The reference geometry is kept, as for a failed saddle search,
-                # and the NaN drift voids the model's minima metrics.
+                # and the NaN drift counts it as a relaxation that failed.
                 position = np.asarray(start, dtype=float)
                 energy, info, drift, valid_minimum = np.nan, {}, np.nan, False
             # scipy's warnflag is 0 when L-BFGS-B converged, 1 when it stopped
@@ -926,10 +937,8 @@ def test_reconverge_minima(mlip: tuple[str, Any]) -> None:
                 # A relaxation that did not finish at a minimum -- scipy did not
                 # report convergence, or it ended where topsearch finds negative
                 # curvature -- has not arrived, so how far it travelled is not
-                # a measurement of anything. NaN here propagates to the metric
-                # and to the model's score, which is the intended behaviour: at
-                # a budget of 200 the iteration limit stopped every structure
-                # and the drift still looked entirely reasonable.
+                # a measurement of anything (see MINIMISE_STEPS). NaN here counts
+                # it against Minima converged, and as a failure in the drift.
                 drift=drift if finished else np.nan,
                 valid_minimum=valid_minimum,
                 # -1 when the relaxation raised. The iteration limit is kept
