@@ -479,11 +479,15 @@ def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> st
     """
     Get the key a run is logged under.
 
+    Parameters are named rather than positional, and the model is not among them,
+    so the key identifies the same calculation however many models were run, and
+    whichever order they were defined in.
+
     Parameters
     ----------
     case
-        Identifier of the case, such as a pytest node id. Default is `None`,
-        deriving one from `params`.
+        Identifier of what ran, such as the name of the test function. Default is
+        `None`, identifying it by `params` alone.
     params
         Parameters distinguishing this case from others of the same benchmark and
         model. Default is `None`.
@@ -493,11 +497,14 @@ def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> st
     str
         Key identifying the case within its model's log.
     """
-    if case:
-        return case
-    if params:
-        return ",".join(f"{key}={value}" for key, value in sorted(params.items()))
-    return DEFAULT_CASE
+    arguments = (
+        ",".join(f"{key}={value}" for key, value in sorted(params.items()))
+        if params
+        else ""
+    )
+    if case and arguments:
+        return f"{case}[{arguments}]"
+    return case or arguments or DEFAULT_CASE
 
 
 def read_cases(out_path: Path | str, model_name: str) -> dict[str, dict[str, Any]]:

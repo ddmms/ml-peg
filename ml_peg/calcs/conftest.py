@@ -44,6 +44,12 @@ def _case(item: Item) -> str:
     """
     Get the case a test is logged under.
 
+    The name of the test function, rather than its node id. Node ids number
+    parameters whose values have no readable form, including the model, so a
+    node id changes when the set of models run changes, which would log the same
+    calculation under a different key. The parameters are recorded separately,
+    by name.
+
     Parameters
     ----------
     item
@@ -52,10 +58,10 @@ def _case(item: Item) -> str:
     Returns
     -------
     str
-        Node id of the test, without the script it is defined in, which the log
-        already identifies.
+        Name of the test function, without the script it is defined in, or the
+        parameters it was run with, both of which the log records separately.
     """
-    return item.nodeid.split("::", 1)[-1]
+    return item.originalname or item.name
 
 
 @fixture(autouse=True)

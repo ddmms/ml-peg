@@ -286,11 +286,14 @@ def test_start_and_end_run(tmp_path):
 def test_case_id():
     """Test the key a run is logged under."""
     assert case_id() == DEFAULT_CASE
-    assert case_id("test_x[a]") == "test_x[a]"
+    assert case_id("test_x") == "test_x"
     # Parameters are ordered, so the key does not depend on how they were passed
     assert case_id(params={"b": 2, "a": 1}) == "a=1,b=2"
-    # An explicit case wins, as it distinguishes tests sharing parameters
-    assert case_id("test_x[a]", {"a": 1}) == "test_x[a]"
+    # Both are kept, as two tests may share parameters, and one test may be run
+    # with several
+    assert case_id("test_x", {"a": 1}) == "test_x[a=1]"
+    # Named, so the key does not depend on the order parameters were declared in
+    assert case_id("test_x", {"b": 2, "a": 1}) == case_id("test_x", {"a": 1, "b": 2})
 
 
 def test_rerun_replaces_case(tmp_path):
@@ -582,19 +585,102 @@ def test_plugin_logs_each_case(multi_case_benchmark):
     run_benchmark(TEMPORARY_SCRIPT)
     cases = read_cases(multi_case_benchmark, "model")
 
-    # Keyed by node id, so the second test function is kept apart from the first
+    # Keyed by test function, so the second is kept apart from the first, and by
+    # named parameters, which do not include the model the log is already per
     assert sorted(cases) == [
-        "test_tmp_multi_case[model-c1]",
-        "test_tmp_multi_case[model-c2]",
-        "test_tmp_multi_case[model-c3]",
-        "test_tmp_other_function[model]",
+        "test_tmp_multi_case[compound=c1]",
+        "test_tmp_multi_case[compound=c2]",
+        "test_tmp_multi_case[compound=c3]",
+        "test_tmp_other_function",
     ]
-    assert cases["test_tmp_multi_case[model-c1]"]["status"] == "failed"
-    assert cases["test_tmp_multi_case[model-c3]"]["status"] == "completed"
+    assert cases["test_tmp_multi_case[compound=c1]"]["status"] == "failed"
+    assert cases["test_tmp_multi_case[compound=c3]"]["status"] == "completed"
 
     # The model is reported by its worst case, not the one that finished last
     states, _ = summarise_cases(cases)
     assert states == Counter({"failed": 2, "completed": 2})
+
+
+#: Benchmark parametrised the way most are, over (name, model) pairs, whose ids
+#: pytest numbers by position rather than naming.
+POSITIONAL_SCRIPT = '''
+"""Temporary benchmark parametrised over pairs, as most benchmarks are."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from ml_peg.models import run_mock
+
+OUT_PATH = Path(r"{out_path}")
+
+MODELS = {{"model": None}}
+if run_mock:
+    MODELS = {{"mock": None, **MODELS}}
+
+
+@pytest.mark.parametrize("mlip", MODELS.items())
+def test_tmp_positional(mlip):
+    """
+    Run a fake calculation.
+
+    Parameters
+    ----------
+    mlip
+        Name of model to use and model to get calculator.
+    """
+'''
+
+
+@pytest.fixture
+def positional_benchmark(tmp_path):
+    """
+    Write a temporary benchmark parametrised over (name, model) pairs.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+
+    Yields
+    ------
+    Path
+        Output directory the temporary benchmark writes its logs to.
+    """
+    out_path = tmp_path / "outputs"
+    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    TEMPORARY_SCRIPT.write_text(
+        POSITIONAL_SCRIPT.format(out_path=out_path), encoding="utf8"
+    )
+    try:
+        yield out_path
+    finally:
+        shutil.rmtree(TEMPORARY_BENCHMARK.parent)
+
+
+def test_case_survives_changing_models(positional_benchmark):
+    """
+    Test that a case keeps its key when the set of models run changes.
+
+    Pytest numbers parameters it cannot name, so adding the mock model shifted
+    a model from "mlip0" to "mlip1", which logged the same calculation under a
+    new key and re-ran work already completed.
+
+    Parameters
+    ----------
+    positional_benchmark
+        Output directory of the temporary benchmark.
+    """
+    run_benchmark(TEMPORARY_SCRIPT)
+    without_mock = sorted(read_cases(positional_benchmark, "model"))
+
+    run_benchmark(TEMPORARY_SCRIPT, "--run-mock")
+    with_mock = sorted(read_cases(positional_benchmark, "model"))
+
+    assert without_mock == ["test_tmp_positional"]
+    assert with_mock == without_mock
 
 
 def test_skip_completed(benchmark):
