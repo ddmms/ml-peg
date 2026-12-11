@@ -24,3 +24,41 @@ metrics:
     bad: -1.0
     unit: null
     tooltip: Spearman correlation for energy in attractive regime
+  # Metrics of the curves compared to PBE: good is the value of r2SCAN, bad that of a
+  # guess ignoring the elements, or of zero forces for the mismatch (see the user guide)
+  Energy MAE vs PBE:
+    good: 0.2
+    bad: 0.8
+    unit: eV
+    tooltip: Mean absolute energy error relative to PBE for the homonuclear pairs a model supports, with energies set to zero at 6 Å, over the separations from where PBE is 5 eV up the repulsive wall to 6 Å
+    level_of_theory: PBE
+  Force MAE vs PBE:
+    good: 0.25
+    bad: 2.0
+    unit: eV/Å
+    tooltip: Mean absolute force error relative to PBE for the homonuclear pairs a model supports, over the separations from where PBE is 5 eV up the repulsive wall to 6 Å. Adds any predicted forces perpendicular to the bond, which are zero by symmetry, to the error along it
+    level_of_theory: PBE
+  Bond length error:
+    good: 0.15
+    bad: 0.7
+    unit: Å
+    tooltip: Mean absolute error of the equilibrium bond length relative to PBE for the homonuclear pairs a model supports that PBE binds by at least 0.05 eV
+    level_of_theory: PBE
+  Well depth error:
+    good: 0.4
+    bad: 1.5
+    unit: eV
+    tooltip: Mean absolute error of the well depth relative to the energy at 6 Å, compared to PBE for the homonuclear pairs a model supports that PBE binds by at least 0.05 eV
+    level_of_theory: PBE
+  Wall distance error:
+    good: 0.03
+    bad: 0.25
+    unit: Å
+    tooltip: Mean absolute error of the separations at which the repulsive wall is 1, 5, 10, 20, 50 and 100 eV above the well minimum, relative to PBE for the homonuclear pairs a model supports. A model that never reaches one of these energies, or first falls that far below the well, counts as having its wall at zero separation
+    level_of_theory: PBE
+  Force-energy mismatch:
+    good: 0.03
+    bad: 2.0
+    unit: eV/Å
+    tooltip: Mean absolute difference between a model's force along the bond and the negative slope of its own energy curve, over the separations from where PBE is 5 eV up the repulsive wall to 6 Å. Median over the homonuclear pairs a model supports. Near zero for conservative forces, unless the energy jumps between sampled separations, e.g. at a cutoff
+    level_of_theory: null

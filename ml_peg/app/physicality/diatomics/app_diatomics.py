@@ -111,7 +111,7 @@ def get_app() -> DiatomicsApp:
 
     return DiatomicsApp(
         name=BENCHMARK_NAME,
-        test_suite_ids=["mace-multihead", "mace-mp"],
+        test_suite_ids=["mace-multihead", "mace-mp", "matbench-discovery"],
         description=(
             "Diatomics explorer with periodic-table views. Metrics are averaged "
             "across all diatomic pairs (both homonuclear and heteronuclear)."
