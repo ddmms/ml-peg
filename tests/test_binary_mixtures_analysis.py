@@ -266,111 +266,77 @@ def test_holm_ignores_nan():
     np.testing.assert_allclose(holm([0.01, np.nan, 0.04]), [0.02, np.nan, 0.04])
 
 
-def test_read_production(tmp_path: Path):
-    """Truncated and overlong runs are rejected; equilibration is discarded."""
-    time_ps = np.arange(0, 2200.01, 0.1)
-    data = pd.DataFrame(
-        {
-            "step": np.arange(len(time_ps)),
-            "time_ps": time_ps,
-            "epot_eV": 0.0,
-            "ekin_eV": 0.0,
-            "temperature_K": 298.15,
-            "volume_A3": 1.0,
-            "density_g_cm3": 1.0,
-        }
+def _log(time_ps: np.ndarray) -> pd.DataFrame:
+    """
+    Make a scalar log with the given times.
+
+    Parameters
+    ----------
+    time_ps
+        Logged times in ps.
+
+    Returns
+    -------
+    pd.DataFrame
+        Log with constant scalars.
+    """
+    return pd.DataFrame(
+        {"step": np.arange(len(time_ps)), "time_ps": time_ps, "density_g_cm3": 1.0}
     )
-    full, truncated = tmp_path / "full.csv", tmp_path / "truncated.csv"
-    data.to_csv(full, index=False)
-    data[data.time_ps < 1500].to_csv(truncated, index=False)
+
+
+def test_read_production(tmp_path: Path):
+    """Finished runs are cut to production; unfinished or overlong runs fail."""
+    full = tmp_path / "full.csv"
+    _log(np.arange(0, 2200.01, 0.1)).to_csv(full, index=False)
     prod = read_production(full, 200.0, 2200.0)
     assert prod.time_ps.min() > 200.0
     assert len(prod) == 20_000
-    with pytest.raises(ValueError, match="incomplete"):
-        read_production(truncated, 200.0, 2200.0)
-    with pytest.raises(ValueError, match="too long"):
+    with pytest.raises(ValueError, match="unfinished or too long"):
+        read_production(full, 200.0, 2400.0)
+    with pytest.raises(ValueError, match="unfinished or too long"):
         read_production(full, 200.0, 2000.0)
     # A longer run (like the Sage reference runs) can be cut to the protocol
     cut = read_production(full, 200.0, 2000.0, allow_longer=True)
-    assert cut.time_ps.min() > 200.0
     assert cut.time_ps.max() == pytest.approx(2000.0)
     assert len(cut) == 18_000
+    # Logs may start at the first logging step instead of at 0
+    late = tmp_path / "late.csv"
+    _log(np.arange(0.1, 1200.01, 0.1)).to_csv(late, index=False)
+    assert len(read_production(late, 200.0, 1200.0)) == 10_000
     with pytest.raises(FileNotFoundError):
         read_production(tmp_path / "missing.csv", 200.0, 2200.0)
 
 
-def test_read_production_rejects_gaps(tmp_path: Path):
-    """A log with missing, repeated or out-of-order samples is rejected."""
-    time_ps = np.arange(0.1, 1200.01, 0.1)
-    data = pd.DataFrame(
-        {"step": np.arange(1, len(time_ps) + 1), "time_ps": time_ps, "density": 1.0}
-    )
+def test_read_log_rejects_invalid_logs(tmp_path: Path):
+    """Gaps, repeated or out-of-order times, and cut or non-numeric rows fail."""
+    data = _log(np.arange(0.1, 1200.01, 0.1))
     t = data.time_ps
-    bad_logs = {
+    gappy = {
         "production_gap": data[(t <= 500) | (t > 1000)],
         "equilibration_gap": data[(t <= 50) | (t > 100)],
         "missing_start": data[t > 500],
         "repeated": pd.concat([data.iloc[:5000], data.iloc[4999:]]),
         "out_of_order": data.iloc[[*range(5000), 5001, 5000, *range(5002, len(data))]],
     }
-    for name, log in bad_logs.items():
+    for name, log in gappy.items():
         path = tmp_path / f"{name}.csv"
         log.to_csv(path, index=False)
         with pytest.raises(ValueError, match="gaps or repeated times"):
-            read_production(path, 200.0, 1200.0)
-    regular = tmp_path / "regular.csv"
-    data.to_csv(regular, index=False)
-    assert len(read_production(regular, 200.0, 1200.0)) == 10_000
+            read_log(path)
 
-
-def test_read_production_cut_last_row(tmp_path: Path):
-    """A run whose last row was cut off while writing is incomplete."""
-    time_ps = np.arange(0, 1500.01, 0.1)
-    data = pd.DataFrame(
-        {"step": np.arange(len(time_ps)), "time_ps": time_ps, "density_g_cm3": 1.0}
-    )
-    cut = tmp_path / "cut.csv"
-    data.to_csv(cut, index=False)
-    with cut.open("a") as handle:
-        handle.write("15001\n")  # only the step was written
-    with pytest.raises(ValueError, match="incomplete"):
-        read_production(cut, 200.0, 2200.0)
-
-
-def test_read_log_non_numeric_rows(tmp_path: Path):
-    """A last row cut inside a value is dropped; a bad earlier row is an error."""
-    time_ps = np.arange(0, 1200.01, 0.1)
-    data = pd.DataFrame(
-        {
-            "step": np.arange(len(time_ps)) * 100,
-            "time_ps": time_ps,
-            "epot_eV": -1.0,
-            "volume_A3": 1000.0,
-            "density_g_cm3": 1.0,
-        }
-    )
-    complete = tmp_path / "complete.csv"
-    data.to_csv(complete, index=False)
-
-    # Cut after the time of the final row: the run stops short of 1200 ps
+    corrupt = data.astype({"density_g_cm3": object})
+    corrupt.loc[10, "density_g_cm3"] = "-"
     cut = tmp_path / "cut.csv"
     data.iloc[:-1].to_csv(cut, index=False)
     with cut.open("a") as handle:
-        handle.write("1200000,1200.0000,-")
-    log = read_log(cut)
-    assert len(log) == len(data) - 1
-    assert all(pd.api.types.is_float_dtype(log[c]) for c in ("epot_eV", "time_ps"))
-    with pytest.raises(ValueError, match="incomplete"):
-        read_production(cut, 200.0, 1200.0)
-
-    corrupt = tmp_path / "corrupt.csv"
-    bad = data.astype({"epot_eV": object})
-    bad.loc[10, "epot_eV"] = "-"
-    bad.to_csv(corrupt, index=False)
-    with pytest.raises(ValueError, match="corrupt"):
-        read_production(corrupt, 200.0, 1200.0)
-
-    assert len(read_production(complete, 200.0, 1200.0)) == 10000
+        handle.write("11999,1200.0000,")  # killed while writing the last row
+    invalid = {"corrupt": corrupt, "header_only": data.iloc[:0]}
+    for name, log in invalid.items():
+        log.to_csv(tmp_path / f"{name}.csv", index=False)
+    for name in ("corrupt", "header_only", "cut"):
+        with pytest.raises(ValueError, match="empty, cut off or has non-numeric"):
+            read_log(tmp_path / f"{name}.csv")
 
 
 @pytest.fixture
