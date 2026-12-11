@@ -92,9 +92,49 @@ def missing_box_result() -> BoxResult:
     )
 
 
+def check_time_grid(time_ps: np.ndarray, csv_path: Path) -> None:
+    """
+    Check that a scalar log has a sample at every logging step from the start.
+
+    The whole log is checked, equilibration too, because the convergence plots
+    use it and combine boxes at matching times.
+
+    Parameters
+    ----------
+    time_ps
+        Logged times in ps.
+    csv_path
+        Scalar CSV the times are from, for the error message.
+
+    Raises
+    ------
+    ValueError
+        If any time step differs from the median step (a gap, or a repeated or
+        out-of-order time), or the first sample is later than one step.
+    """
+    if len(time_ps) < 2:
+        return
+    steps = np.diff(time_ps)
+    step = np.median(steps)
+    bad = np.flatnonzero(np.abs(steps - step) > TIME_TOL_PS)
+    if bad.size:
+        i = bad[0]
+        raise ValueError(
+            f"{csv_path} has gaps or repeated times: {time_ps[i]:g} ps is followed "
+            f"by {time_ps[i + 1]:g} ps, but samples are {step:g} ps apart"
+        )
+    if time_ps[0] > step + TIME_TOL_PS:
+        raise ValueError(
+            f"{csv_path} has gaps or repeated times: it starts at {time_ps[0]:g} ps, "
+            f"but samples are {step:g} ps apart"
+        )
+
+
 def read_log(csv_path: Path) -> pd.DataFrame:
     """
     Read a scalar log as numbers, dropping a last row cut off by a killed job.
+
+    The log is also checked for a regular time grid (see :func:`check_time_grid`).
 
     Parameters
     ----------
@@ -111,7 +151,8 @@ def read_log(csv_path: Path) -> pd.DataFrame:
     FileNotFoundError
         If the file is missing.
     ValueError
-        If a row other than the last has a missing or non-numeric value.
+        If a row other than the last has a missing or non-numeric value, or the
+        log has gaps, repeated or out-of-order times.
     """
     try:
         data = pd.read_csv(csv_path)
@@ -126,6 +167,7 @@ def read_log(csv_path: Path) -> pd.DataFrame:
         raise ValueError(
             f"{csv_path} is corrupt: missing or non-numeric values before the last row"
         )
+    check_time_grid(data.time_ps.to_numpy(), csv_path)
     return data
 
 
@@ -162,8 +204,8 @@ def read_production(
     ValueError
         If the run did not reach ``total_ps``, or ran past it without
         ``allow_longer`` (a different protocol, which would also put pure and
-        mixture boxes on different time grids), or the log is corrupt (see
-        :func:`read_log`).
+        mixture boxes on different time grids), or the log is corrupt or has
+        gaps (see :func:`read_log`).
     """
     data = read_log(csv_path)
     reached_ps = data.time_ps.iloc[-1] if not data.empty else 0.0
