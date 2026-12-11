@@ -92,49 +92,13 @@ def missing_box_result() -> BoxResult:
     )
 
 
-def check_time_grid(time_ps: np.ndarray, csv_path: Path) -> None:
-    """
-    Check that a scalar log has a sample at every logging step from the start.
-
-    The whole log is checked, equilibration too, because the convergence plots
-    use it and combine boxes at matching times.
-
-    Parameters
-    ----------
-    time_ps
-        Logged times in ps.
-    csv_path
-        Scalar CSV the times are from, for the error message.
-
-    Raises
-    ------
-    ValueError
-        If any time step differs from the median step (a gap, or a repeated or
-        out-of-order time), or the first sample is later than one step.
-    """
-    if len(time_ps) < 2:
-        return
-    steps = np.diff(time_ps)
-    step = np.median(steps)
-    bad = np.flatnonzero(np.abs(steps - step) > TIME_TOL_PS)
-    if bad.size:
-        i = bad[0]
-        raise ValueError(
-            f"{csv_path} has gaps or repeated times: {time_ps[i]:g} ps is followed "
-            f"by {time_ps[i + 1]:g} ps, but samples are {step:g} ps apart"
-        )
-    if time_ps[0] > step + TIME_TOL_PS:
-        raise ValueError(
-            f"{csv_path} has gaps or repeated times: it starts at {time_ps[0]:g} ps, "
-            f"but samples are {step:g} ps apart"
-        )
-
-
 def read_log(csv_path: Path) -> pd.DataFrame:
     """
-    Read a scalar log as numbers, dropping a last row cut off by a killed job.
+    Read a scalar log, checking every value is numeric and samples are regular.
 
-    The log is also checked for a regular time grid (see :func:`check_time_grid`).
+    The whole log is checked, equilibration too, because the convergence plots
+    use it and combine boxes at matching times. A row cut off by a killed job
+    makes the log invalid, so only finished runs should be read.
 
     Parameters
     ----------
@@ -144,30 +108,30 @@ def read_log(csv_path: Path) -> pd.DataFrame:
     Returns
     -------
     pd.DataFrame
-        Every complete row, with numeric columns (empty for an empty file).
+        The log, with numeric columns.
 
     Raises
     ------
     FileNotFoundError
         If the file is missing.
     ValueError
-        If a row other than the last has a missing or non-numeric value, or the
-        log has gaps, repeated or out-of-order times.
+        If the log is empty, has a missing or non-numeric value, or its times
+        are not evenly spaced from the start (a gap, or a repeated or
+        out-of-order time).
     """
-    try:
-        data = pd.read_csv(csv_path)
-    except pd.errors.EmptyDataError:
-        return pd.DataFrame()
-    # A killed job can leave the last row cut anywhere, e.g. "1200000,1200.0,-",
-    # which would otherwise make that column non-numeric
-    data = data.apply(pd.to_numeric, errors="coerce")
-    if not data.empty and data.iloc[-1].isna().any():
-        data = data.iloc[:-1]
-    if data.isna().to_numpy().any():
+    data = pd.read_csv(csv_path).apply(pd.to_numeric, errors="coerce")
+    if len(data) < 2 or data.isna().to_numpy().any():
+        raise ValueError(f"{csv_path} is empty, cut off or has non-numeric values")
+    time_ps = data.time_ps.to_numpy()
+    step = np.median(np.diff(time_ps))
+    expected = time_ps[0] + step * np.arange(len(time_ps))
+    if time_ps[0] > step + TIME_TOL_PS or not np.allclose(
+        time_ps, expected, rtol=0, atol=TIME_TOL_PS
+    ):
         raise ValueError(
-            f"{csv_path} is corrupt: missing or non-numeric values before the last row"
+            f"{csv_path} has gaps or repeated times: samples are not every "
+            f"{step:g} ps from the start"
         )
-    check_time_grid(data.time_ps.to_numpy(), csv_path)
     return data
 
 
@@ -202,24 +166,20 @@ def read_production(
     FileNotFoundError
         If the file is missing.
     ValueError
-        If the run did not reach ``total_ps``, or ran past it without
-        ``allow_longer`` (a different protocol, which would also put pure and
-        mixture boxes on different time grids), or the log is corrupt or has
-        gaps (see :func:`read_log`).
+        If the log is invalid (see :func:`read_log`), or does not end at
+        ``total_ps`` (or ends later without ``allow_longer``).
     """
     data = read_log(csv_path)
-    reached_ps = data.time_ps.iloc[-1] if not data.empty else 0.0
-    if reached_ps < total_ps - TIME_TOL_PS:
+    time_ps = data.time_ps
+    reached_ps = time_ps.iloc[-1]
+    if reached_ps < total_ps - TIME_TOL_PS or (
+        reached_ps > total_ps + TIME_TOL_PS and not allow_longer
+    ):
         raise ValueError(
-            f"{csv_path} is incomplete: reached {reached_ps:g} of {total_ps:g} ps"
+            f"{csv_path} is unfinished or too long: reached {reached_ps:g} of "
+            f"{total_ps:g} ps"
         )
-    if reached_ps > total_ps + TIME_TOL_PS and not allow_longer:
-        raise ValueError(
-            f"{csv_path} is too long: reached {reached_ps:g} of {total_ps:g} ps"
-        )
-    window = (data.time_ps > equilibration_ps) & (
-        data.time_ps <= total_ps + TIME_TOL_PS
-    )
+    window = (time_ps > equilibration_ps) & (time_ps <= total_ps + TIME_TOL_PS)
     return data[window].reset_index(drop=True)
 
 
