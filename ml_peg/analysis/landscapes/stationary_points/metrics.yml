@@ -1,0 +1,170 @@
+metrics:
+  # good: 1 meV/atom, a judgement call: about half a kcal/mol over the largest
+  # molecule, azobenzene (24 atoms). bad: 12.6 meV/atom is what a model that knows
+  # nothing scores -- one giving every structure of a molecule the same energy --
+  # which is the spread of the reference's own relative energies at these 96
+  # structures. A model there has captured none of the energy differences.
+  Energy RMSE:
+    good: 1.0
+    bad: 12.6
+    unit: meV/atom
+    tooltip: "Energy error at the 96 DFT minima and transition states, each method measured from its own per-molecule mean so a constant offset cancels."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # good: the reference's own residual force. Its geometries are converged until
+  # no force component exceeds 1e-3 eV/Å at the minima and 1e-2 eV/Å at the
+  # transition states, an RMS of 2.6 meV/Å over the 96. bad: 129 meV/Å, the RMS
+  # force ωB97M-V/def2-TZVPD feels at the same structures optimised at
+  # ωB97X/6-31G(d) (Landscape17 v2): the force one level of theory's stationary
+  # points carry at another.
+  # Half weight, as for Stiffness error, Soft mode curvature error, Reaction modes
+  # present and Reaction mode curvature: these depend on the level of theory a
+  # model was trained at, so a model trained at another level loses on them even
+  # if it reproduces that level perfectly. Normal mode overlap keeps full weight,
+  # as mode directions barely depend on the level: the four molecular MACE models
+  # tested score 0.990 to 0.995 against v2's ωB97X/6-31G(d) Hessians and 0.998 to
+  # 1.000 against these.
+  Force RMSE:
+    good: 2.6
+    bad: 129.0
+    unit: meV/Å
+    weight: 0.5
+    tooltip: "Force error at the 96 DFT minima and transition states, where DFT's force is zero to within its convergence (RMS 2.6 meV/Å), so this is the RMS of the model's own force over every component. Half weight: it depends on the level of theory a model was trained at."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # How many of the 29 relaxations end at a minimum; the minima drift metrics
+  # count the others as 0.5 Å. good: 1, with no slack: a model that has lost a
+  # reference minimum still relaxes to one of its own, and its drift records the
+  # loss. bad: 0.
+  Minima converged:
+    good: 1.0
+    bad: 0.0
+    unit: fraction
+    tooltip: "Fraction of all 29 reference minima whose relaxation under the model converges: scipy reports convergence and topsearch's curvature check accepts the end point as a minimum. The minima RMSD metrics count the others as 0.5 Å."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # The four drift metrics share their thresholds, and are taken over every
+  # reference structure: each drift capped at bad, and a relaxation or search that
+  # did not converge counted as 0.5 Å, beyond it. Failing then never improves
+  # any of them, and one above 0.34 Å shows failures. bad: 0.34 Å separates the
+  # closest two distinct reference minima (paracetamol 2 and 3); past it, a
+  # structure that drifted cannot be told from one that landed on another
+  # minimum, and 21 of the 29 minima have another within 0.5 Å. good: 0.01 Å,
+  # room for the geometry differences of a model trained at another level of
+  # theory; the search itself repeats to 2e-5 Å.
+  Reconverged minima RMSD (median):
+    good: 0.01
+    bad: 0.34
+    unit: Å
+    tooltip: "RMSD between each reference minimum and where it ends up when relaxed under the model, capped at 0.34 Å, the separation of the closest two distinct reference minima, past which it may be a different conformer. A relaxation that does not converge counts as 0.5 Å."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  Reconverged minima RMSD (90th pct):
+    good: 0.01
+    bad: 0.34
+    unit: Å
+    tooltip: "90th percentile of the same distribution, distinguishing a model that holds most minima well but loses a few from one that is uniformly imprecise."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # The two coverage fractions. A perfect model of the reference scores 1 by
+  # construction: every search starts at its own saddle, so it converges at once
+  # and joins the same two minima. good sits a little below that as a judgement
+  # call, 0.95 and 0.9, leaving room for a model trained at another level of
+  # theory, whose surface may have lost or moved a few of these saddles; it is not
+  # measured. bad: 0, what a model that finds nothing scores; joining the right
+  # two minima by chance is negligible. The saddle drift metrics count a saddle
+  # never reached as 0.5 Å; Saddles converged says how many there are.
+  Saddles converged:
+    good: 0.95
+    bad: 0.0
+    unit: fraction
+    tooltip: "Fraction of all 67 reference transition states where Sella reaches a first-order saddle within the step budget."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  Reconverged saddle RMSD (median):
+    good: 0.01
+    bad: 0.34
+    unit: Å
+    tooltip: "RMSD between each reference transition state and where it reconverges to, capped at 0.34 Å. A search that does not converge counts as 0.5 Å."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  Reconverged saddle RMSD (90th pct):
+    good: 0.01
+    bad: 0.34
+    unit: Å
+    tooltip: "90th percentile of the same distribution."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  Connectivity preserved:
+    good: 0.9
+    bad: 0.0
+    unit: fraction
+    tooltip: "Fraction of 66 of the 67 reference transition states whose steepest-descent paths reach the same two minima as DFT, both relaxing into true minima. Azobenzene's ts0_1_0, a mirror-symmetric nitrogen inversion whose descents are decided by numerical noise, is left out. A saddle can sit in the right place and still rewire the network."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # Both overlaps are cosines between matched modes. good: 0.99, an 8° misalignment,
+  # the same mode for any practical purpose. bad: 0.33, what a model that knows
+  # nothing scores: the reference eigenvalues on modes pointing in random
+  # directions, through the same projection and matching, give 0.33 on both (71°).
+  Normal mode overlap:
+    good: 0.99
+    bad: 0.33
+    unit: cosine
+    tooltip: "Agreement with the DFT normal modes at the reference geometries, matched one to one after projecting out translation and rotation. Modes in random directions score 0.33."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # Not scored, so good and bad only colour the column. It is taken over the
+  # saddles where the model has the reaction mode, so a model that loses the mode
+  # at its hardest saddles would score better: mace-mp-0a's 0.984 is over 2 of
+  # the 67. Scoring it would reward failure; Reaction mode curvature, over every
+  # saddle, carries the reaction mode instead.
+  Reaction mode overlap:
+    good: 0.99
+    bad: 0.33
+    unit: cosine
+    weight: 0
+    tooltip: "Agreement with the DFT reaction mode, over the saddles counted by Reaction modes present. Modes in random directions score 0.33. Not scored: taken only over those saddles, it would reward a model for losing the reaction mode at its hardest ones."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # How many saddles the model has the reaction mode at, at the DFT geometry:
+  # Reaction mode curvature counts the others as 0, and Reaction mode overlap is
+  # taken over these. good: 1, with no slack: DFT has a reaction mode at all 67
+  # saddles, and unlike a search, this snapshot at the DFT geometry needs no room
+  # for a saddle lost elsewhere. bad: 0, a model with none. Half weight (see Force
+  # RMSE).
+  Reaction modes present:
+    good: 1
+    bad: 0.0
+    unit: fraction
+    weight: 0.5
+    tooltip: "Fraction of the 67 reference transition states where the model, at the DFT geometry, curves like a first-order saddle along DFT's reaction: downhill along the mode matched to DFT's reaction mode, and along no other direction more than a hundredth as steep. A snapshot, unlike Saddles converged, which counts searches walking to the model's own saddle. Half weight: it depends on the level of theory a model was trained at."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # good: 2%, a judgement call, about 1% in frequency. bad: 20%. An error that
+  # scales the whole Hessian scales every frequency by its square root, so 20% in
+  # stiffness is about 10% in frequency, how far uncorrected Hartree-Fock
+  # frequencies are off, which is why they are only used scaled. A know-nothing
+  # score cannot serve as bad, as this measures overall scale only: modes in
+  # random directions, or the reference's mean curvature on every mode, score 58%,
+  # but one well-chosen curvature on every mode (90 eV/Å²) scores 1.6%. The other
+  # Hessian metrics catch such a model. Half weight (see Force RMSE).
+  Stiffness error:
+    good: 2.0
+    bad: 20.0
+    unit: "%"
+    weight: 0.5
+    tooltip: "How far the model's overall stiffness is from DFT's, from the least-squares slope of model against DFT eigenvalues; median over structures. Weighted by eigenvalue, so it describes the stiff modes. Click for the signed values: negative is softer than DFT. Half weight: it depends on the level of theory a model was trained at."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # Judgement calls against the scale of the modes measured: the softest third of
+  # the reference modes has a median curvature of 2.61 eV/Å² (what a model with
+  # zero curvature there would score), so 0.02 and 0.2 eV/Å² are about 1% and 8%
+  # of it. Half weight (see Force RMSE).
+  Soft mode curvature error:
+    good: 0.02
+    bad: 0.2
+    unit: eV/Å²
+    weight: 0.5
+    tooltip: "Absolute eigenvalue error over the softest third of the modes, where a landscape lives. Absolute rather than relative because these eigenvalues approach zero. Half weight: it depends on the level of theory a model was trained at."
+    level_of_theory: ωB97M-V/def2-TZVPD
+  # good: 1, agreement. bad: 0.53, what a model that knows nothing scores: the
+  # best single imaginary eigenvalue (-0.098 eV/Å²) predicted for every saddle.
+  # The reference values span three orders of magnitude (-0.0045 to -9.4 eV/Å²,
+  # median -0.13), and the best constant is typically a factor of 1.9 off. A
+  # model scoring below it has no skill here. Taken over every reference saddle,
+  # a saddle where the model does not have the reaction mode counting as 0. Half
+  # weight (see Force RMSE).
+  Reaction mode curvature:
+    good: 1.0
+    bad: 0.53
+    unit: ratio
+    weight: 0.5
+    tooltip: "The model's imaginary eigenvalue over DFT's, folded as min(r, 1/r) at each reference transition state, so a barrier top twice too sharp or twice too flat both read 0.5; a saddle where the model does not have the reaction mode (see Reaction modes present) reads 0. Click for the unfolded ratios: above 1 is too sharp, below 1 too flat. The curvature along the reaction coordinate, a proxy for the imaginary frequency that enters the tunnelling correction and the TST prefactor (these Hessians are Cartesian, not mass-weighted). A single constant predicted for every saddle scores 0.53, so a model at or below that shows no skill here. Half weight: it depends on the level of theory a model was trained at."
+    level_of_theory: ωB97M-V/def2-TZVPD
