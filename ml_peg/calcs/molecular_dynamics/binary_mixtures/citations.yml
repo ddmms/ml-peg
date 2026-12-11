@@ -13,7 +13,7 @@ citations:
     detail: "N-methylacetamide + water (ΔHmix)"
   - bibtex_key: alonso2010ketoneamine
     role: reference_data
-    detail: "acetone + N-methylaniline (density, V^E); pure acetone density (298.15 K); pure N-methylaniline density (298.15 K)"
+    detail: "acetone + N-methylaniline (density, V^E); pure pyridine density (303.15 K); pure acetone density (298.15 K); pure N-methylaniline density (298.15 K)"
   - bibtex_key: alonso2011ketoneamine
     role: reference_data
     detail: "acetone + N-methylaniline (ΔHmix)"
@@ -44,7 +44,7 @@ citations:
   - bibtex_key: hou2019methylimidazole
     role: reference_data
     detail: "1-methylimidazole + ethanol (ΔHmix, density, V^E); pure 1-methylimidazole density (298.15 K); pure ethanol density (298.15 K)"
-  - bibtex_key: kul2010pyridine
+  - bibtex_key: kim2012pyridine
     role: reference_data
     detail: "water + pyridine (ΔHmix)"
   - bibtex_key: makarov2020nma
@@ -58,7 +58,7 @@ citations:
     detail: "heptane + toluene (ΔHmix)"
   - bibtex_key: wagner2002iapws
     role: reference_data
-    detail: "pure water density (298.15 K); pure water density (323.15 K)"
+    detail: "pure water density (298.15 K); pure water density (303.15 K); pure water density (323.15 K)"
   - bibtex_key: boothroyd2023sage
     role: reference_method
   - bibtex_key: wang2026sage230
