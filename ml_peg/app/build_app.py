@@ -57,6 +57,7 @@ from ml_peg.app.utils.onboarding import (
     build_onboarding_modal,
     register_onboarding_callbacks,
 )
+from ml_peg.app.utils.reference_weights import build_reference_selector
 from ml_peg.app.utils.register_callbacks import (
     register_benchmark_to_group_callback,
     register_filter_loading_callback,
@@ -789,6 +790,7 @@ def build_nav(
             storage_type="session",
             data=default_weight_store_data(summary_table),
         ),
+        Store(id="reference-filter", storage_type="session", data=[]),
         Store(id="cmap-store", storage_type="local", data=DEFAULT_COLORMAP),
         # NOTE: the no-flash script in run_app.py reads this store's value
         # straight from localStorage under the key "theme-store" (dcc.Store
@@ -916,6 +918,9 @@ def build_nav(
                                     [
                                         get_model_filter(MODELS),
                                         weight_preset_selector,
+                                        build_reference_selector(
+                                            all_apps, _summary_label_style
+                                        ),
                                         build_global_weights(
                                             summary_table, category_views
                                         ),

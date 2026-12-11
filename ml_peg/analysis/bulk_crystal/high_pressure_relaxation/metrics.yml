@@ -6,18 +6,21 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 0 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (0 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 0 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (0 GPa):
     good: 100.0
     bad: 99.9
     unit: "%"
     tooltip: "Percentage of structures that converged at 0 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA
 
   # 25 GPa
   Volume MAE (25 GPa):
@@ -26,18 +29,21 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 25 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (25 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 25 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (25 GPa):
     good: 100.0
     bad: 99.0
     unit: "%"
     tooltip: "Percentage of structures that converged at 25 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA
 
   # 50 GPa
   Volume MAE (50 GPa):
@@ -46,18 +52,21 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 50 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (50 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 50 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (50 GPa):
     good: 100.0
     bad: 99.0
     unit: "%"
     tooltip: "Percentage of structures that converged at 50 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA
 
   # 75 GPa
   Volume MAE (75 GPa):
@@ -66,18 +75,21 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 75 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (75 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 75 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (75 GPa):
     good: 100.0
     bad: 99.0
     unit: "%"
     tooltip: "Percentage of structures that converged at 75 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA
 
   # 100 GPa
   Volume MAE (100 GPa):
@@ -86,18 +98,21 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 100 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (100 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 100 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (100 GPa):
     good: 100.0
     bad: 99.0
     unit: "%"
     tooltip: "Percentage of structures that converged at 100 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA
 
   # 125 GPa
   Volume MAE (125 GPa):
@@ -106,18 +121,21 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 125 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (125 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 125 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (125 GPa):
     good: 100.0
     bad: 99.0
     unit: "%"
     tooltip: "Percentage of structures that converged at 125 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA
 
   # 150 GPa
   Volume MAE (150 GPa):
@@ -126,15 +144,18 @@ metrics:
     unit: "Å³/atom"
     tooltip: "Mean Absolute Error of volume per atom at 150 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Energy MAE (150 GPa):
     good: 0.02
     bad: 0.03
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom at 150 GPa compared to PBE"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Convergence (150 GPa):
     good: 100.0
     bad: 99.0
     unit: "%"
     tooltip: "Percentage of structures that converged at 150 GPa"
     level_of_theory: PBE
+    level_of_theory_category: GGA

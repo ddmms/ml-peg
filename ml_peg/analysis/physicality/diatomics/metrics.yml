@@ -4,23 +4,33 @@ metrics:
     bad: 5.0
     unit: null
     tooltip: Mean count of force-direction changes per pair
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Energy minima:
     good: 1.0
     bad: 5.0
     unit: null
     tooltip: Average number of energy minima per pair
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   Energy inflections:
     good: 1.0
     bad: 5.0
     unit: null
     tooltip: Average number of energy inflection points per pair
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   ρ(E, repulsion):
     good: -1.0
     bad: 1.0
     unit: null
     tooltip: Spearman correlation for energy in repulsive regime
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free
   ρ(E, attraction):
     good: 1.0
     bad: -1.0
     unit: null
     tooltip: Spearman correlation for energy in attractive regime
+    level_of_theory: Reference free
+    level_of_theory_category: Reference free

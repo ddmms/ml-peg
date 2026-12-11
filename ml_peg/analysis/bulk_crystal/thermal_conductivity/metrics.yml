@@ -5,6 +5,7 @@ metrics:
         unit: null
         tooltip: "mean of Symmetric Relative Error in thermal conductivity"
         level_of_theory: PBE
+        level_of_theory_category: GGA
 
     kSRME:
         good: 0.0
@@ -12,6 +13,7 @@ metrics:
         unit: null
         tooltip: "mean of Symmetric Relative Mean Error in mode contributions to thermal conductivity"
         level_of_theory: PBE
+        level_of_theory_category: GGA
 
     Instability:
         good: 0.0
@@ -19,6 +21,7 @@ metrics:
         unit: null
         tooltip: "Fraction of unstable materials (has imaginary frequencies)"
         level_of_theory: PBE
+        level_of_theory_category: GGA
 
     Failure:
         good: 0.0
@@ -26,6 +29,7 @@ metrics:
         unit: null
         tooltip: "Fraction of materials for which the calculation failed (NaN frequencies)"
         level_of_theory: PBE
+        level_of_theory_category: GGA
 
     Fast kSRE:
         good: 0.0
@@ -34,6 +38,7 @@ metrics:
         weight: 0.0
         tooltip: "mean of Symmetric Relative Error in thermal conductivity, with reduced q point mesh"
         level_of_theory: PBE
+        level_of_theory_category: GGA
 
     Fast kSRME:
         good: 0.0
@@ -42,3 +47,4 @@ metrics:
         weight: 0.0
         tooltip: "mean of Symmetric Relative Mean Error in mode contributions to thermal conductivity, with reduced q point mesh"
         level_of_theory: PBE
+        level_of_theory_category: GGA

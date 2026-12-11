@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+import json
+
+import pytest
 from yaml import safe_load
 
 from ml_peg.analysis import ANALYSIS_ROOT
-from ml_peg.app.utils.theory import THEORY_FAMILIES, theory_families
+from ml_peg.analysis.utils.utils import load_metrics_config
+from ml_peg.app.utils.load import rebuild_table
+from ml_peg.app.utils.reference_weights import reference_group
+from ml_peg.app.utils.theory import (
+    THEORY_FAMILIES,
+    theory_families,
+    validate_metric_reference,
+)
 
 
 def levels_of_theory() -> dict[str, list[str]]:
@@ -16,19 +26,16 @@ def levels_of_theory() -> dict[str, list[str]]:
     -------
     dict[str, list[str]]
         Each level-of-theory label, mapped to the metrics.yml paths that use
-        it, relative to the analysis root. Metrics leaving it undefined are
-        skipped: a missing reference is the benchmark author's call, whereas an
-        unrecognised one is a gap in THEORY_FAMILIES.
+        it, relative to the analysis root.
     """
     levels: dict[str, list[str]] = {}
 
     for path in sorted(ANALYSIS_ROOT.glob("*/*/metrics.yml")):
         config = safe_load(path.read_text()) or {}
-        for metric in (config.get("metrics") or {}).values():
-            level = (metric or {}).get("level_of_theory")
-            if isinstance(level, str) and level.strip():
-                source = str(path.relative_to(ANALYSIS_ROOT))
-                levels.setdefault(level.strip(), []).append(source)
+        for name, metric in config["metrics"].items():
+            source = str(path.relative_to(ANALYSIS_ROOT))
+            validate_metric_reference(metric, f"{source} [{name}]")
+            levels.setdefault(metric["level_of_theory"], []).append(source)
 
     return levels
 
@@ -76,3 +83,126 @@ def test_families_are_distinguishable() -> None:
     }
 
     assert not overlapping
+
+
+def test_reference_groups_have_consistent_categories():
+    """Each selectable reference belongs to one heading across all benchmarks."""
+    groups = {}
+    for path in ANALYSIS_ROOT.glob("*/*/metrics.yml"):
+        for metric in safe_load(path.read_text())["metrics"].values():
+            group = reference_group(metric["level_of_theory"])
+            category = metric["level_of_theory_category"]
+            assert groups.setdefault(group, category) == category, (path, group)
+
+
+@pytest.mark.parametrize(
+    ("level", "category"),
+    [
+        (None, "GGA"),
+        (" ", "GGA"),
+        ("Unspecified", "GGA"),
+        ("PBE", None),
+        ("PBE", "Typo"),
+        ("Reference free", "GGA"),
+    ],
+)
+def test_invalid_metric_reference(level, category):
+    """Missing or invalid declarations identify the offending metric."""
+    with pytest.raises(ValueError, match="example metric"):
+        validate_metric_reference(
+            {"level_of_theory": level, "level_of_theory_category": category},
+            "example metric",
+        )
+
+
+@pytest.mark.parametrize(
+    ("benchmark", "metrics", "old_level", "level", "category"),
+    [
+        (
+            "physicality/water_slab_dipoles",
+            ("σ", "Fraction Breakdown Candidates"),
+            None,
+            "revPBE-D3",
+            "GGA",
+        ),
+        (
+            "physicality/water_cl2_relaxation",
+            ("Cl2_stability",),
+            None,
+            "Reference free",
+            "Reference free",
+        ),
+        (
+            "molecular/BMIMCl_RDF",
+            ("Cl-C Bonds Formed",),
+            None,
+            "Reference free",
+            "Reference free",
+        ),
+        (
+            "nebs/grambow_organics",
+            ("Convergence Rate",),
+            None,
+            "Reference free",
+            "Reference free",
+        ),
+        (
+            "nebs/grambow_organics",
+            ("Barrier Height MAE",),
+            "wB97X-D3/def2-TZVP",
+            "wB97X-D3/def2-TZVP",
+            "Hybrid DFT",
+        ),
+        (
+            "molecular_reactions/tautomers",
+            ("MAE", "Tautomer Score"),
+            None,
+            "ωB97M-D3(BJ)/def2-TZVPPD",
+            "Hybrid DFT",
+        ),
+        (
+            "nebs/li_diffusion",
+            ("Path B error", "Path C error"),
+            "Perdew-Wang",
+            "Perdew-Wang",
+            "GGA",
+        ),
+        (
+            "molecular_dynamics/bond_length_distribution",
+            ("Bond Length Deviation",),
+            "DFT",
+            "B3LYP/6-31G(2df,p)",
+            "Hybrid DFT",
+        ),
+    ],
+)
+def test_corrected_benchmark_references(
+    tmp_path, benchmark, metrics, old_level, level, category
+):
+    """Analysis and legacy result tables both use the corrected references."""
+    thresholds, _, _ = load_metrics_config(ANALYSIS_ROOT / benchmark / "metrics.yml")
+    for metric in metrics:
+        assert thresholds[metric]["level_of_theory"] == level
+        assert thresholds[metric]["level_of_theory_category"] == category
+
+    path = tmp_path / benchmark / "table.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "columns": [
+                    {"name": key, "id": key} for key in ("MLIP", "Score", *metrics)
+                ],
+                "data": [],
+                "weights": dict.fromkeys(metrics, 1),
+                "tooltip_header": {},
+                "thresholds": {
+                    key: {"good": 0, "bad": 1, "unit": "-"} for key in metrics
+                },
+                "metric_levels_of_theory": dict.fromkeys(metrics, old_level),
+            }
+        )
+    )
+    table = rebuild_table(path, id="benchmark")
+    assert table.metric_levels_of_theory == dict.fromkeys(metrics, level)
+    assert table.metric_reference_categories == dict.fromkeys(metrics, category)

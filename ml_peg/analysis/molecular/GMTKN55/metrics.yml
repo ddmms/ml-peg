@@ -5,6 +5,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Weighted Mean Absolute Deviation"
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0
   Large systems:
     good: 0.5
@@ -12,6 +13,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Weighted Mean Absolute Deviation"
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0
   Barrier heights:
     good: 0.5
@@ -19,6 +21,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Weighted Mean Absolute Deviation"
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0
   Intramolecular NCIs:
     good: 0.5
@@ -26,6 +29,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Weighted Mean Absolute Deviation"
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0
   Intermolecular NCIs:
     good: 0.5
@@ -33,6 +37,7 @@ metrics:
     unit: kcal/mol
     tooltip: "Weighted Mean Absolute Deviation"
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0
   WTMAD:
     good: 0.5
@@ -40,4 +45,5 @@ metrics:
     unit: kcal/mol
     tooltip: "Total Weighted Mean Absolute Deviation"
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1

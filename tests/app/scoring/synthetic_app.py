@@ -98,6 +98,14 @@ def build_synthetic_app(root: Path) -> Dash:
                 key: {"good": 0, "bad": 10, "unit": "eV"} for key in ("M1", "M2")
             },
             "weights": {"M1": 1, "M2": 1},
+            "metric_levels_of_theory": {
+                "B1": {
+                    "M1": {"level_of_theory": "PBE", "dispersion_method": "D3"},
+                    "M2": "r2SCAN-3c",
+                },
+                "B2": {"M1": "PBE+U", "M2": "PBEsol"},
+                "B3": {"M1": "r2SCAN", "M2": None},
+            }[name],
         }
         (folder / "table.json").write_text(json.dumps(payload))
         (folder / "info.json").write_text(json.dumps({"elements": elements}))

@@ -9,6 +9,7 @@ metrics:
     unit: eV
     tooltip: "Mean Absolute Error for all systems"
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 0
   Alkanes MAE:
     good: 0
@@ -16,6 +17,7 @@ metrics:
     unit: eV
     tooltip: "Mean Absolute Error for Alkanes"
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1
   Cumulenes MAE:
     good: 0
@@ -23,4 +25,5 @@ metrics:
     unit: eV
     tooltip: "Mean Absolute Error for Cumulenes"
     level_of_theory: ωB97M-V/def2-TZVPD
+    level_of_theory_category: Hybrid DFT
     weight: 1

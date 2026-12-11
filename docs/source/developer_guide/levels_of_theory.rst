@@ -118,8 +118,8 @@ The following special strings are used:
      - Meaning
    * - ``Experimental``
      - Reference values taken from experiment (e.g. measured lattice constants, enthalpies).
-   * - ``null``
-     - No level-of-theory comparison is made; no warning badge will be shown for this metric. Seen in physicality benchmarks where a metric is e.g. number of energy minima.
+   * - ``Reference free``
+     - The metric uses no external reference data, for example when counting energy minima. Set both the method and its category to ``Reference free``. The app skips the level-of-theory warning for this metric.
 
 
 Reference table
@@ -161,7 +161,7 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``wb97md3 + 1b CCSD(T)``
 - ``GGA-PW91``
 - ``Experimental`` (see :ref:`special values <special-values>`)
-- ``null`` (see :ref:`special values <special-values>`)
+- ``Reference free`` (see :ref:`special values <special-values>`)
 
 
 See also

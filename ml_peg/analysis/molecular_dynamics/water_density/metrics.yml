@@ -5,4 +5,5 @@ metrics:
     unit: g/cm^3
     tooltip: Mean Absolute Error in density for all systems
     level_of_theory: Experimental
+    level_of_theory_category: Experiment
     weight: 1

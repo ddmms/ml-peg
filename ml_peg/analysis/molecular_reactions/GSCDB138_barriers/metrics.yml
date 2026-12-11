@@ -5,6 +5,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   BH46 MAE:
@@ -13,6 +14,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   BH876 MAE:
@@ -21,6 +23,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   BHDIV7 MAE:
@@ -29,6 +32,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   BHPERI11 MAE:
@@ -37,6 +41,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   BHROT27 MAE:
@@ -45,6 +50,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   CRBH14 MAE:
@@ -53,6 +59,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   DBH22 MAE:
@@ -61,6 +68,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   INV23 MAE:
@@ -69,6 +77,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   ORBH35 MAE:
@@ -77,6 +86,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   PX9 MAE:
@@ -85,6 +95,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
 
   WCPT26 MAE:
@@ -93,4 +104,5 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1

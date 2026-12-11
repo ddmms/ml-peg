@@ -5,6 +5,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for all systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 1
   Neutral MAE:
     good: 0.5
@@ -12,6 +13,7 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for neutral systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0
   Charged MAE:
     good: 0.5
@@ -19,4 +21,5 @@ metrics:
     unit: kcal/mol
     tooltip: Mean Absolute Error for charged systems
     level_of_theory: CCSD(T)
+    level_of_theory_category: Coupled cluster
     weight: 0

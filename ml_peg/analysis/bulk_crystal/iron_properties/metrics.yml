@@ -6,6 +6,7 @@ metrics:
     weight: 1.0
     tooltip: "RMS score for a0, B0, C11, C12, and C44"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Defect & phase energetics:
     good: 1.0
     bad: 0.0
@@ -13,6 +14,7 @@ metrics:
     weight: 1.0
     tooltip: "RMS score for vacancy formation and the Bain path"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Slip:
     good: 1.0
     bad: 0.0
@@ -20,6 +22,7 @@ metrics:
     weight: 1.0
     tooltip: "RMS score for the {110}<111> and {112}<111> GSFE curves"
     level_of_theory: PBE
+    level_of_theory_category: GGA
   Cleavage:
     good: 1.0
     bad: 0.0
@@ -27,3 +30,4 @@ metrics:
     weight: 1.0
     tooltip: "RMS score for surface energies and (100)/(110) traction-separation curves"
     level_of_theory: PBE
+    level_of_theory_category: GGA
