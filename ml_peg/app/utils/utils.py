@@ -8,8 +8,9 @@ from functools import lru_cache
 import json
 from numbers import Number
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict
+from typing import Any, TypedDict
 
+from dash.dash_table import DataTable
 import dash.dash_table.Format as TableFormat
 from matplotlib import colormaps
 import numpy as np
@@ -17,6 +18,17 @@ import yaml
 
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
+
+RESERVED_TABLE_COLUMNS = ("MLIP", "Score", "id", "link")
+# Single source of truth for the default table colour scheme. Referenced by the
+# colour-scheme dropdown, its backing store, and every ``cmap_name or ...``
+# fallback so the shown scheme and the cell colouring can never disagree.
+DEFAULT_COLORMAP = "viridis_r"
+
+# The overall summary table's component id, shared by the builders and the
+# callback registrations that special-case it (link column, header padding,
+# score-store prefix).
+SUMMARY_TABLE_ID = "summary-table"
 
 
 class ThresholdEntry(TypedDict):
@@ -28,6 +40,37 @@ class ThresholdEntry(TypedDict):
 
 
 Thresholds = dict[str, ThresholdEntry]
+
+
+def default_weight_store_data(table: DataTable) -> dict[str, float]:
+    """
+    Build initial weight-store data covering every configurable table column.
+
+    Missing values are filled with ``1.0``. The category and overall summary
+    weight stores are mounted at the top level of the app, rather than inside an
+    individual page, so a weight changed from one page (such as a test suite
+    page) must still find a complete set for a category page that is not open.
+
+    This sets the store's initial data only. A persisted session store replaces
+    it on mount, so the weight callbacks must still cope with absent columns.
+
+    Parameters
+    ----------
+    table
+        Table whose configurable columns need explicit stored weights.
+
+    Returns
+    -------
+    dict[str, float]
+        Weight mapping containing one entry for every non-reserved table column
+        (i.e. not Score etc).
+    """
+    weights = dict(getattr(table, "weights", None) or {})
+    for column in table.columns:
+        column_id = column.get("id")
+        if column_id not in RESERVED_TABLE_COLUMNS:
+            weights.setdefault(column_id, 1.0)
+    return weights
 
 
 def store_data_equal(left: Any, right: Any) -> bool:
@@ -96,16 +139,16 @@ def colour_from_cmap(cmap_name: str | None, position: float) -> str:
         CSS ``rgb(...)`` colour string.
     """
     try:
-        cmap = colormaps[cmap_name or "viridis_r"]
+        cmap = colormaps[cmap_name or DEFAULT_COLORMAP]
     except KeyError:
-        cmap = colormaps["viridis_r"]
+        cmap = colormaps[DEFAULT_COLORMAP]
 
     clamped = min(max(position, 0.0), 1.0)
     rgb = tuple(int(255 * channel) for channel in cmap(clamped)[:3])
     return f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})"
 
 
-def get_threshold_colours(cmap_name: str | None = "viridis_r") -> dict[str, str]:
+def get_threshold_colours(cmap_name: str | None = DEFAULT_COLORMAP) -> dict[str, str]:
     """
     Get good/bad threshold colours for the active table colormap.
 
@@ -142,59 +185,65 @@ def build_threshold_input_style(border_colour: str) -> dict[str, str]:
     dict[str, str]
         Inline Dash style dictionary.
     """
+    # The good/bad colour is dynamic (follows the colormap), so pass it to the
+    # inner <input>'s border via an inherited CSS variable rather than drawing a
+    # second box on the .dash-input-container wrapper (see theme.css).
     return {
-        "width": "60px",
+        "width": "54px",
         "fontSize": "12px",
         "padding": "2px 4px",
-        "border": f"2px solid {border_colour}",
-        "borderRadius": "3px",
         "boxSizing": "border-box",
         "margin": "0 auto",
         "display": "block",
+        "--mlpeg-input-border": border_colour,
     }
 
 
-def weight_input_style(value: float | None) -> dict[str, str]:
+def weight_input_style() -> dict[str, str]:
     """
     Build the inline style for a metric weight input.
-
-    A weight of ``0`` excludes the metric from the score. The input stays white
-    with dark text (it is still editable); only its border switches to a muted
-    dashed style to signal the column is switched off.
-
-    Parameters
-    ----------
-    value
-        Current weight value for the input.
 
     Returns
     -------
     dict[str, str]
         Inline Dash style dictionary.
     """
-    style = {
-        "width": "60px",
+    # No border/radius here: dcc.Input wraps the <input> in a
+    # .dash-input-container, and the inner <input> already draws the box (see
+    # theme.css). Styling this wrapper too gave a redundant box-in-a-box.
+    return {
+        "width": "54px",
         "fontSize": "12px",
         "padding": "2px 4px",
-        "border": "1px solid #6c757d",
-        "borderRadius": "3px",
         "textAlign": "center",
     }
-    if value == 0:
-        style |= {"border": "1px dashed #adb5bd"}
-    return style
 
 
-class FrameworkEntry(TypedDict):
-    """Style and link metadata for benchmark framework attribution badges."""
+class _TestSuiteEntryRequired(TypedDict):
+    """Keys always present in a test suite attribution badge entry."""
 
     label: str
+    type: str
     color: str
     text_color: str
-    url: NotRequired[str]
-    logo: NotRequired[str]
-    icon: NotRequired[str]
-    tooltip: NotRequired[str]
+
+
+class TestSuiteEntry(_TestSuiteEntryRequired, total=False):
+    """
+    Style and link metadata for benchmark test suite attribution badges.
+
+    Inherits the required style keys and adds the optional link, hover and
+    description metadata, which individual test suites may omit.
+    """
+
+    url: str
+    logo: str
+    icon: str
+    tooltip: str
+    description: str
+    project_url: str
+    paper_url: str
+    github: str
 
 
 def get_mlip_column_width(
@@ -307,18 +356,89 @@ def is_numeric_column(rows: list[dict], column_id: str) -> bool:
     return False
 
 
-def sig_fig_format() -> TableFormat.Format:
+# Decimal places for table numbers: enough for the column's smallest non-zero
+# value to keep this many significant figures, within these bounds.
+TABLE_SIG_FIGS = 3
+MAX_TABLE_DECIMALS = 4
+DEFAULT_TABLE_DECIMALS = 2
+
+# Fixed decimals for tables whose columns are all 0-1 scores.
+SCORE_TABLE_DECIMALS = 3
+
+
+def column_decimals(values: Sequence[object]) -> int:
     """
-    Build a formatter that displays three significant figures.
+    Choose one decimal count for a table column.
+
+    Every value in a column is shown with the same number of decimals, chosen so
+    the smallest non-zero magnitude still shows ``TABLE_SIG_FIGS`` significant
+    figures (e.g. 11.000 alongside 0.355, not 11.0 alongside 0.355).
+
+    Parameters
+    ----------
+    values
+        Column values. Non-numeric entries (``"NaN"``, ``None``) and zeros are
+        ignored, as they carry no scale information.
 
     Returns
     -------
-    TableFormat.Format
-        Dash table format configured for three significant figures.
+    int
+        Decimal places, between 0 and ``MAX_TABLE_DECIMALS``.
     """
-    return TableFormat.Format(precision=3).scheme(
-        TableFormat.Scheme.decimal_or_exponent
-    )
+    magnitudes = [
+        abs(value)
+        for value in values
+        if isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and np.isfinite(value)
+        and value != 0
+    ]
+    if not magnitudes:
+        return DEFAULT_TABLE_DECIMALS
+    leading = int(np.floor(np.log10(min(magnitudes))))
+    return int(np.clip(TABLE_SIG_FIGS - 1 - leading, 0, MAX_TABLE_DECIMALS))
+
+
+def apply_column_decimals(
+    columns: Sequence[Mapping[str, object]],
+    rows: Sequence[Mapping[str, object]] | None,
+    decimals: int | None = None,
+) -> list[dict[str, object]]:
+    """
+    Give each numeric column a fixed decimal format.
+
+    Parameters
+    ----------
+    columns
+        DataTable column definitions. Only ``type: "numeric"`` columns change.
+    rows
+        Rows the table will display, used to pick each column's decimals.
+        Ignored when ``decimals`` is set.
+    decimals
+        Decimal places for every numeric column, for tables whose columns hold
+        the same kind of quantity. Default is None, choosing them per column.
+
+    Returns
+    -------
+    list[dict[str, object]]
+        Copies of the column definitions with ``format`` set on numeric columns.
+    """
+    rows = rows or []
+    updated = []
+    for column in columns:
+        column_copy = dict(column)
+        if column_copy.get("type") == "numeric":
+            column_id = column_copy.get("id")
+            column_dp = (
+                decimals
+                if decimals is not None
+                else column_decimals([row.get(column_id) for row in rows])
+            )
+            column_copy["format"] = TableFormat.Format(
+                precision=column_dp, scheme=TableFormat.Scheme.fixed
+            )
+        updated.append(column_copy)
+    return updated
 
 
 def clean_thresholds(
@@ -371,6 +491,29 @@ def clean_thresholds(
     return thresholds
 
 
+def is_missing_score(score: object) -> bool:
+    """
+    Check whether a metric score holds no usable value.
+
+    ``None`` and ``NaN`` both mean "no result", and which one a cell holds
+    depends on where it came from, not on the model, so scoring treats them
+    alike.
+
+    Parameters
+    ----------
+    score
+        Metric score to check.
+
+    Returns
+    -------
+    bool
+        `True` if the score is missing, otherwise `False`.
+    """
+    if score is None or score == "NaN":
+        return True
+    return isinstance(score, float) and np.isnan(score)
+
+
 def clean_weights(raw_weights: dict[str, float] | None) -> dict[str, float]:
     """
     Convert potentially non-numeric weight values into floats.
@@ -397,23 +540,48 @@ def clean_weights(raw_weights: dict[str, float] | None) -> dict[str, float]:
     return weights
 
 
-def clean_table_data(rows: list[dict]):
+def clean_table_data(rows: list[dict], weights: dict[str, float] | None = None):
     """
-    Ensure data does not exceed int limits.
+    Ensure data does not exceed int limits, and invalidate affected scores.
+
+    A metric that is missing or out of range makes the row's overall score
+    meaningless, so it is set to NaN. Metrics that contribute to no model's score
+    leave it alone, matching `calc_table_scores`: those weighted zero, and those
+    missing for every model.
 
     Parameters
     ----------
     rows
         List of table rows to clean.
+    weights
+        Weight for each metric. Default is 1.0 for each metric.
     """
+    weights = weights or {}
+
+    # Listed up front: ``row["Score"]`` is assigned below, which would otherwise
+    # risk mutating a row while iterating it. Rows need not share their keys, so
+    # take every metric any row has, and treat one a row lacks as missing.
+    metrics = {key for row in rows for key in row if key not in RESERVED_TABLE_COLUMNS}
+
     for row in rows:
-        for key, value in row.items():
-            if isinstance(value, int | float) and (
-                value > np.iinfo(np.int64).max or value < np.iinfo(np.int64).min
+        for key in metrics:
+            value = row.get(key)
+            if value is None or (
+                isinstance(value, int | float)
+                and (value > np.iinfo(np.int64).max or value < np.iinfo(np.int64).min)
             ):
                 row[key] = "NaN"
-            if value is None:
-                row[key] = "NaN"
+
+    scored_metrics = [
+        key
+        for key in metrics
+        if weights.get(key, 1.0) != 0
+        and any(not is_missing_score(row.get(key)) for row in rows)
+    ]
+
+    for row in rows:
+        if any(is_missing_score(row.get(key)) for key in scored_metrics):
+            row["Score"] = "NaN"
 
 
 def none_to_nan(rows: list[dict]) -> None:
@@ -463,6 +631,52 @@ def filter_rows_by_models(
         for row in rows
         if (row.get("MLIP") in selected) or (row.get("id") in selected)
     ]
+
+
+def row_has_no_results(row: dict[str, str | float | None]) -> bool:
+    """
+    Check whether a table row has no result in any metric column.
+
+    Parameters
+    ----------
+    row
+        Table row to check.
+
+    Returns
+    -------
+    bool
+        `True` if no metric column holds a value, otherwise `False`.
+    """
+    for key, value in row.items():
+        if key in RESERVED_TABLE_COLUMNS:
+            continue
+        if value is None or value == "NaN" or value == "":
+            continue
+        if isinstance(value, float) and np.isnan(value):
+            continue
+        return False
+    return True
+
+
+def drop_empty_model_rows(
+    rows: list[dict[str, str | float | None]] | None,
+) -> list[dict[str, str | float | None]]:
+    """
+    Drop model rows if no metric column has a value.
+
+    Parameters
+    ----------
+    rows
+        Table rows to be filtered.
+
+    Returns
+    -------
+    list[dict[str, str | float | None]]
+        Filtered rows that have at least one metric result.
+    """
+    if not rows:
+        return []
+    return [row for row in rows if not row_has_no_results(row)]
 
 
 def get_scores(
@@ -957,7 +1171,6 @@ def format_metric_columns(
         return None
 
     thresholds = thresholds or {}
-    reserved = {"MLIP", "Score", "id", "link"}
     updated_columns: list[dict[str, object]] = []
 
     for column in columns:
@@ -966,7 +1179,7 @@ def format_metric_columns(
 
         if (
             not isinstance(column_id, str)
-            or column_id in reserved
+            or column_id in RESERVED_TABLE_COLUMNS
             or column_id not in thresholds
         ):
             updated_columns.append(column_copy)
@@ -1039,11 +1252,10 @@ def format_tooltip_headers(
         return None
 
     thresholds = thresholds or {}
-    reserved = {"MLIP", "Score", "id", "link"}
 
     updated: dict[str, Any] = {}
     for key, entry in tooltip_header.items():
-        if key in reserved:
+        if key in RESERVED_TABLE_COLUMNS:
             updated[key] = entry
             continue
 
@@ -1098,53 +1310,53 @@ def load_model_registry_configs() -> dict[str, Any]:
     return {}
 
 
-def normalize_framework_id(framework_id: str) -> str:
+def normalize_test_suite_id(test_suite_id: str) -> str:
     """
-    Normalize framework identifiers.
+    Normalize test suite identifiers.
 
     Parameters
     ----------
-    framework_id
-        Raw framework identifier from app metadata.
+    test_suite_id
+        Raw test suite identifier from app metadata.
 
     Returns
     -------
     str
-        Normalized framework identifier.
+        Normalized test suite identifier.
 
     Raises
     ------
     ValueError
-        If ``framework_id`` is not a non-empty string.
+        If ``test_suite_id`` is not a non-empty string.
     """
-    if not isinstance(framework_id, str) or not (cleaned := framework_id.strip()):
-        raise ValueError("Framework identifiers must be non-empty strings.")
+    if not isinstance(test_suite_id, str) or not (cleaned := test_suite_id.strip()):
+        raise ValueError("Test suite identifiers must be non-empty strings.")
     return cleaned
 
 
 @lru_cache(maxsize=1)
-def load_framework_registry() -> dict[str, FrameworkEntry]:
+def load_test_suite_registry() -> dict[str, TestSuiteEntry]:
     """
-    Load framework badge metadata from ``frameworks.yml``.
+    Load test suite badge metadata from ``test_suites.yml``.
 
     Returns
     -------
-    dict[str, FrameworkEntry]
-        Mapping of framework IDs to display configuration.
+    dict[str, TestSuiteEntry]
+        Mapping of test suite IDs to display configuration.
     """
-    registry: dict[str, FrameworkEntry] = {}
-    config_path = Path(__file__).with_name("frameworks.yml")
+    registry: dict[str, TestSuiteEntry] = {}
+    config_path = Path(__file__).with_name("test_suites.yml")
     with config_path.open(encoding="utf8") as handle:
         loaded = yaml.safe_load(handle)
 
     if not isinstance(loaded, dict):
-        raise ValueError("frameworks.yml must map framework IDs to config entries.")
+        raise ValueError("test_suites.yml must map test suite IDs to config entries.")
 
-    for framework_id, raw_entry in loaded.items():
-        normalized_id = normalize_framework_id(framework_id)
+    for test_suite_id, raw_entry in loaded.items():
+        normalized_id = normalize_test_suite_id(test_suite_id)
         if not isinstance(raw_entry, dict):
             raise ValueError(
-                f"frameworks.yml entry for '{normalized_id}' must be a dictionary."
+                f"test_suites.yml entry for '{normalized_id}' must be a dictionary."
             )
         try:
             label = raw_entry["label"].strip()
@@ -1152,17 +1364,25 @@ def load_framework_registry() -> dict[str, FrameworkEntry]:
             text_color = raw_entry["text_color"].strip()
         except (KeyError, AttributeError) as exc:
             raise ValueError(
-                f"frameworks.yml entry for '{normalized_id}' must include string "
+                f"test_suites.yml entry for '{normalized_id}' must include string "
                 "'label', 'color', and 'text_color' fields."
             ) from exc
         if not label or not color or not text_color:
             raise ValueError(
-                f"frameworks.yml entry for '{normalized_id}' contains empty "
+                f"test_suites.yml entry for '{normalized_id}' contains empty "
                 "'label', 'color', or 'text_color' values."
             )
 
-        registry_entry: FrameworkEntry = {
+        entry_type = raw_entry.get("type")
+        entry_type = (
+            entry_type.strip()
+            if isinstance(entry_type, str) and entry_type.strip()
+            else "test_suite"
+        )
+
+        registry_entry: TestSuiteEntry = {
             "label": label,
+            "type": entry_type,
             "color": color,
             "text_color": text_color,
         }
@@ -1179,38 +1399,61 @@ def load_framework_registry() -> dict[str, FrameworkEntry]:
         tooltip = raw_entry.get("tooltip")
         if isinstance(tooltip, str) and tooltip.strip():
             registry_entry["tooltip"] = tooltip.strip()
+        for key in ("description", "project_url", "paper_url", "github"):
+            value = raw_entry.get(key)
+            if isinstance(value, str) and value.strip():
+                registry_entry[key] = value.strip()
 
         registry[normalized_id] = registry_entry
 
     return registry
 
 
-def get_framework_config(framework_id: str) -> FrameworkEntry:
+def get_test_suite_config(test_suite_id: str) -> TestSuiteEntry:
     """
-    Resolve framework metadata for badge and filter rendering.
+    Resolve test suite metadata for badge and filter rendering.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier from benchmark app metadata.
+    test_suite_id
+        Test suite identifier from benchmark app metadata.
 
     Returns
     -------
-    FrameworkEntry
-        Style, label, and optional URL metadata for the framework.
+    TestSuiteEntry
+        Style, label, and optional URL metadata for the test suite.
 
     Raises
     ------
     ValueError
-        If ``framework_id`` is empty or is not present in ``frameworks.yml``.
+        If ``test_suite_id`` is empty or is not present in ``test_suites.yml``.
     """
-    normalized_id = normalize_framework_id(framework_id)
-    registry = load_framework_registry()
+    normalized_id = normalize_test_suite_id(test_suite_id)
+    registry = load_test_suite_registry()
     try:
         return deepcopy(registry[normalized_id])
     except KeyError as exc:
         known_ids = ", ".join(sorted(registry))
         raise ValueError(
-            f"Unknown framework identifier '{normalized_id}'. "
-            f"Known framework IDs: {known_ids}."
+            f"Unknown test suite identifier '{normalized_id}'. "
+            f"Known test suite IDs: {known_ids}."
         ) from exc
+
+
+def test_suite_sort_key(test_suite_id: str) -> tuple[int, str]:
+    """
+    Sort key ordering test suites before papers, alphabetically by label within each.
+
+    Parameters
+    ----------
+    test_suite_id
+        Test suite identifier from benchmark app metadata.
+
+    Returns
+    -------
+    tuple[int, str]
+        Group rank (0 for test suites, 1 for papers) and lowercased label.
+    """
+    config = get_test_suite_config(test_suite_id)
+    is_paper = config.get("type") == "paper"
+    return (1 if is_paper else 0, config["label"].casefold())

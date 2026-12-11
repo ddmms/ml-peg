@@ -1,6 +1,201 @@
+aceff-2p0:
+  module: torchmdnet.calculators
+  class_name: TMDNETCalculator
+  datasets: null
+  additional_supported_elements: ["H", "B", "C", "N", "O", "F", "Si", "P", "S", "Cl", "Br", "I"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPPD
+  kwargs:
+    repo_id: "Acellera/AceFF-2.0"
+    filename: "aceff_v2.0.ckpt"
+    revision: "67ad6a3b06ee9b44cfbac3bc32117dd6276e9122"
+
+aimnet2:
+  module: aimnet.calculators
+  class_name: AIMNet2ASE
+  datasets: [AIMNet2]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M/def2-TZVPP
+  kwargs:
+    # Alias for ensemble member 0 (aimnet2-wb97m-d3_0), not the 4-member ensemble average.
+    model: "aimnet2"
+
+aimnet2-2025:
+  module: aimnet.calculators
+  class_name: AIMNet2ASE
+  datasets: [AIMNet2, AIMNet2-2025]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: B97-3c
+  kwargs:
+    # Alias for ensemble member 0 (aimnet2-b973c-2025-d3_0), not the 4-member ensemble average.
+    model: "aimnet2-2025"
+
+allegro-oam-l-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/Allegro-OAM-L-0.2.nequip.zip/content"
+
+allegro-oam-m-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/Allegro-OAM-M-0.2.nequip.zip/content"
+
+allegro-oam-s-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/Allegro-OAM-S-0.2.nequip.zip/content"
+
+allegro-omat24-l-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/Allegro-OMat24-L-0.2.nequip.zip/content"
+
+allegro-omat24-m-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/Allegro-OMat24-M-0.2.nequip.zip/content"
+
+allegro-omat24-s-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/Allegro-OMat24-S-0.2.nequip.zip/content"
+
+dpa-3p3-1M-omat:
+  module: deepmd.calculator
+  class_name: DP
+  device: null  # Unused: DP has no device argument
+  datasets: [OpenLAM-v1, OMAT, MPtrj, OC20, OC22, ODAC23, SPICE2]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: DPA-3.3-1M
+    head: Omat24
+
+dpa-4-nano-omat:
+  module: deepmd.calculator
+  class_name: DP
+  device: null  # Unused: DP has no device argument
+  datasets: [OMAT]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: DPA4-Nano-OMat24-v20260805
+
+dpa-4-neo-omat:
+  module: deepmd.calculator
+  class_name: DP
+  device: null  # Unused: DP has no device argument
+  datasets: [OMAT]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: DPA4-Neo-OMat24-v20260805
+
+dpa-4-plus-omat:
+  module: deepmd.calculator
+  class_name: DP
+  device: null  # Unused: DP has no device argument
+  datasets: [OMAT]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: DPA4-Plus-OMat24-v20260805
+
+grace-2l-omat:
+  module: tensorpotential.calculator
+  class_name: grace_fm
+  datasets: [OMAT]
+  level_of_theory: PBE
+  device: null  # Unused: grace_fm has no device argument
+  trained_on_dispersion: false
+  kwargs:
+    model: GRACE-2L-OMAT
+
+grace-2l-smax-omat-medium:
+  module: tensorpotential.calculator
+  class_name: grace_fm
+  datasets: [OMAT, SMAX]
+  level_of_theory: PBE
+  device: null  # Unused: grace_fm has no device argument
+  trained_on_dispersion: false
+  kwargs:
+    model: GRACE-2L-SMAX-OMAT-medium
+
+mace-matpes-r2scan:
+  module: mace.calculators
+  class_name: mace_mp
+  datasets: [MatPES-r2SCAN]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: r2SCAN
+  kwargs:
+    model: "mace-matpes-r2scan-0"
+  dispersion_kwargs:
+    xc: r2scan
+
+mace-mh-1-omat:
+  module: mace.calculators
+  class_name: mace_mp
+  datasets: [OMAT, OMol25, OC20, MatPES-PBE, MatPES-r2SCAN]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "mh-1"
+    head: omat_pbe
+
+mace-mh-1-omol:
+  module: mace.calculators
+  class_name: mace_mp
+  datasets: [OMAT, OMol25, OC20, MatPES-PBE, MatPES-r2SCAN]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPD
+  kwargs:
+    model: "mh-1"
+    head: omol
+
 mace-mp-0a:
   module: mace.calculators
   class_name: mace_mp
+  datasets: [MPtrj]
   device: "auto"
   trained_on_dispersion: false
   level_of_theory: PBE
@@ -10,6 +205,7 @@ mace-mp-0a:
 mace-mp-0b3:
   module: mace.calculators
   class_name: mace_mp
+  datasets: [MPtrj]
   device: "auto"
   trained_on_dispersion: false
   level_of_theory: PBE
@@ -19,48 +215,191 @@ mace-mp-0b3:
 mace-mpa-0:
   module: mace.calculators
   class_name: mace_mp
+  datasets: [MPtrj, sAlex]
   device: "auto"
   trained_on_dispersion: false
   level_of_theory: PBE
   kwargs:
     model: "medium-mpa-0"
 
+mace-off-23-L:
+  module: mace.calculators
+  class_name: mace_off
+  datasets: [SPICE]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: "ωB97M-D3(BJ)/def2-TZVPPD"
+  kwargs:
+    model: large
+
+mace-off-24-M:
+  module: mace.calculators
+  class_name: mace_off
+  datasets: [SPICE2]
+  device: "auto"
+  level_of_theory: "ωB97M-D3(BJ)/def2-TZVPPD"
+  trained_on_dispersion: true
+  kwargs:
+    model: "https://raw.githubusercontent.com/ACEsuit/mace-off/main/mace_off24/MACE-OFF24_medium.model"
+
 mace-omat-0:
   module: mace.calculators
   class_name: mace_mp
+  datasets: [OMAT]
   device: "auto"
   trained_on_dispersion: false
   level_of_theory: PBE
   kwargs:
     model: "medium-omat-0"
 
-mace-matpes-r2scan:
+mace-omol:
   module: mace.calculators
-  class_name: mace_mp
+  class_name: mace_omol
+  datasets: [OMol25]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPD
+  kwargs:
+    model: "extra_large"
+
+mace-polar-1-l:
+  module: mace.calculators
+  class_name: mace_polar
+  datasets: [OMol25]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V
+  kwargs:
+    model: "polar-1-l"
+
+mace-polar-1-m:
+  module: mace.calculators
+  class_name: mace_polar
+  datasets: [OMol25]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V
+  kwargs:
+    model: "polar-1-m"
+
+mace-polar-1-s:
+  module: mace.calculators
+  class_name: mace_polar
+  datasets: [OMol25]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V
+  kwargs:
+    model: "polar-1-s"
+
+mattersim-1M:
+  module: mattersim.forcefield
+  class_name: MatterSimCalculator
+  datasets: null
+  additional_supported_elements: ["H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Ac", "Th", "Pa", "U", "Np", "Pu"]
   device: "auto"
   trained_on_dispersion: false
-  level_of_theory: r2SCAN
+  level_of_theory: PBE
   kwargs:
-    model: "mace-matpes-r2scan-0"
-    head: "matpes_pbe"
-  dispersion_kwargs:
-    xc: r2scan
-    label: D4
+    load_path: "mattersim-v1.0.0-1m"
 
-# mace-mh-1-omat:
-#   module: mace.calculators
-#   class_name: mace_mp
-#   device: "auto"
-#   trained_on_dispersion: false
-#   level_of_theory: PBE
-#   kwargs:
-#     model: "mh-1"
-#     head: omat_pbe
+mattersim-5M:
+  module: mattersim.forcefield
+  class_name: MatterSimCalculator
+  datasets: null
+  additional_supported_elements: ["H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Ac", "Th", "Pa", "U", "Np", "Pu"]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    load_path: "mattersim-v1.0.0-5m"
+
+nequip-oam-l-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OAM-L-0.2.nequip.zip/content"
+
+nequip-oam-m-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OAM-M-0.2.nequip.zip/content"
+
+nequip-oam-s-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OAM-S-0.2.nequip.zip/content"
+
+nequip-oam-xl-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OAM-XL-0.2.nequip.zip/content"
+
+nequip-omat24-l-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OMat24-L-0.2.nequip.zip/content"
+
+nequip-omat24-m-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OMat24-M-0.2.nequip.zip/content"
+
+nequip-omat24-s-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OMat24-S-0.2.nequip.zip/content"
+
+nequip-omat24-xl-0p2:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OMat24-XL-0.2.nequip.zip/content"
 
 orb-v3-consv-inf-omat:
-  module: orb_models.inference.calculator
-  class_name: OrbCalc
-  device: "cpu"
+  module: orb_models.forcefield.inference.calculator
+  class_name: ORBCalculator
+  datasets: [OMAT]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  device: "auto"
   trained_on_dispersion: false
   level_of_theory: PBE
   kwargs:
@@ -68,140 +407,268 @@ orb-v3-consv-inf-omat:
 
 orb-v3-consv-omol:
   module: orb_models.forcefield.inference.calculator
-  class_name: OrbCalc
-  device: "cpu"
+  class_name: ORBCalculator
+  datasets: [OMol25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  device: "auto"
   trained_on_dispersion: true
-  level_of_theory: PBE
+  level_of_theory: ωB97M-V/def2-TZVPD
   kwargs:
     name: "orb_v3_conservative_omol"
 
-# mattersim-5M:
-#   module: mattersim.forcefield
-#   class_name: MatterSimCalculator
-#   device: "cpu"
-#   load_path: "mattersim-v1.0.0-5m"
-#   trained_on_dispersion: false
-#   level_of_theory: PBE
-
-# uma-s-1p1-omat:
-#   module: fairchem.core
-#   class_name: FAIRChemCalculator
-#   device: "cpu"
-#   level_of_theory: PBE
-#   trained_on_dispersion: false
-#   kwargs:
-#     model_name: "uma-s-1p1"
-#     task_name: "omat"
-
-# uma-m-1p1-omat:
-#   module: fairchem.core
-#   class_name: FAIRChemCalculator
-#   device: "cpu"
-#   level_of_theory: PBE
-#   trained_on_dispersion: false
-#   kwargs:
-#     model_name: "uma-m-1p1"
-#     task_name: "omat"
-
-# GRACE-2L-OAM:
-#   module: tensorpotential.calculator
-#   class_name: TPCalculator
-#   device: "cpu"
-#   trained_on_dispersion: false
-#   kwargs:
-#     model: "/Users/joehart/Desktop/0_Cambridge/0_MPhil_Scientific_Computing/MPhil_project/mlipx_testing/models/GRACE-2L-OAM_28Jan25"
-
-# MACE-OFF23(L):
-#   module: mace.calculators
-#   class_name: mace_off
-#   device: "auto"
-#   trained_on_dispersion: true
-#   kwargs:
-#     name: large
-
-# mace-omol:
-#   module: mace.calculators
-#   class_name: mace_omol
-#   device: "auto"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V/def2-TZVPD
-#   kwargs:
-#     model: "extra_large"
-
-# mace-mh-1-omol:
-#   module: mace.calculators
-#   class_name: mace_mp
-#   device: "auto"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V/def2-TZVPD
-#   kwargs:
-#     model: "mh-1"
-#     head: omol
-
-# uma-s-1p1-omol:
-#   module: fairchem.core
-#   class_name: FAIRChemCalculator
-#   device: "cpu"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V/def2-TZVPD
-#   kwargs:
-#     model_name: "uma-s-1p1"
-#     task_name: "omol"
-
-# uma-s-1p2-omol:
-#   module: fairchem.core
-#   class_name: FAIRChemCalculator
-#   device: "cpu"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V/def2-TZVPD
-#   kwargs:
-#     model_name: "uma-s-1p2"
-#     task_name: "omol"
-
-# uma-m-1p1-omol:
-#   module: fairchem.core
-#   class_name: FAIRChemCalculator
-#   device: "cpu"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V/def2-TZVPD
-#   kwargs:
-#     model_name: "uma-m-1p1"
-#     task_name: "omol"
+orb-v3-direct-inf-omat:
+  module: orb_models.forcefield.inference.calculator
+  class_name: ORBCalculator
+  datasets: [OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    name: "orb_v3_direct_inf_omat"
 
 pet-mad:
-  module: pet_mad.calculator
-  class_name: PETMADCalculator
-  device: "cpu"
+  module: upet.calculator
+  class_name: UPETCalculator
+  datasets: [MAD]
+  device: "auto"
   trained_on_dispersion: false
   level_of_theory: PBEsol
   kwargs:
-    version: "v1.0.2"
+    model: "pet-mad-s"
+    version: "1.0.2"
   dispersion_kwargs:
     xc: pbesol
 
-# mace-polar-1-s:
-#   module: mace.calculators
-#   class_name: mace_polar
-#   device: "cpu"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V
-#   kwargs:
-#     model: "polar-1-s"
+pet-mad-s-1p5:
+  module: upet.calculator
+  class_name: UPETCalculator
+  datasets: [OMAT, MAD-1p5]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: r2SCAN
+  kwargs:
+    model: "pet-mad-s"
+    version: "1.5.0"
+  dispersion_kwargs:
+    xc: r2scan
 
-# mace-polar-1-m:
-#   module: mace.calculators
-#   class_name: mace_polar
-#   device: "cpu"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V
-#   kwargs:
-#     model: "polar-1-m"
+pet-oam-xl:
+  module: upet.calculator
+  class_name: UPETCalculator
+  datasets: [MPtrj, sAlex, OMAT]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No"]
+  device: "auto"
+  trained_on_dispersion: False
+  level_of_theory: PBE
+  kwargs:
+    model: "pet-oam-xl"
+    version: "1.0.0"
 
-# mace-polar-1-l:
-#   module: mace.calculators
-#   class_name: mace_polar
-#   device: "cpu"
-#   trained_on_dispersion: true
-#   level_of_theory: ωB97M-V
-#   kwargs:
-#     model: "polar-1-l"
+sevennet-omni-mpa:
+  module: sevenn.calculator
+  class_name: SevenNetCalculator
+  datasets: [MPtrj, sAlex, MAD, MatPES-PBE, OMAT, OMol25, OC20, OC22, ODAC23, SPICE, QCML, MP-ALOE, MatPES-r2SCAN]
+  additional_supported_elements: ["Fr", "Ra", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "7net-omni"
+    modal: "mpa"
+
+# Original SO3LR checkpoint; explicitly avoid the package's Tauri default.
+so3lr-v1:
+  module: so3lr
+  class_name: So3lrCalculator
+  device: auto
+  trained_on_dispersion: true
+  additional_supported_elements: ["H", "C", "N", "O", "F", "P", "S", "Cl"]
+  level_of_theory: PBE0+MBD
+  kwargs:
+    model: so3lr
+    calculate_stress: true
+    lr_cutoff: 12.0
+    dispersion_energy_cutoff_lr_damping: 2.0
+    # GLP cannot allocate a cell list for large dilute cells, and JAX miscompiles
+    # its minimum-image update, so use explicit images for periodic structures.
+    neighbor_backend: exact
+
+tace-oam-7m:
+  module: tace.interface.ase
+  class_name: TACEAseCalc
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "TACE-OAM-7M"
+
+tace-oam-l:
+  module: tace.interface.ase
+  class_name: TACEAseCalc
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "TACE-OAM-L"
+
+tece-oam-rra-1p0:
+  module: tace.interface.ase
+  class_name: TACEAseCalc
+  datasets: [MPtrj, sAlex, OMAT]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "TECE-OAM-RRA-1.0"
+
+uma-m-1p1-omat:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OMC, ODAC25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  level_of_theory: PBE
+  trained_on_dispersion: false
+  kwargs:
+    model_name: "uma-m-1p1"
+    task_name: "omat"
+
+uma-m-1p1-omol:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OMC, ODAC25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPD
+  kwargs:
+    model_name: "uma-m-1p1"
+    task_name: "omol"
+
+uma-s-1p1-omat:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OMC, ODAC25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  level_of_theory: PBE
+  trained_on_dispersion: false
+  kwargs:
+    model_name: "uma-s-1p1"
+    task_name: "omat"
+
+uma-s-1p1-omc:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  # Full checkpoint training datasets; the selected OMC task uses OMC25.
+  datasets: [OMAT, OMol25, OC20, OMC, ODAC25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: PBE+D3
+  kwargs:
+    model_name: "uma-s-1p1"
+    task_name: "omc"
+
+uma-s-1p1-omol:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OMC, ODAC25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPD
+  kwargs:
+    model_name: "uma-s-1p1"
+    task_name: "omol"
+
+uma-s-1p2-omol:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPD
+  kwargs:
+    model_name: "uma-s-1p2"
+    task_name: "omol"
+
+uma-s-1p2p1-ft-d4rev:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-D4rev/def2-TZVPD
+  kwargs:
+    model_name: "uma-s-1p2p1-ft-d4rev"
+    task_name: "omol"
+    inference_settings: "nitro"
+
+uma-s-1p2p1-ft-r2scan:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26, MAD-1p6]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: r2SCAN
+  kwargs:
+    model_name: "uma-s-1p2p1-ft-r2scan"
+    task_name: "omat"
+    inference_settings: "nitro"
+  dispersion_kwargs:
+    xc: r2scan
+
+uma-s-1p2p1-omat:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model_name: "uma-s-1p2p1"
+    task_name: "omat"
+    inference_settings: "nitro"
+
+uma-s-1p2p1-omc:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  # Full checkpoint training datasets; the selected OMC task uses OMC25.
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: PBE+D3
+  kwargs:
+    model_name: "uma-s-1p2p1"
+    task_name: "omc"
+    inference_settings: "nitro"
+
+uma-s-1p2p1-omol:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: ωB97M-V/def2-TZVPD
+  kwargs:
+    model_name: "uma-s-1p2p1"
+    task_name: "omol"
+    inference_settings: "nitro"
+
+Vivace:
+  module: simpoly.vivace.calculator
+  class_name: MLFFCalculator
+  datasets: [OMol25, PolyCrop, PolyPack, PolyDiss]
+  device: "cuda"  # SimPoly only supports CUDA
+  trained_on_dispersion: true
+  level_of_theory: r2SCAN+D3
+  kwargs:
+    model_path: null

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -12,10 +11,6 @@ from ml_peg.app.utils.build_callbacks import (
     struct_from_scatter,
 )
 from ml_peg.app.utils.load import read_plot
-from ml_peg.models import current_models
-from ml_peg.models.get_models import get_model_names
-
-MODELS = get_model_names(current_models)
 
 BENCHMARK_NAME = "PLA15"
 DATA_PATH = APP_ROOT / "data" / "supramolecular" / "PLA15"
@@ -32,16 +27,11 @@ class PLA15App(BaseApp):
             id=f"{BENCHMARK_NAME}-figure",
         )
 
-        for model_name in MODELS:
-            model_dir = DATA_PATH / model_name
-            if model_dir.exists():
-                files = sorted(model_dir.glob("*.xyz"))
-                if files:
-                    structs = [
-                        f"/assets/supramolecular/PLA15/{model_name}/{path.name}"
-                        for path in files
-                    ]
-                    break
+        structs_dir = DATA_PATH / "mock"
+        structs = [
+            f"/assets/supramolecular/PLA15/mock/{path.name}"
+            for path in sorted(structs_dir.glob("*.xyz"))
+        ]
 
         plot_from_table_column(
             table_id=self.table_id,
@@ -83,18 +73,5 @@ def get_app() -> PLA15App:
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
         info_path=INFO_PATH,
-        framework_ids="mace-polar-1",
+        test_suite_ids="mace-polar-1",
     )
-
-
-if __name__ == "__main__":
-    # Create Dash app
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-
-    # Construct layout and register callbacks
-    pla15_app = get_app()
-    full_app.layout = pla15_app.layout
-    pla15_app.register_callbacks()
-
-    # Run app
-    full_app.run(port=8055, debug=True)

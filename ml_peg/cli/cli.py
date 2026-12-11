@@ -12,6 +12,7 @@ from ml_peg import __version__
 from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.cli.profile import register_profile_command
 
 
 def get_categories(root: Path, script_prefix: str) -> tuple[str, ...]:
@@ -134,26 +135,28 @@ def complete_models(ctx: Context, incomplete: str) -> list[str]:
 
     prefix, sep, last = incomplete.rpartition(",")
     head = f"{prefix}{sep}" if sep else ""
-    return [f"{head}{name}" for name in names if name.startswith(last)]
+    return [
+        f"{head}{name}" for name in names if name.startswith(last) and name not in head
+    ]
 
 
-def get_frameworks() -> tuple[str, ...]:
+def get_test_suites() -> tuple[str, ...]:
     """
-    Get available MLIP framework ids.
+    Get available MLIP test suite ids.
 
     Returns
     -------
     tuple[str, ...]
-        Tuple of "*" followed by sorted framework ids from the framework registry.
+        Tuple of "*" followed by sorted test suite ids from the test suite registry.
     """
-    frameworks = safe_load((APP_ROOT / "utils" / "frameworks.yml").read_text())
-    return ("*",) + tuple(sorted(frameworks))
+    test_suites = safe_load((APP_ROOT / "utils" / "test_suites.yml").read_text())
+    return ("*",) + tuple(sorted(test_suites))
 
 
 AnalysisCategories = Literal[(get_categories(ANALYSIS_ROOT, "analyse"))]
 AppCategories = Literal[(get_categories(APP_ROOT, "app"))]
 CalcCategories = Literal[(get_categories(CALCS_ROOT, "calc"))]
-Frameworks = Literal[(get_frameworks())]
+TestSuites = Literal[(get_test_suites())]
 
 
 app = Typer(
@@ -161,6 +164,8 @@ app = Typer(
     no_args_is_help=True,
     epilog="Try 'ml_peg COMMAND --help' for subcommand options",
 )
+
+register_profile_command(app)
 
 
 @app.command(name="app", help="Run application")
@@ -221,11 +226,12 @@ def run_dash_app(
     debug
         Whether to run with Dash debugging. Default is `True`.
     """
-    from ml_peg.models import models as ml_peg_models
+    from ml_peg import models as ml_peg_models
 
     # Overwrite current_models before it is imported elsewhere
     ml_peg_models.current_models = models
-    ml_peg_models.models_file = models_file
+    if models_file:
+        ml_peg_models.models_file = models_file
 
     from ml_peg.app.run_app import run_app
 
@@ -271,10 +277,10 @@ def run_calcs(
             autocompletion=complete_test,
         ),
     ] = "*",
-    framework: Annotated[
-        Frameworks,
+    test_suite: Annotated[
+        TestSuites,
         Option(
-            help="MLIP framework to run calculations for. Default is all frameworks.",
+            help="MLIP test suite to run calculations for. Default is all test suites.",
             case_sensitive=False,
         ),
     ] = "*",
@@ -286,9 +292,12 @@ def run_calcs(
     ] = False,
     run_slow: Annotated[
         bool, Option(help="Whether to run calculations labelled slow.")
-    ] = True,
+    ] = False,
     run_very_slow: Annotated[
         bool, Option(help="Whether to run calculations labelled very slow.")
+    ] = False,
+    run_multi_day: Annotated[
+        bool, Option(help="Whether to run calculations labelled multi-day.")
     ] = False,
     verbose: Annotated[
         bool, Option(help="Whether to run pytest with verbose and stdout printed.")
@@ -312,17 +321,19 @@ def run_calcs(
     test
         Test to run calculation for. Default is `*`, corresponding to all tests in the
         category.
-    framework
-        MLIP framework to run calculations for. Default is `*`, corresponding to all
-        frameworks.
+    test_suite
+        MLIP test suite to run calculations for. Default is `*`, corresponding to all
+        test suites.
     run_mock
         Whether to run mock calculations. Default is `True`.
     mock_only
         Whether to only run mock calculations, with no models. Default is `False`.
     run_slow
-        Whether to run slow calculations. Default is `True`.
+        Whether to run slow calculations. Default is `False`.
     run_very_slow
         Whether to run very slow calculations. Default is `False`.
+    run_multi_day
+        Whether to run multi-day calculations. Default is `False`.
     verbose
         Whether to run pytest with verbose and stdout printed. Default is `True`.
     """
@@ -337,13 +348,16 @@ def run_calcs(
         )
 
     if verbose:
-        options.extend(["-s", "-vvv"])
+        options.extend(["-s", "-vvv", "-rs"])
 
     if run_slow:
         options.extend(["--run-slow"])
 
     if run_very_slow:
         options.extend(["--run-very-slow"])
+
+    if run_multi_day:
+        options.extend(["--run-multi-day"])
 
     if run_mock:
         options.extend(["--run-mock"])
@@ -357,8 +371,8 @@ def run_calcs(
     if models_file:
         options.extend(["--models-file", models_file])
 
-    if framework != "*":
-        options.extend(["--framework", framework])
+    if test_suite != "*":
+        options.extend(["--test-suite", test_suite])
 
     # Parse any custom options to pytest
     options.extend(ctx.args)
@@ -398,13 +412,22 @@ def run_analysis(
             autocompletion=complete_test,
         ),
     ] = "*",
-    framework: Annotated[
-        Frameworks,
+    test_suite: Annotated[
+        TestSuites,
         Option(
-            help="MLIP framework to run analysis for. Default is all frameworks.",
+            help="MLIP test suite to run analysis for. Default is all test suites.",
             case_sensitive=False,
         ),
     ] = "*",
+    update: Annotated[
+        bool,
+        Option(
+            help=(
+                "Whether to update saved tables and plots, preserving results for "
+                "models not being analysed, rather than overwriting them."
+            ),
+        ),
+    ] = False,
     verbose: Annotated[
         bool, Option(help="Whether to run pytest with verbose and stdout printed.")
     ] = True,
@@ -424,9 +447,12 @@ def run_analysis(
     test
         Test to run analysis for. Default is `*`, corresponding to all tests in the
         category.
-    framework
-        MLIP framework to run analysis for. Default is `*`, corresponding to all
-        frameworks.
+    test_suite
+        MLIP test suite to run analysis for. Default is `*`, corresponding to all
+        test suites.
+    update
+        Whether to update saved tables and plots, preserving results for models not
+        being analysed, rather than overwriting them. Default is `False`.
     verbose
         Whether to run pytest with verbose and stdout printed. Default is `True`.
     """
@@ -442,7 +468,7 @@ def run_analysis(
         )
 
     if verbose:
-        options.extend(["-s", "-vvv"])
+        options.extend(["-s", "-vvv", "-rs"])
 
     if models:
         options.extend(["--models", models])
@@ -450,8 +476,11 @@ def run_analysis(
     if models_file:
         options.extend(["--models-file", models_file])
 
-    if framework != "*":
-        options.extend(["--framework", framework])
+    if test_suite != "*":
+        options.extend(["--test-suite", test_suite])
+
+    if update:
+        options.extend(["--update"])
 
     pytest.main(options)
 

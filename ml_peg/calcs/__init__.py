@@ -1,4 +1,4 @@
-"""Run calculations for testing framework."""
+"""Run calculations for test suite."""
 
 from __future__ import annotations
 

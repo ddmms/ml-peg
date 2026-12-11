@@ -21,7 +21,7 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
-D3_MODEL_NAMES = build_dispersion_name_map(MODELS)
+D3_MODEL_NAMES = build_dispersion_name_map()
 
 INTERVAL_PS = 0.1
 EQUILIB_TIME_PS = 500
@@ -52,6 +52,9 @@ INFO = get_struct_info(
     out_path=OUT_PATH,
     include_filenames=True,
 )
+
+# Reference values are experimental, so are known for every system
+REF_DENSITIES = [EXPERIMENTAL_DATA[label] for label in INFO["filenames"]]
 
 
 def compute_density(fname, density_col=13):
@@ -85,8 +88,8 @@ def compute_density(fname, density_col=13):
 @plot_parity(
     filename=OUT_PATH / "figure_water_density.json",
     title="Densities",
-    x_label="Predicted density / kcal/mol",
-    y_label="Reference density / kcal/mol",
+    x_label="Reference density / g/cm^3",
+    y_label="Predicted density / g/cm^3",
     hoverdata={
         "Labels": INFO["filenames"],
     },
@@ -100,24 +103,24 @@ def water_density() -> dict[str, list]:
     dict[str, list]
         Dictionary of all reference and predicted densities.
     """
-    results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
+    results = {"ref": list(REF_DENSITIES)} | {mlip: [] for mlip in MODELS}
 
     for model_name in MODELS:
-        for label in INFO["filenames"]:
-            atoms = Trajectory(CALC_PATH / model_name / f"{label}.traj")[-1]
+        structs_dir = OUT_PATH / model_name
+        structs_dir.mkdir(parents=True, exist_ok=True)
 
-            results[model_name].append(
-                compute_density(CALC_PATH / model_name / f"{label}.log")
-            )
-            if not ref_stored:
-                results["ref"].append(EXPERIMENTAL_DATA[label])
+        for label in INFO["filenames"]:
+            traj_path = CALC_PATH / model_name / f"{label}.traj"
+            log_path = CALC_PATH / model_name / f"{label}.log"
+            if not traj_path.exists() or not log_path.exists():
+                results[model_name].append(float("nan"))
+                continue
+
+            results[model_name].append(compute_density(log_path))
 
             # Write structures for app
-            structs_dir = OUT_PATH / model_name
-            structs_dir.mkdir(parents=True, exist_ok=True)
-            write(structs_dir / f"{label}.xyz", atoms)
-        ref_stored = True
+            write(structs_dir / f"{label}.xyz", Trajectory(traj_path)[-1])
+
     return results
 
 
@@ -168,7 +171,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_water_density(metrics: dict[str, dict]) -> None:
     """
     Run water density test.

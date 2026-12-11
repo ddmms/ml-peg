@@ -31,10 +31,10 @@ of structures. Models receive a score of 0, 0.5, or 1, based on whether the pred
 lowest and highest energy pairs match the reference predictions, and this is averaged
 for all 157 combinations.
 
-Computational cost
+Benchmark speed
 ------------------
 
-Low: tests are likely to take a couple of minutes to run on CPU.
+Fast: tests are likely to take a couple of minutes to run on CPU.
 
 Data availability
 -----------------
@@ -47,7 +47,9 @@ Input data:
   * R. Tran, J. Lan, M. Shuaibi, B. M. Wood, S. Goyal, A. Das, J. Heras-Domingo, A. Kolluru, A. Rizvi, N. Shoghi, A. Sriram, F. Therrien, J. Abed, O. Voznyy, E. H. Sargent, Z. Ulissi, and C. L. Zitnick, “The Open Catalyst 2022 (OC22) data set and challenges for oxide electro catalysts,” ACS Catal., vol.13, pp. 3066–3084, Mar. 2023.
 
 * Structures containing oxygen (O) and several transition metals (Co, Cr, Fe, Mn, Mo,
-  Ni, V and W) were exlcuded due to Hubbard U correction
+  Ni, V and W) were excluded due to Hubbard U correction, as analysed in:
+
+  * T. Warford, F. L. Thiemann, G. Csányi, "Better without U: impact of selective Hubbard U correction on foundational MLIPs," Machine Learning: Science and Technology, 2026, 7:035033. https://doi.org/10.1088/2632-2153/ae6be5
 
 Reference data:
 
@@ -73,10 +75,10 @@ energy is calculated by taking the difference between the energy of the surface 
 molecule and the sum of individual surface and molecule energies. This is compared to
 the reference adsorption energy, calculated in the same way.
 
-Computational cost
+Benchmark speed
 ------------------
 
-Very low: tests are likely to take less than a minute to run on CPU.
+Fast: tests are likely to take less than a minute to run on CPU.
 
 Data availability
 -----------------
@@ -119,10 +121,10 @@ MAE of adsorption energies
 For each adsorbate-surface reaction, the adsorption energy is calculated as the difference between the energy of the surface + molecule and the sum of individual surface and molecule energies. This is compared to the PBE reference
 adsorption energy from the CMR database.
 
-Computational cost
+Benchmark speed
 ------------------
 
-Low: tests are likely to take a couple of minutes to run on CPU.
+Fast: tests are likely to take a couple of minutes to run on CPU.
 
 Data availability
 -----------------
@@ -152,7 +154,31 @@ Performance in predicting adsorption energies for oxygen on elemental slabs.
 Metrics
 -------
 
-Adsorption energy error
+1. MAE
+
+Mean absolute error of the adsorption energy, over all elements.
+
+2. U MAE
+
+Mean absolute error of the adsorption energy, over elements commonly given a Hubbard U
+correction in GGA+U training data, such as the Materials Project (Co, Cr, Fe, Mn, Mo,
+Ni, V and W). The reference calculations are PBE throughout, without a Hubbard U
+correction, so this metric isolates the error for elements where models trained on
+GGA+U data are expected to carry a systematic offset. Excluded from the benchmark
+score, since these systems are also included in the MAE.
+
+The choice of elements, and the systematic offset this metric isolates, follow Warford et al. (see Data availability).
+
+3. non-U MAE
+
+Mean absolute error of the adsorption energy, over the remaining elements. Excluded
+from the benchmark score, since these systems are also included in the MAE.
+
+Selecting a model shows a periodic table of its signed adsorption energy error
+(predicted - reference) for each element, and selecting an element visualises the
+corresponding slab with the adsorbed oxygen. The periodic table uses a symlog
+colormap, so elements predicted well stay near the midpoint colour while the
+worst elements remain distinguishable from one another.
 
 For each slab, two single points are performed.
 The first is for the isolated slab and the second is the slab with
@@ -160,13 +186,17 @@ an oxygen placed on-top of the site furthest along the slab's normal
 direction. The distance between the oxygen and the site is that which
 minimizes the energy according to MACE-MatPES-r2SCAN.
 
-Computational cost
+Benchmark speed
 ------------------
 
-Very low: tests are likely to take less than a minute to run on CPU.
+Fast: tests are likely to take less than a minute to run on CPU.
 
 Data availability
 -----------------
+
+The benchmark data is from:
+
+* T. Warford, F. L. Thiemann, G. Csányi, "Better without U: impact of selective Hubbard U correction on foundational MLIPs," Machine Learning: Science and Technology, 2026, 7:035033. https://doi.org/10.1088/2632-2153/ae6be5
 
 Input data:
 
@@ -178,12 +208,10 @@ Input data:
 
 Reference data:
 
-* PBE single points are performed with the MatPESStatic set, with a cutoff energy of 520 eV.
+* PBE single points are performed with the MatPESStatic set, with a cutoff energy of 520 eV, using:
 
   * A. D. Kaplan, R. Liu, J. Qi, T. W. Ko, B. Deng, J. Riebesell, G. Ceder, K. A. Persson, S. P. Ong, "A Foundational Potential Energy Surface Dataset for Materials," arXiv preprint arXiv:2503.04070, 2025. https://doi.org/10.48550/arXiv.2503.04070
   * S. P. Ong, W. D. Richards, A. Jain, G. Hautier, M. Kocher, S. Cholia, D. Gunter, V. Chevrier, K. A. Persson, G. Ceder, "Python Materials Genomics (pymatgen): A Robust, Open-Source Python Library for Materials Analysis," Comput. Mater. Sci., 2013, 68, 314–319. https://doi.org/10.1016/j.commatsci.2012.10.028
-
-* Tran et al. relaxed the slabs using spin-polarized PBE calculations performed in VASP, with a cutoff energy of 400 eV.
 
 
 SBH17
@@ -205,11 +233,10 @@ One is of the clean surface with the adsorbate in the gas phase far from the sur
 the second is of the transition state structure with the adsorbate at the surface
 (minimum barrier geometry to dissociation and chemisorption).
 
-
-Computational cost
+Benchmark speed
 ------------------
 
-Very low: tests are likely to take less than a minute to run on CPU.
+Fast: tests are likely to take less than a minute to run on CPU.
 
 Data availability
 -----------------
@@ -251,10 +278,10 @@ effective binding energy and binding length (i.e. minimum of adsorption energy c
 each strain condition. This is compared to the reference binding energy & length,
 calculated in the same way.
 
-Computational cost
+Benchmark speed
 ------------------
 
-Very low: tests are likely to take less than a minute to run on CPU.
+Fast: tests are likely to take less than a minute to run on CPU.
 
 Data availability
 -----------------
@@ -263,9 +290,210 @@ Input data:
 
 * Structures were taken from:
 
-  * D. W. Lim, X. R. Advincula, W. C. Witt, F. L. Thiemann, C. Schran, “Revealing Strain Effects on the Graphene-Water Contact Angle Using a Machine Learning Potential,” *awaiting publication* (arXiv:2601.20134)
+  * D. W. Lim, X. R. Advincula, W. C. Witt, F. L. Thiemann, C. Schran, “Strain-Dependent Wetting of Graphene,” Chemical Science (2026). https://doi.org/10.1039/d6sc05377g
 
 Reference data:
 
 * Same as input data
 * PBE (with D3 dispersion correction), FHI-aims "intermediate" settings
+
+
+Cleavage Energy
+===============
+
+Summary
+-------
+
+Performance in predicting cleavage energies for 36,718 surface configurations
+across a wide range of materials and Miller indices.
+
+Metrics
+-------
+
+1. Cleavage energy MAE
+
+Accuracy of cleavage energy predictions compared to DFT reference values.
+
+For each surface, the cleavage energy is calculated as
+``(E_slab - thickness_ratio * E_bulk) / (2 * A)``, where ``E_slab`` and
+``E_bulk`` are single-point energies of the slab and the lattice-matched bulk
+unit cell, ``thickness_ratio`` is the number of bulk unit cells in the slab
+thickness, and ``A`` is the surface area. Results are reported in meV/A^2.
+The mean absolute error is computed over all 36,718 surfaces.
+
+2. Cleavage energy RMSE
+
+Root mean squared error of cleavage energy predictions across all surfaces.
+
+Benchmark speed
+------------------
+
+Medium: benchmark involves only single-point calculations, but for 36,718 slab-bulk pairs. Takes roughly 5-20 minutes on GPU or a few hours on CPUs.
+
+Data availability
+-----------------
+
+Input data:
+
+* Surface configurations were obtained from the Materials Project, covering
+  3,699 unique bulk materials with multiple Miller indices and terminations
+  per material. The original unfiltered data source is available at
+  Zenodo (DOI: 10.5281/zenodo.10381505).
+
+Reference data:
+
+* DFT cleavage energies calculated using PBE functional.
+
+Publication:
+
+* A. Mehdizadeh and P. Schindler, "Surface stability modeling with universal
+  machine learning interatomic potentials: a comprehensive cleavage energy
+  benchmarking study," AI for Science 1, 025002 (2025).
+  https://iopscience.iop.org/article/10.1088/3050-287X/ae1408
+
+
+Metal Surface Reconstructions
+=============================
+
+Summary
+-------
+
+Performance in the predicting surface energy and representing the surface reconstruction.
+
+Metrics
+-------
+
+For each slab, a geometry optimization (F_max = 0.05 eV/Å) is performed, where the bottom most layer is fixed. After that three metrics are evaluated:
+
+* Surface energy error (the surface energy is calculated with regard to the bulk and gas phase references)
+
+* Displacement with regard to the reference configuration
+
+* Energetic ranking (using the surface energy)
+
+Benchmark speed
+------------------
+
+Medium: tests are likely to take half an hour.
+
+Data availability
+-----------------
+
+Input data:
+
+* Stable and metastable Cu(111)O surface reconstructions.
+
+  * Zhu, B., Huang, Y., Lv, J., Huang, W., Lian, Z., Ouyang, R.,  Yang, F. "Dynamic Evolution and Transformation of Copper Oxides on Cu (111)." The Journal of Physical Chemistry C, 2025, 129(29), 13497-13504. https://doi.org/10.1021/acs.jpcc.5c03416
+
+* Stable and metastable Pd/Au reconstructions with C, O and N atoms.
+
+  * Vinogradova, O. V., Reuter, K., Bukas, V. J. "Trends of Pd3Au (111) alloy surface segregation in oxygen, carbon, and nitrogen environments." The Journal of Physical Chemistry C, 2023, 127(45), 22060-22066. https://doi.org/10.1021/acs.jpcc.3c05640
+
+Reference data:
+
+* PBE conjugate gradient geomerty optimizations are performed via VASP, with a cutoff energy of 500 eV.
+
+
+Copper water interface
+======================
+
+Summary
+-------
+
+Performance in reproducing the structure, dynamics and dipole fluctuations of liquid
+water at a Cu(111) surface, compared to ab initio molecular dynamics. The system is a
+four-layer Cu(111) slab (120 Cu atoms) in contact with 165 water molecules (615 atoms
+in total), periodic in the surface plane only.
+
+Metrics
+-------
+
+Each model is used to run Langevin NVT molecular dynamics at 330 K with a 1 fs
+timestep. Hydrogen atoms are given the mass of deuterium and the bottom two Cu layers
+are held fixed. The first 50 ps are discarded as equilibration, and the following
+300 ps are used for analysis, with frames stored every 2 fs.
+
+The cell and the bottom two Cu layers are fixed at the reference geometry, so the
+in-plane Cu lattice constant is imposed rather than chosen by the model. The top two
+layers relax freely, but a model that prefers a different lattice constant cannot
+relieve the resulting strain.
+
+The RDF, VDOS, VACF, density profile and integrated dipole profile metrics are curve
+similarity scores. For each curve ``f`` (e.g. one element pair's RDF), the model curve
+is interpolated onto the reference grid and the score is
+``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100 corresponds
+to perfect agreement. Each metric is the mean score over all curves of that type.
+
+1. RDF score
+
+Radial distribution functions for every element pair (Cu-Cu, Cu-O, Cu-H, O-O, O-H and
+H-H), computed up to half the shortest cell length.
+
+2. VDOS score
+
+Vibrational density of states for each element (Cu, O and H), obtained from the Fourier
+transform of the velocity autocorrelation function.
+
+3. VACF score
+
+Velocity autocorrelation function for each element (Cu, O and H), normalised to one at
+zero time. As VACFs can be negative, absolute values are used in the denominator of the
+score.
+
+4. Density score
+
+Distributions of O and H atoms along the surface normal, measured from the mean height
+of the top Cu layer in each frame (0.1 Å bins from -2 to 35 Å, each normalised to sum
+to one).
+
+5. Integrated dipole profile score
+
+The z-component of each water molecule's dipole is estimated with a point-charge model
+(-q on O and +q/2 on each H, with q = 0.5562 e), normalised by the surface area, and
+assigned to the height of its oxygen above the surface. The integrated profile at height
+z is the frame-averaged sum of the dipoles of all molecules below z, evaluated from 0 to
+35 Å.
+
+6. Dipole standard deviation error
+
+The total z-dipole of the water per unit surface area (e/Å) is calculated for every
+frame with the same point-charge model. The metric is the absolute difference between
+the standard deviation of this distribution and that of the reference.
+
+7. Fraction of breakdown candidates
+
+The fraction of frames whose total z-dipole per unit area lies outside the window
+-0.0197 to 0.0117 e/Å. Outside this window, the dipole is estimated to be large enough
+to close the band gap of the interfacial water, which signals the unphysical dipolar
+alignment (false metallisation) seen in short-ranged models.
+
+Benchmark speed
+---------------
+
+Very slow: 350,000 MD steps (350 ps at a 1 fs timestep) of a 615-atom system.
+Estimated runtime with ``mh-1-omol`` is approximately one day.
+
+Data availability
+-----------------
+
+Input data:
+
+* Copper water interface structure from Ab-Initio molecular dynamics using the PBE-D3 level in CP2K. See [1].
+
+Reference data:
+
+* Ab initio molecular dynamics of the same system, run with CP2K at the PBE-D3 level.
+  Section S1.0.1 of [1] does not specify the D3 damping variant.
+* The dipole window used for breakdown candidates, and the point-charge model, follow:
+
+  * [1] I. J. Parker, M. J. Hoffmann, W. J. Baldwin, S. Han, S. Gupta, K. D. Fong,
+    A. Michaelides, C. Schran, S. De, and G. Csányi, "False Metallization in
+    Short-Ranged Machine Learned Interatomic Potentials," arXiv preprint
+    arXiv:2603.04228, 2026. https://doi.org/10.48550/arXiv.2603.04228
+
+* RDF, VDOS and VACF analysis is adapted from:
+
+  * C. Schran, F. L. Thiemann, P. Rowe, E. A. Müller, O. Marsalek, and A. Michaelides,
+    "Machine learning potentials for complex aqueous systems made simple," Proc. Natl.
+    Acad. Sci. U.S.A., vol. 118, e2110077118, Sept. 2021.
+    https://doi.org/10.1073/pnas.2110077118

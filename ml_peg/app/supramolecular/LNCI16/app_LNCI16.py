@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -12,11 +11,7 @@ from ml_peg.app.utils.build_callbacks import (
     struct_from_scatter,
 )
 from ml_peg.app.utils.load import read_plot
-from ml_peg.models import current_models
-from ml_peg.models.get_models import get_model_names
 
-# Get all models
-MODELS = get_model_names(current_models)
 BENCHMARK_NAME = "LNCI16"
 DOCS_URL = (
     "https://ddmms.github.io/ml-peg/user_guide/benchmarks/supramolecular.html#lnci16"
@@ -36,9 +31,11 @@ class LNCI16App(BaseApp):
         )
 
         # Assets dir will be parent directory - individual files for each system
+        # Sorted to match the order systems are plotted in during analysis
+        structs_dir = DATA_PATH / "mock"
         structs = [
-            f"/assets/supramolecular/LNCI16/{MODELS[0]}/{i}.xyz"
-            for i in range(16)  # LNCI16 has 16 systems
+            f"/assets/supramolecular/LNCI16/mock/{struct_file.name}"
+            for struct_file in sorted(structs_dir.glob("*.xyz"))
         ]
 
         plot_from_table_column(
@@ -79,16 +76,3 @@ def get_app() -> LNCI16App:
         ],
         info_path=INFO_PATH,
     )
-
-
-if __name__ == "__main__":
-    # Create Dash app
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-
-    # Construct layout and register callbacks
-    lnci16_app = get_app()
-    full_app.layout = lnci16_app.layout
-    lnci16_app.register_callbacks()
-
-    # Run app
-    full_app.run(port=8053, debug=True)

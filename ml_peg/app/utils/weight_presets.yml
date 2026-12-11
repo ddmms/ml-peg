@@ -6,7 +6,7 @@ Materials:
   - Surfaces
   - NEBs
   - Physicality
-  - Defect
+  - Defects
 Molecules:
   - Molecular Systems
   - Molecular Reactions
@@ -29,6 +29,6 @@ Non-covalent:
   - Supramolecular Complexes
   - Molecular Crystals
   - Conformers
-Transition metals & lanthanides:
+Transition metals & f-block:
   - Transition metal complexes
-  - Lanthanides
+  - f-block

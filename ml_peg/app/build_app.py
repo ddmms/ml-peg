@@ -6,55 +6,80 @@ from importlib import import_module
 import warnings
 
 from dash import (
+    ALL,
+    MATCH,
     Dash,
     Input,
     Output,
+    State,
     callback,
-    clientside_callback,
     ctx,
     no_update,
 )
 from dash.dash_table import DataTable
-from dash.dcc import Dropdown, Interval, Link, Loading, Location, Store
+from dash.dcc import Interval, Link, Loading, Location, Store
 from dash.exceptions import PreventUpdate
-from dash.html import H1, H3, A, Br, Details, Div, Img, Span, Summary
+from dash.html import H1, H3, A, Br, Button, Details, Div, Img, Span, Summary
 from yaml import safe_load
 
-from ml_peg.analysis.utils.utils import calc_table_scores, get_table_style
 from ml_peg.app import APP_ROOT
 from ml_peg.app.filters import (
     get_element_filter,
     get_model_filter,
     register_element_filter_callbacks,
 )
+from ml_peg.app.utils.bug_report import register_bug_report_callbacks
+from ml_peg.app.utils.build_bibtex import build_bibtex_controls
 from ml_peg.app.utils.build_components import (
-    LINK_COLUMN_WIDTH,
+    build_benchmark_card,
+    build_collapse_controls,
     build_download_controls,
     build_faqs,
     build_footer,
     build_loading_summary_table,
     build_page_loading_spinner,
+    build_speed_panel,
+    build_summary_table,
     build_weight_components,
+    table_wrapper_style,
+)
+from ml_peg.app.utils.build_test_suites import (
+    build_test_suite_page_layout,
+    build_test_suite_summary_tables,
+    build_test_suite_views,
+)
+from ml_peg.app.utils.global_weights import build_global_weights
+from ml_peg.app.utils.model_order import (
+    build_model_order_controls,
+    register_model_order_callbacks,
 )
 from ml_peg.app.utils.onboarding import (
     build_onboarding_modal,
     register_onboarding_callbacks,
 )
 from ml_peg.app.utils.register_callbacks import (
-    register_benchmark_to_category_callback,
+    register_benchmark_to_group_callback,
     register_filter_loading_callback,
     register_filter_tables_callback,
 )
+from ml_peg.app.utils.search import (
+    build_search_box,
+    build_search_entries,
+    metric_metadata,
+    register_search_callbacks,
+)
+from ml_peg.app.utils.settings import register_settings_callbacks
+from ml_peg.app.utils.shell import STARTUP_MASK_POLL_MS, register_shell_callbacks
 from ml_peg.app.utils.storage import (
     build_header_controls,
     register_storage_callbacks,
 )
 from ml_peg.app.utils.utils import (
-    build_level_of_theory_warnings,
-    get_framework_config,
+    DEFAULT_COLORMAP,
+    default_weight_store_data,
     get_mlip_column_width,
-    load_model_registry_configs,
-    sig_fig_format,
+    get_test_suite_config,
+    test_suite_sort_key,
 )
 from ml_peg.app.utils.weight_presets import (
     build_weight_preset_selector,
@@ -62,6 +87,7 @@ from ml_peg.app.utils.weight_presets import (
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
+from ml_peg.utils.bibtex import BibTeXExport, collect_bibtex, combine_bibtex
 
 # Get all models
 MODELS = get_model_names(current_models)
@@ -81,15 +107,19 @@ def _nav_link_style(is_active: bool) -> dict[str, str]:
     dict[str, str]
         Style dictionary for the link.
     """
+    # Airbnb-style pill: the active item is a fully-rounded soft-blue pill;
+    # inactive items are transparent and round on hover (see theme.css
+    # .mlpeg-nav-link:hover). No left rule — the pill carries the state.
     return {
         "display": "block",
-        "padding": "6px 10px",
-        "borderRadius": "4px",
+        "padding": "9px 14px",
+        "marginBottom": "2px",
+        "borderRadius": "999px",
+        "fontSize": "13.5px",
         "textDecoration": "none",
-        "color": "#119DFF" if is_active else "#495057",
-        "fontWeight": "600" if is_active else "normal",
-        "backgroundColor": "#e8f4ff" if is_active else "transparent",
-        "borderLeft": ("3px solid #119DFF" if is_active else "3px solid transparent"),
+        "color": "var(--mlpeg-nav-active-fg)" if is_active else "var(--mlpeg-nav-fg)",
+        "fontWeight": "600" if is_active else "500",
+        "backgroundColor": "var(--mlpeg-nav-active-bg)" if is_active else "transparent",
     }
 
 
@@ -116,116 +146,46 @@ def _category_to_path(category_name: str) -> str:
     return f"/category/{slug}"
 
 
-def _framework_to_path(framework_id: str) -> str:
+def _test_suite_to_path(test_suite_id: str) -> str:
     """
-    Convert a framework identifier to a stable URL path.
+    Convert a test suite identifier to a stable URL path.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier to convert.
+    test_suite_id
+        Test suite identifier to convert.
 
     Returns
     -------
     str
-        URL path corresponding to framework.
+        URL path corresponding to test suite.
     """
     slug = "".join(
-        character.lower() if character.isalnum() else "-" for character in framework_id
+        character.lower() if character.isalnum() else "-" for character in test_suite_id
     )
     slug = "-".join(part for part in slug.split("-") if part)
     if not slug:
-        raise ValueError(f"Unable to construct path for framework {framework_id}")
-    return f"/framework/{slug}"
+        raise ValueError(f"Unable to construct path for test suite {test_suite_id}")
+    return f"/test-suite/{slug}"
 
 
-def _default_weight_store_data(table: DataTable) -> dict[str, float]:
+def _test_suite_sidebar_label(test_suite_id: str, label: str) -> Div:
     """
-    Build initial weight-store data for globally mounted summary tables.
+    Build a test suite sidebar label with an optional logo.
 
     Parameters
     ----------
-    table
-        Category-summary or overall-summary table whose configurable columns need
-        explicit stored weights when the page controls are rendered elsewhere.
-
-    Returns
-    -------
-    dict[str, float]
-        Weight mapping containing one entry for every non-reserved table column
-        (i.e. not Score etc).
-        This is used when the category and overall summary weight stores are
-        kept at the top level of the app, rather than inside an individual
-        page, so updates made from framework pages can still propagate even if
-        the corresponding category page is not open. For example, if a user
-        changes benchmark weights from the MLIP Arena page, the category
-        summary still needs a complete set of weights available so it can be
-        recomputed immediately. Missing values are filled with ``1.0`` so reset
-        and input-sync callbacks always see a complete dictionary in the
-        backing ``dcc.Store``.
-    """
-    reserved = {"MLIP", "Score", "id", "link"}
-    weights = dict(getattr(table, "weights", None) or {})
-    for column in table.columns:
-        column_id = column.get("id")
-        if column_id not in reserved:
-            weights.setdefault(column_id, 1.0)
-    return weights
-
-
-def _format_summary_column_header(column_id: str) -> str:
-    """
-    Format summary-table headers for more compact wrapping.
-
-    Non-static summary columns always place ``Score`` on its own line. Longer
-    multi-word titles are split across two title lines first, yielding a compact
-    three-line header.
-
-    Parameters
-    ----------
-    column_id
-        Summary-table column identifier.
-
-    Returns
-    -------
-    str
-        Header label with explicit newline breaks.
-    """
-    if column_id in {"MLIP", "Score"} or not column_id.endswith(" Score"):
-        return column_id
-
-    title = column_id.removesuffix(" Score")
-    if len(title) > 14 and " " in title:
-        words = title.split()
-        split_index = min(
-            range(1, len(words)),
-            key=lambda index: abs(
-                len(" ".join(words[:index])) - len(" ".join(words[index:]))
-            ),
-        )
-        title = "\n".join(
-            [" ".join(words[:split_index]), " ".join(words[split_index:])]
-        )
-    return f"{title}\nScore"
-
-
-def _framework_sidebar_label(framework_id: str, label: str) -> Div:
-    """
-    Build a framework sidebar label with an optional logo.
-
-    Parameters
-    ----------
-    framework_id
-        Framework identifier used to look up logo metadata.
+    test_suite_id
+        Test suite identifier used to look up logo metadata.
     label
-        Visible framework label shown in the sidebar.
+        Visible test suite label shown in the sidebar.
 
     Returns
     -------
     Div
         Sidebar label content with optional logo and text.
     """
-    config = get_framework_config(framework_id)
+    config = get_test_suite_config(test_suite_id)
     logo = config.get("logo")
     icon = config.get("icon")
     children = []
@@ -254,8 +214,8 @@ def _framework_sidebar_label(framework_id: str, label: str) -> Div:
 def build_sidebar(
     pathname: str | None,
     category_paths: dict[str, str],
-    framework_paths: dict[str, str] | None = None,
-    framework_labels: dict[str, str] | None = None,
+    test_suite_paths: dict[str, str] | None = None,
+    test_suite_labels: dict[str, str] | None = None,
 ) -> list[Details]:
     """
     Build sidebar navigation children with active-link highlighting.
@@ -266,10 +226,10 @@ def build_sidebar(
         Current URL pathname.
     category_paths
         Mapping of category name to its URL path.
-    framework_paths
-        Optional mapping of framework ID to its URL path.
-    framework_labels
-        Optional mapping of framework ID to display label.
+    test_suite_paths
+        Optional mapping of test suite ID to its URL path.
+    test_suite_labels
+        Optional mapping of test suite ID to display label.
 
     Returns
     -------
@@ -288,7 +248,7 @@ def build_sidebar(
                         "fontSize": "11px",
                         "textTransform": "uppercase",
                         "letterSpacing": "0.07em",
-                        "color": "#6c757d",
+                        "color": "var(--mlpeg-muted)",
                         "cursor": "pointer",
                     },
                 ),
@@ -299,7 +259,7 @@ def build_sidebar(
                             href="/",
                             style=_nav_link_style(summary_active),
                             className="sidebar-link",
-                        )
+                        ),
                     ]
                 ),
             ],
@@ -314,7 +274,7 @@ def build_sidebar(
                         "fontSize": "11px",
                         "textTransform": "uppercase",
                         "letterSpacing": "0.07em",
-                        "color": "#6c757d",
+                        "color": "var(--mlpeg-muted)",
                         "cursor": "pointer",
                     },
                 ),
@@ -334,32 +294,34 @@ def build_sidebar(
         ),
     ]
 
-    if framework_paths and framework_labels:
+    if test_suite_paths and test_suite_labels:
         sidebar_sections.append(
             Details(
                 [
                     Summary(
-                        "Frameworks",
+                        "Test Suites",
                         style={
                             "fontWeight": "600",
                             "fontSize": "11px",
                             "textTransform": "uppercase",
                             "letterSpacing": "0.07em",
-                            "color": "#6c757d",
+                            "color": "var(--mlpeg-muted)",
                             "cursor": "pointer",
                         },
                     ),
                     Div(
                         [
                             Link(
-                                _framework_sidebar_label(
-                                    framework_id, framework_labels[framework_id]
+                                _test_suite_sidebar_label(
+                                    test_suite_id, test_suite_labels[test_suite_id]
                                 ),
-                                href=framework_path,
-                                style=_nav_link_style(current_path == framework_path),
+                                href=test_suite_path,
+                                style=_nav_link_style(current_path == test_suite_path),
                                 className="sidebar-link",
                             )
-                            for framework_id, framework_path in framework_paths.items()
+                            for test_suite_id, test_suite_path in (
+                                test_suite_paths.items()
+                            )
                         ]
                     ),
                 ],
@@ -378,6 +340,7 @@ def get_all_tests(
     dict[str, dict[str, list[Div]]],
     dict[str, dict[str, DataTable]],
     dict[str, dict[str, str]],
+    dict[str, dict[str, str]],
 ]:
     """
     Get layout and register callbacks for all categories.
@@ -392,7 +355,8 @@ def get_all_tests(
     Returns
     -------
     tuple
-        Apps by test name, and layouts, tables, and framework IDs for all categories.
+        Apps by test name, and layouts, tables, test suite IDs, and display names
+        for all categories.
     """
     # Find Python files e.g. app_OC157.py in mlip_tesing.app module.
     # We will get the category from the parent's parent directory
@@ -401,7 +365,9 @@ def get_all_tests(
     apps = {}
     layouts = {}
     tables = {}
-    frameworks = {}
+    test_suites = {}
+    # Benchmark directory name -> app display name, which keys the summary columns
+    names: dict[str, dict[str, str]] = {}
 
     # Build all layouts, and register all callbacks to main app.
     for test in tests:
@@ -419,11 +385,13 @@ def get_all_tests(
             if category_name not in layouts:
                 layouts[category_name] = {}
                 tables[category_name] = {}
-                frameworks[category_name] = {}
+                test_suites[category_name] = {}
+                names[category_name] = {}
 
             layouts[category_name][test_app.name] = test_app.layout
             tables[category_name][test_app.name] = test_app.table
-            frameworks[category_name][test_app.name] = test_app.framework_ids
+            test_suites[category_name][test_app.name] = test_app.test_suite_ids
+            names[category_name][test_name] = test_app.name
 
         except FileNotFoundError as err:
             warnings.warn(
@@ -444,13 +412,37 @@ def get_all_tests(
             )
             continue
 
-    return apps, layouts, tables, frameworks
+    return apps, layouts, tables, test_suites, names
+
+
+def _collect_benchmark_speeds(
+    all_tables: dict[str, dict[str, DataTable]],
+) -> dict[str, str | None]:
+    """
+    Collect speeds by unique benchmark name.
+
+    Parameters
+    ----------
+    all_tables
+        Tables grouped by category and benchmark.
+
+    Returns
+    -------
+    dict[str, str | None]
+        Speed level for each benchmark name.
+    """
+    return {
+        test_name: getattr(table, "speed", None)
+        for tests in all_tables.values()
+        for test_name, table in tests.items()
+    }
 
 
 def build_category(
     all_layouts: dict[str, dict[str, list[Div]]],
     all_tables: dict[str, dict[str, DataTable]],
-    all_frameworks: dict[str, dict[str, str]],
+    all_test_suites: dict[str, dict[str, str]],
+    all_names: dict[str, dict[str, str]],
 ) -> tuple[
     dict[str, dict[str, object]],
     dict[str, DataTable],
@@ -466,20 +458,22 @@ def build_category(
         Layouts of all tests, grouped by category.
     all_tables
         Tables for all tests, grouped by category.
-    all_frameworks
-        Framework IDs for all tests, grouped by category.
+    all_test_suites
+        Test suite IDs for all tests, grouped by category.
+    all_names
+        Display name of each benchmark directory, grouped by category.
 
     Returns
     -------
     tuple
         Category view metadata, category summary tables, category weights, and all
-        discovered framework IDs.
+        discovered test suite IDs.
     """
     category_views = {}
     category_tables = {}
     category_weights = {}
     category_to_title = {}
-    framework_ids: set[str] = set()
+    test_suite_ids: set[str] = set()
 
     # `category` corresponds to the category's directory name
     # We will use the loaded `category_title` for IDs/dictionary keys returned
@@ -500,13 +494,29 @@ def build_category(
 
         category_to_title[category] = category_title
 
+        # Summary columns are keyed by display name, `benchmark_weights` by directory
+        display_names = all_names.get(category, {})
+        summary_weights = {
+            f"{display_names[key]} Score": value
+            for key, value in benchmark_weights.items()
+            if key in display_names
+        }
+
         # Build category summary table
         summary_table = build_summary_table(
             dict(sorted(all_tables[category].items())),
             table_id=f"{category_title}-summary-table",
             description=category_descrip,
-            weights={f"{key} Score": value for key, value in benchmark_weights.items()},
+            weights=summary_weights,
         )
+
+        # A category whose benchmarks are all zero-weighted has no score of its own,
+        # so it must not block the total score either.
+        benchmark_columns = {f"{name} Score" for name in all_tables[category]}
+        if benchmark_columns and all(
+            summary_weights.get(column, 1.0) == 0 for column in benchmark_columns
+        ):
+            category_weight = 0
 
         # Store category weight for overall summary
         category_weights[f"{category_title} Score"] = category_weight
@@ -523,13 +533,23 @@ def build_category(
 
         test_entries = []
         for test_name in sorted(all_layouts[category]):
-            test_framework_ids = all_frameworks[category][test_name]
-            framework_ids.update(test_framework_ids)
+            benchmark_test_suite_ids = all_test_suites[category][test_name]
+            test_suite_ids.update(benchmark_test_suite_ids)
+            table = all_tables[category][test_name]
             test_entries.append(
                 {
                     "name": test_name,
-                    "framework_ids": test_framework_ids,
+                    "description": getattr(table, "description", "") or "",
+                    "test_suite_ids": benchmark_test_suite_ids,
                     "layout": all_layouts[category][test_name],
+                    "key": test_name,
+                    "speed": getattr(table, "speed", None),
+                    "metric_metadata": metric_metadata(table),
+                    "bibtex": collect_bibtex(
+                        getattr(table, "citation_credits", None),
+                        benchmark_test_suite_ids,
+                        label=test_name,
+                    ),
                 }
             )
 
@@ -543,13 +563,16 @@ def build_category(
 
     # Register callback for all benchmark tables -> category table
     # Category summary table columns add "Score" to name for clarity
-    register_benchmark_to_category_callback(all_tables, category_to_title)
+    register_benchmark_to_group_callback(
+        all_tables, category_to_title, table_id_suffix="-summary-table"
+    )
 
-    return category_views, category_tables, category_weights, framework_ids
+    return category_views, category_tables, category_weights, test_suite_ids
 
 
 def build_category_page_layout(
     category_view: dict[str, object],
+    expand_pref: str | None = None,
 ) -> Div:
     """
     Build a category page layout.
@@ -558,6 +581,9 @@ def build_category_page_layout(
     ----------
     category_view
         Category metadata including summary table, controls, and benchmark layouts.
+    expand_pref
+        Persisted preference: ``"expanded"`` opens every card, ``"collapsed"``
+        closes every card, and ``None`` opens only the first card.
 
     Returns
     -------
@@ -570,8 +596,16 @@ def build_category_page_layout(
     weight_components = category_view["weight_components"]
     tests = category_view["tests"]
     benchmark_section = Div(
-        [test["layout"] for test in tests],
-        style={"display": "grid", "gap": "24px"},
+        [
+            build_benchmark_card(
+                test["name"],
+                test["layout"],
+                open_default=expand_pref == "expanded"
+                or (expand_pref is None and index == 0),
+            )
+            for index, test in enumerate(tests)
+        ],
+        className="mlpeg-benchmark-grid",
     )
 
     return Div(
@@ -579,13 +613,31 @@ def build_category_page_layout(
             H1(category_title),
             H3(category_description),
             Div(
-                [
-                    build_download_controls(summary_table.id, row=True),
-                    build_loading_summary_table(summary_table),
-                    Br(),
-                    weight_components,
-                ],
-                style={"width": "fit-content"},
+                build_bibtex_controls(
+                    combine_bibtex(
+                        test.get("bibtex", BibTeXExport()) for test in tests
+                    ),
+                    category_title,
+                    preview=True,
+                    heading=f"{category_title} bibliography",
+                    scope=f"Papers cited across all benchmarks in {category_title}.",
+                ),
+                className="mlpeg-category-bibliography",
+            ),
+            Div(
+                Div(
+                    Div(
+                        [
+                            build_download_controls(summary_table.id, row=True),
+                            build_loading_summary_table(summary_table),
+                            Br(),
+                            Div(weight_components, className="mlpeg-controls-panel"),
+                        ],
+                        style=table_wrapper_style(summary_table),
+                    ),
+                    className="mlpeg-table-scroll",
+                ),
+                className="mlpeg-summary-card",
             ),
             Div(
                 [
@@ -593,315 +645,28 @@ def build_category_page_layout(
                         style={
                             "width": "100%",
                             "height": "1px",
-                            "backgroundColor": "#a7adb3",
+                            "backgroundColor": "var(--mlpeg-divider)",
                         }
                     ),
                 ],
                 style={"margin": "32px 0 24px"},
             ),
+            build_collapse_controls(),
             benchmark_section,
         ]
     )
 
 
-def build_framework_views(
-    category_views: dict[str, dict[str, object]],
-    framework_ids: set[str],
-) -> dict[str, dict[str, object]]:
-    """
-    Build extra framework-focused page metadata for non-default frameworks.
-
-    Parameters
-    ----------
-    category_views
-        Category metadata including benchmark layout components.
-    framework_ids
-        All framework IDs discovered from benchmark apps.
-
-    Returns
-    -------
-    dict[str, dict[str, object]]
-        Mapping of framework ID to grouped benchmark layouts by category.
-    """
-    framework_views: dict[str, dict[str, object]] = {}
-    for framework_id in sorted(framework_ids):
-        if framework_id == "ml_peg":
-            continue
-
-        category_groups = []
-        for category_name, category_view in category_views.items():
-            tests = [
-                test["layout"]
-                for test in category_view["tests"]
-                if framework_id in test["framework_ids"]
-            ]
-            if tests:
-                category_groups.append({"category": category_name, "tests": tests})
-
-        if category_groups:
-            framework_views[framework_id] = {
-                "framework_id": framework_id,
-                "label": get_framework_config(framework_id)["label"],
-                "category_groups": category_groups,
-            }
-
-    return framework_views
-
-
-def build_framework_page_layout(framework_view: dict[str, object]) -> Div:
-    """
-    Build a framework-focused page containing benchmark sections only.
-
-    Parameters
-    ----------
-    framework_view
-        Framework page metadata with grouped benchmark layouts by category.
-
-    Returns
-    -------
-    Div
-        Framework page layout.
-    """
-    framework_label = framework_view["label"]
-    category_groups = framework_view["category_groups"]
-
-    sections = []
-    for group in category_groups:
-        sections.append(H3(group["category"], style={"marginTop": "26px"}))
-        sections.append(Div(group["tests"], style={"display": "grid", "gap": "24px"}))
-
-    return Div(
-        [
-            H1(f"{framework_label} Benchmarks"),
-            Div(
-                (
-                    "These benchmarks also remain in their category pages. "
-                    "Framework pages omit the category summary table and reuse the "
-                    "same benchmark controls, so weight and threshold edits stay in "
-                    "sync across both views."
-                ),
-                style={
-                    "fontSize": "13px",
-                    "fontStyle": "italic",
-                    "color": "#64748b",
-                    "marginTop": "8px",
-                    "marginBottom": "8px",
-                },
-            ),
-            *sections,
-        ]
-    )
-
-
-def build_summary_table(
-    tables: dict[str, DataTable],
-    table_id: str = "summary-table",
-    description: str | None = None,
-    weights: dict[str, float] | None = None,
-) -> DataTable:
-    """
-    Build summary table from a set of tables.
-
-    Parameters
-    ----------
-    tables
-        Dictionary of tables to be summarised.
-    table_id
-        ID of table being built. Default is 'summary-table'.
-    description
-        Description of summary table. Default is None.
-    weights
-        Weights for each column. Default is `None`, which sets all weights to 1.
-
-    Returns
-    -------
-    DataTable
-        Summary table with scores from tables being summarised.
-    """
-    summary_data = {}
-    category_columns = []  # Track all category columns
-    for category_name, table in tables.items():
-        # Prepare rows for all current models
-        if not summary_data:
-            summary_data = {model: {} for model in MODELS}
-
-        category_col = f"{category_name} Score"
-        category_columns.append(category_col)
-
-        table_name_map = getattr(table, "model_name_map", {}) or {}
-        for row in table.data:
-            # Category tables may include models not to be included
-            # Table headings are of the form "[category] Score"
-            # ``original_name`` refers to the original model identifier
-            # (no display suffix)
-            original_name = table_name_map.get(row["MLIP"], row["MLIP"])
-            if original_name in summary_data:
-                summary_data[original_name][category_col] = row["Score"]
-
-    # Ensure all models have entries for all category columns (None if missing)
-    data = []
-    for mlip in summary_data:
-        row = {"MLIP": mlip}
-        for category_col in category_columns:
-            row[category_col] = summary_data[mlip].get(category_col, None)
-        data.append(row)
-
-    data = calc_table_scores(data, weights=weights)
-
-    columns_headers = ("MLIP", "Score") + tuple(key + " Score" for key in tables)
-    if table_id == "summary-table":
-        display_headers = {
-            header: (
-                header
-                if header in {"MLIP", "Score"} or not header.endswith(" Score")
-                else "\n".join([*header.removesuffix(" Score").split(), "Score"])
-            )
-            for header in columns_headers
-        }
-    else:
-        display_headers = {
-            header: _format_summary_column_header(header) for header in columns_headers
-        }
-
-    columns = [
-        {"name": display_headers[header], "id": header} for header in columns_headers
-    ]
-    tooltip_header = {
-        header + " Score": table.description for header, table in tables.items()
-    }
-
-    for column in columns:
-        column_id = column["id"]
-        if column_id != "MLIP":
-            column["type"] = "numeric"
-            column["format"] = sig_fig_format()
-
-    style = get_table_style(data)
-    registry_configs = load_model_registry_configs()
-    row_models: list[str] = []
-    for row in data:
-        mlip = row.get("MLIP")
-        if isinstance(mlip, str) and mlip not in row_models:
-            row_models.append(mlip)
-    model_configs = {mlip: (registry_configs.get(mlip) or {}) for mlip in row_models}
-    model_levels = {
-        mlip: (model_configs[mlip].get("level_of_theory")) for mlip in row_models
-    }
-    warning_styles, tooltip_rows = build_level_of_theory_warnings(
-        data,
-        model_levels,
-        {},
-        model_configs,
-    )
-    style_with_warnings = style + warning_styles
-
-    summary_header_padding = 12 if table_id == "summary-table" else 24
-    header_cell_padding = "4px" if table_id == "summary-table" else "8px"
-    column_widths = {"MLIP": get_mlip_column_width(), "Score": 100}
-    for column_id in columns_headers:
-        if column_id in {"MLIP", "Score"}:
-            continue
-        longest_line = max(
-            len(line) for line in display_headers[column_id].splitlines()
-        )
-        column_widths[column_id] = min(
-            max(longest_line * 9 + summary_header_padding, 100), 150
-        )
-
-    style_cell_conditional = []
-    for column_id, width in column_widths.items():
-        col_width = f"{width}px"
-        alignment = "left" if column_id == "MLIP" else "center"
-        style_cell_conditional.append(
-            {
-                "if": {"column_id": column_id},
-                "width": col_width,
-                "minWidth": col_width,
-                "maxWidth": col_width,
-                "textAlign": alignment,
-            }
-        )
-
-    tooltip_header["Score"] = "Weighted average of scores (higher is better)"
-
-    # Per-model docs link, on the overall summary table only, rendered as an
-    # icon just after the model name. Its styling lives in
-    # ml_peg/app/data/utils/link_column.css (auto-loaded as a Dash asset);
-    # NaN/level-of-theory greying is kept off for the link column.
-    if table_id == "summary-table":
-        models_url = "https://ddmms.github.io/ml-peg/user_guide/models.html"
-        for row in data:
-            anchor = row.get("MLIP")
-            row["link"] = f"[🔗]({models_url}#{anchor})" if anchor else ""
-        columns.insert(1, {"id": "link", "name": "", "presentation": "markdown"})
-        style_cell_conditional.append(
-            {
-                "if": {"column_id": "link"},
-                "width": f"{LINK_COLUMN_WIDTH}px",
-                "minWidth": f"{LINK_COLUMN_WIDTH}px",
-                "maxWidth": f"{LINK_COLUMN_WIDTH}px",
-                "textAlign": "left",
-                "padding": "0",
-                "borderLeft": "none",
-            }
-        )
-        style_cell_conditional.append(
-            {"if": {"column_id": "MLIP"}, "borderRight": "none"}
-        )
-        style_with_warnings = style_with_warnings + [
-            {
-                "if": {"column_id": "link"},
-                "backgroundColor": "white",
-                "backgroundImage": "none",
-            }
-        ]
-
-    table = DataTable(
-        data=data,
-        columns=columns,
-        id=table_id,
-        markdown_options={"link_target": "_blank"},
-        sort_action="native",
-        style_data_conditional=style_with_warnings,
-        style_cell_conditional=style_cell_conditional,
-        style_header={
-            "whiteSpace": "pre-line",
-            "height": "auto",
-            "minHeight": "70px",
-            "textAlign": "center",
-            "verticalAlign": "middle",
-            "lineHeight": "1.4",
-            "padding": header_cell_padding,
-        },
-        style_header_conditional=[
-            {
-                "if": {"column_id": "MLIP"},
-                "textAlign": "left",
-            }
-        ],
-        tooltip_data=tooltip_rows,
-        tooltip_delay=100,
-        tooltip_duration=None,
-        tooltip_header=tooltip_header,
-        editable=False,
-        fill_width=False,
-    )
-    table.column_widths = column_widths
-    table.description = description
-    table.model_levels_of_theory = model_levels
-    table.metric_levels_of_theory = {}
-    table.model_configs = model_configs
-    table.weights = weights
-    return table
-
-
 def build_nav(
     full_app: Dash,
     category_views: dict[str, dict[str, object]],
-    framework_views: dict[str, dict[str, object]],
+    test_suite_views: dict[str, dict[str, object]],
     summary_table: DataTable,
     weight_components: Div,
     all_apps: dict[str, Dash],
+    benchmark_speeds: dict[str, str | None],
+    combined_test_suite_table: DataTable | None = None,
+    test_suite_weight_components: Div | None = None,
 ) -> None:
     """
     Build page layouts and sidebar navigation.
@@ -912,30 +677,35 @@ def build_nav(
         Full application with all sub-apps.
     category_views
         Category metadata required to render page content.
-    framework_views
-        Framework page metadata for extra grouped benchmark pages.
+    test_suite_views
+        Test suite page metadata for extra grouped benchmark pages.
     summary_table
         Summary table with score from each category.
     weight_components
         Weight sliders, text boxes and reset button.
     all_apps
         Dictionary of all test apps.
+    benchmark_speeds
+        Speed level of each benchmark, used for the summary cost panel.
+    combined_test_suite_table
+        Test suites summary table shown on the home page, or None when there are
+        no external test suites.
+    test_suite_weight_components
+        Weight controls for the combined test suite summary table, or None.
     """
     category_paths = {
         category_name: _category_to_path(category_name)
         for category_name in sorted(category_views)
     }
-    framework_order = sorted(
-        framework_views,
-        key=lambda framework_id: framework_views[framework_id]["label"],
-    )
-    framework_paths = {
-        framework_id: _framework_to_path(framework_id)
-        for framework_id in framework_order
+    # Test suites first, then papers, alphabetical by label within each
+    test_suite_order = sorted(test_suite_views, key=test_suite_sort_key)
+    test_suite_paths = {
+        test_suite_id: _test_suite_to_path(test_suite_id)
+        for test_suite_id in test_suite_order
     }
-    framework_labels = {
-        framework_id: framework_views[framework_id]["label"]
-        for framework_id in framework_order
+    test_suite_labels = {
+        test_suite_id: test_suite_views[test_suite_id]["label"]
+        for test_suite_id in test_suite_order
     }
 
     _summary_label_style = {
@@ -944,54 +714,30 @@ def build_nav(
         "fontSize": "11px",
         "textTransform": "uppercase",
         "letterSpacing": "0.07em",
-        "color": "#6c757d",
+        "color": "var(--mlpeg-muted)",
         "padding": "5px",
     }
-    cmap_selector = Details(
-        [
-            Summary("Colour scheme", style=_summary_label_style),
-            Div(
-                Dropdown(
-                    id="cmap-dropdown",
-                    options=[
-                        {"label": "Viridis (colourblind safe)", "value": "viridis_r"},
-                        {"label": "Blue-Red (colourblind safe)", "value": "coolwarm"},
-                        {
-                            "label": "Green-Red",
-                            "value": "RdYlGn_r",
-                        },
-                    ],
-                    value="viridis_r",
-                    clearable=False,
-                    persistence=True,
-                    persistence_type="local",
-                    persisted_props=["value"],
-                    style={"fontSize": "13px"},
-                ),
-                style={"padding": "8px 12px"},
-            ),
-        ],
-        style={"marginBottom": "8px", "fontSize": "13px"},
-    )
-
+    # The colour-scheme dropdown lives in the header settings panel now (see
+    # ml_peg.app.utils.settings); its sync callback below is unchanged.
     weight_preset_selector = build_weight_preset_selector(_summary_label_style)
 
     sidebar = Div(
-        id="sidebar-nav",
-        children=build_sidebar("/", category_paths, framework_paths, framework_labels),
-        style={
-            "width": "220px",
-            "overflowY": "auto",
-            "borderRight": "1px solid #dee2e6",
-            "padding": "12px",
-            "flexShrink": "0",
-            "backgroundColor": "#f8f9fa",
-        },
+        [
+            build_search_box(),
+            Div(
+                id="sidebar-nav",
+                children=build_sidebar(
+                    "/", category_paths, test_suite_paths, test_suite_labels
+                ),
+                **{"role": "navigation", "aria-label": "Benchmark navigation"},
+            ),
+        ],
+        className="mlpeg-sidebar",
     )
 
     path_to_category = {path: category for category, path in category_paths.items()}
-    path_to_framework = {
-        path: framework_id for framework_id, path in framework_paths.items()
+    path_to_test_suite = {
+        path: test_suite_id for test_suite_id, path in test_suite_paths.items()
     }
     category_state_stores = []
     for category_view in category_views.values():
@@ -1006,7 +752,28 @@ def build_nav(
                 Store(
                     id=f"{summary_table_component.id}-weight-store",
                     storage_type="session",
-                    data=_default_weight_store_data(summary_table_component),
+                    data=default_weight_store_data(summary_table_component),
+                ),
+            ]
+        )
+
+    # Computed + weight stores for each per-test-suite summary table
+    test_suite_state_stores = []
+    for test_suite_view in test_suite_views.values():
+        fw_table = test_suite_view.get("summary_table")
+        if fw_table is None:
+            continue
+        test_suite_state_stores.extend(
+            [
+                Store(
+                    id=f"{fw_table.id}-computed-store",
+                    storage_type="session",
+                    data=fw_table.data,
+                ),
+                Store(
+                    id=f"{fw_table.id}-weight-store",
+                    storage_type="session",
+                    data=default_weight_store_data(fw_table),
                 ),
             ]
         )
@@ -1019,12 +786,31 @@ def build_nav(
         Store(
             id="summary-table-weight-store",
             storage_type="session",
-            data=_default_weight_store_data(summary_table),
+            data=default_weight_store_data(summary_table),
         ),
-        Store(id="cmap-store", storage_type="local", data="viridis_r"),
+        Store(id="cmap-store", storage_type="local", data=DEFAULT_COLORMAP),
+        # NOTE: the no-flash script in run_app.py reads this store's value
+        # straight from localStorage under the key "theme-store" (dcc.Store
+        # persists local stores under their component id).
+        Store(id="theme-store", storage_type="local"),
+        # Zoom level as a percent (100 = default); like theme-store the no-flash
+        # script in run_app.py reads it from localStorage before first paint.
+        Store(id="zoom-store", storage_type="local"),
+        # Font choice (Inter/System); the no-flash script reads it before paint.
+        Store(id="font-store", storage_type="local"),
+        Store(id="bench-expand-store", storage_type="local"),
         *category_state_stores,
+        *test_suite_state_stores,
         *test_state_stores,
     ]
+    if combined_test_suite_table is not None:
+        global_state_stores.append(
+            Store(
+                id="test-suite-summary-table-weight-store",
+                storage_type="session",
+                data=default_weight_store_data(combined_test_suite_table),
+            )
+        )
 
     full_layout = [
         # Start-up mask: covers the page and tutorial with a spinner until the
@@ -1033,122 +819,110 @@ def build_nav(
         Div(
             [
                 Div(
-                    style={
-                        "width": "52px",
-                        "height": "52px",
-                        "border": "5px solid #d0ebff",
-                        "borderTopColor": "#119DFF",
-                        "borderRadius": "50%",
-                        "animation": "ml-peg-spin 0.8s linear infinite",
-                        "boxSizing": "border-box",
-                    },
+                    [
+                        Div(className="mlpeg-progress-arc"),
+                        Span(className="mlpeg-progress-num"),
+                    ],
+                    className="mlpeg-progress-ring",
                 ),
-                Div(
-                    "Loading ML-PEG…",
-                    style={
-                        "fontSize": "16px",
-                        "fontWeight": "600",
-                        "color": "#212529",
-                    },
-                ),
-                # Time-based progress bar: fills continuously over ~10s, easing
-                # toward ~95% (keyframe in loading.css; same single-element bar
-                # as the pre-hydration loader in dash_loading.css). It vanishes
-                # with the mask when ready, so it never reaches a fake 100%.
-                Div(
-                    style={
-                        "width": "200px",
-                        "height": "6px",
-                        "borderRadius": "3px",
-                        "background": (
-                            "linear-gradient(#119DFF, #119DFF) left center "
-                            "/ 5% 100% no-repeat, #d0ebff"
-                        ),
-                        "animation": "ml-peg-bar-fill 10s ease-out forwards",
-                    },
-                ),
+                Span("ML-PEG", className="mlpeg-loader-word"),
+                Div("Loading benchmarks…", className="mlpeg-loader-text"),
             ],
             id="startup-mask",
-            style={
-                "position": "fixed",
-                "top": "0",
-                "right": "0",
-                "bottom": "0",
-                "left": "0",
-                "display": "flex",
-                "flexDirection": "column",
-                "alignItems": "center",
-                "justifyContent": "center",
-                "gap": "14px",
-                "backgroundColor": "#ffffff",
-                "zIndex": "2100",  # Above the onboarding modal (2000).
-            },
+            className="mlpeg-loader",
         ),
-        Interval(id="startup-mask-poll", interval=250, n_intervals=0),
+        Interval(id="startup-mask-poll", interval=STARTUP_MASK_POLL_MS, n_intervals=0),
         build_onboarding_modal(),
-        build_header_controls(),
+        # Mobile navigation: a fixed hamburger toggles the off-canvas sidebar
+        # (styling + breakpoints in theme.css; toggle is the clientside callback
+        # below). Hidden on desktop via CSS.
+        Button(
+            "☰",
+            id="mobile-nav-toggle",
+            className="mlpeg-hamburger",
+            n_clicks=0,
+            **{"aria-label": "Toggle navigation menu"},
+        ),
+        Div(id="sidebar-scrim", n_clicks=0),
+        Store(id="mobile-nav-state", storage_type="memory"),
         Location(id="app-location", refresh=False),
         Store(
             id="summary-table-scores-store",
             storage_type="session",
         ),
+        *(
+            [Store(id="test-suite-summary-table-scores-store", storage_type="session")]
+            if combined_test_suite_table is not None
+            else []
+        ),
         Div(global_state_stores, style={"display": "none"}),
         Div(
             [
-                H1(
+                Div(
                     [
-                        Span(
-                            "ML-PEG",
-                            style={
-                                "display": "block",
-                                "fontSize": "1.0em",
-                                "fontWeight": "700",
-                                "letterSpacing": "-0.03em",
-                            },
+                        H1(
+                            [
+                                Span(
+                                    "ML-PEG",
+                                    style={
+                                        "display": "block",
+                                        "fontSize": "1.0em",
+                                        "fontWeight": "700",
+                                        "letterSpacing": "-0.03em",
+                                    },
+                                ),
+                                Span(
+                                    "Machine Learning Performance and "
+                                    "Extrapolation Guide",
+                                    className="mlpeg-subtitle",
+                                    style={
+                                        "display": "block",
+                                        "marginTop": "6px",
+                                        "fontSize": "0.54em",
+                                        "fontWeight": "500",
+                                        "letterSpacing": "0.01em",
+                                        "color": "var(--mlpeg-muted)",
+                                    },
+                                ),
+                                A(
+                                    "Read the documentation →",
+                                    href="https://ddmms.github.io/ml-peg/",
+                                    target="_blank",
+                                    rel="noopener noreferrer",
+                                    className="mlpeg-doclink",
+                                    style={
+                                        "display": "block",
+                                        "marginTop": "10px",
+                                        "fontSize": "0.5em",
+                                        "fontWeight": "600",
+                                        "color": "var(--mlpeg-accent)",
+                                        "textDecoration": "none",
+                                    },
+                                ),
+                            ],
+                            className="mlpeg-header",
                         ),
-                        Span(
-                            "Machine Learning Performance and Extrapolation Guide",
-                            style={
-                                "display": "block",
-                                "marginTop": "4px",
-                                "fontSize": "0.54em",
-                                "fontWeight": "500",
-                                "letterSpacing": "0.01em",
-                                "color": "#6c757d",
-                            },
-                        ),
-                        A(
-                            "📖 Read the documentation →",
-                            href="https://ddmms.github.io/ml-peg/",
-                            target="_blank",
-                            rel="noopener noreferrer",
-                            style={
-                                "display": "block",
-                                "marginTop": "6px",
-                                "fontSize": "0.5em",
-                                "fontWeight": "600",
-                                "color": "#119DFF",
-                                "textDecoration": "none",
-                            },
-                        ),
+                        build_header_controls(global_state_stores),
                     ],
-                    style={
-                        "padding": "12px 16px 16px",
-                        "margin": "0",
-                        "borderBottom": "1px solid #dee2e6",
-                        "color": "#212529",
-                        "lineHeight": "1.05",
-                    },
+                    className="mlpeg-topbar",
                 ),
                 Div(
                     [
                         sidebar,
                         Div(
                             [
-                                get_model_filter(MODELS),
-                                cmap_selector,
-                                weight_preset_selector,
-                                get_element_filter(),
+                                Div(
+                                    [
+                                        get_model_filter(MODELS),
+                                        weight_preset_selector,
+                                        build_global_weights(
+                                            summary_table, category_views
+                                        ),
+                                        get_element_filter(),
+                                        build_model_order_controls(),
+                                    ],
+                                    className="mlpeg-controls-toolbar",
+                                ),
                                 Store(
                                     id="selected-models-store",
                                     storage_type="session",
@@ -1158,6 +932,17 @@ def build_nav(
                                     id="summary-table-computed-store",
                                     storage_type="session",
                                     data=summary_table.data,
+                                ),
+                                *(
+                                    [
+                                        Store(
+                                            id="test-suite-summary-table-computed-store",
+                                            storage_type="session",
+                                            data=combined_test_suite_table.data,
+                                        )
+                                    ]
+                                    if combined_test_suite_table is not None
+                                    else []
                                 ),
                                 Store(
                                     id="filter-recompute-done",
@@ -1169,6 +954,7 @@ def build_nav(
                                     custom_spinner=build_page_loading_spinner(),
                                     target_components={"page-content": "children"},
                                     show_initially=False,
+                                    delay_show=150,
                                     delay_hide=300,
                                     overlay_style={
                                         "visibility": "visible",
@@ -1180,10 +966,11 @@ def build_nav(
                                     },
                                 ),
                             ],
-                            style={"flex": "1", "padding": "16px 16px"},
+                            className="mlpeg-content",
+                            **{"role": "main"},
                         ),
                     ],
-                    style={"display": "flex", "minHeight": "0", "flex": "1"},
+                    className="mlpeg-body",
                 ),
             ],
             style={
@@ -1198,29 +985,24 @@ def build_nav(
 
     full_app.layout = Div(
         full_layout,
-        style={"display": "flex", "flexDirection": "column", "minHeight": "100vh"},
+        className="mlpeg-shell",
+        # Shared MLIP column width (same for every table) → drives the sticky
+        # "link" column's left offset in theme.css. Set here so CSS inherits it.
+        style={"--mlip-col-w": f"{get_mlip_column_width()}px"},
     )
 
-    # Hide the start-up mask once the page has rendered, or after a timeout as
-    # a safety net, then stop polling. Clientside, so it adds no server load.
-    # (The progress bar fills via a CSS animation, not this callback.)
-    clientside_callback(
-        """
-        function(n) {
-            var nu = window.dash_clientside.no_update;
-            var ready = document.querySelector('#page-content table tbody tr');
-            if (ready || n > 40) {
-                return [{'display': 'none'}, true];
-            }
-            return [nu, nu];
-        }
-        """,
-        Output("startup-mask", "style"),
-        Output("startup-mask-poll", "disabled"),
-        Input("startup-mask-poll", "n_intervals"),
-    )
-
+    # Shell clientside callbacks (start-up mask + mobile nav) live in shell.py to
+    # keep this module short; see register_shell_callbacks for details.
+    register_shell_callbacks()
     register_storage_callbacks()
+    register_settings_callbacks()
+    register_model_order_callbacks()
+    register_bug_report_callbacks(global_state_stores)
+    register_search_callbacks(
+        build_search_entries(
+            category_paths, test_suite_paths, test_suite_labels, category_views
+        )
+    )
 
     @callback(
         Output("model-filter-checklist", "value"),
@@ -1288,15 +1070,15 @@ def build_nav(
         trigger_id = ctx.triggered_id
 
         if trigger_id in (None, "cmap-store"):
-            selected = stored_cmap or "viridis_r"
+            selected = stored_cmap or DEFAULT_COLORMAP
             return selected, no_update
         if trigger_id == "cmap-dropdown":
-            selected = cmap_name or "viridis_r"
+            selected = cmap_name or DEFAULT_COLORMAP
             return selected, selected
         raise PreventUpdate
 
     register_weight_preset_callbacks(
-        summary_table, _default_weight_store_data(summary_table)
+        summary_table, default_weight_store_data(summary_table)
     )
 
     @callback(
@@ -1320,13 +1102,173 @@ def build_nav(
         """
         return pathname in (None, "", "/", "/summary")
 
+    # Global lookup of every benchmark's precomputed layout, keyed by display
+    # name, so the lazy-mount callback can inject a card's body on demand.
+    benchmark_layouts: dict[str, object] = {}
+    for category_view in category_views.values():
+        for test in category_view["tests"]:
+            benchmark_layouts[test["name"]] = test["layout"]
+
+    @callback(
+        Output({"type": "bench-body", "index": MATCH}, "children"),
+        Output({"type": "bench-toggle", "index": MATCH}, "className"),
+        Output({"type": "bench-toggle", "index": MATCH}, "aria-expanded"),
+        Input({"type": "bench-toggle", "index": MATCH}, "n_clicks"),
+        State({"type": "bench-toggle", "index": MATCH}, "aria-expanded"),
+        prevent_initial_call=True,
+    )
+    def toggle_benchmark(n_clicks: int, expanded: str) -> tuple[object, str, str]:
+        """
+        Mount a benchmark card's body on expand and unmount it on collapse.
+
+        Parameters
+        ----------
+        n_clicks
+            Click count on the card header (unused; presence triggers the toggle).
+        expanded
+            The header's current ``aria-expanded`` value.
+
+        Returns
+        -------
+        tuple[object, str, str]
+            New body children, the header className reflecting the state, and the
+            matching ``aria-expanded`` value.
+        """
+        key = ctx.triggered_id["index"]
+        if expanded == "true":
+            return None, "mlpeg-bench-header", "false"
+        return (
+            benchmark_layouts.get(key),
+            "mlpeg-bench-header mlpeg-bench-header--open",
+            "true",
+        )
+
+    @callback(
+        Output({"type": "bench-body", "index": ALL}, "children", allow_duplicate=True),
+        Output(
+            {"type": "bench-toggle", "index": ALL}, "className", allow_duplicate=True
+        ),
+        Output(
+            {"type": "bench-toggle", "index": ALL},
+            "aria-expanded",
+            allow_duplicate=True,
+        ),
+        Input("bench-open-request", "data"),
+        State({"type": "bench-toggle", "index": ALL}, "id"),
+        State({"type": "bench-toggle", "index": ALL}, "aria-expanded"),
+        prevent_initial_call=True,
+    )
+    def open_benchmark_from_search(
+        request: dict[str, object] | None,
+        toggle_ids: list[dict[str, str]],
+        expanded: list[str],
+    ) -> tuple[list[object], list[str], list[str]]:
+        """
+        Expand the benchmark card named by a search-result jump.
+
+        Unlike the per-card toggle this states a desired outcome rather than
+        flipping the current one, so repeated requests for the same card are
+        harmless: a single selection can trigger the jump more than once.
+
+        Parameters
+        ----------
+        request
+            Jump request holding the target card's display ``name``.
+        toggle_ids
+            Pattern-matching ids of every card header on the page.
+        expanded
+            Each header's current ``aria-expanded`` value.
+
+        Returns
+        -------
+        tuple[list[object], list[str], list[str]]
+            Body children, header classNames and ``aria-expanded`` values, left
+            unchanged for every card except the requested one.
+
+        Raises
+        ------
+        PreventUpdate
+            If no card matches, or the requested card is already open.
+        """
+        name = (request or {}).get("name")
+        bodies: list[object] = [no_update] * len(toggle_ids)
+        classes: list[str] = [no_update] * len(toggle_ids)
+        aria: list[str] = [no_update] * len(toggle_ids)
+
+        for index, toggle_id in enumerate(toggle_ids):
+            if toggle_id["index"] != name or expanded[index] == "true":
+                continue
+            bodies[index] = benchmark_layouts.get(toggle_id["index"])
+            classes[index] = "mlpeg-bench-header mlpeg-bench-header--open"
+            aria[index] = "true"
+            return bodies, classes, aria
+
+        raise PreventUpdate
+
+    @callback(
+        Output({"type": "bench-body", "index": ALL}, "children", allow_duplicate=True),
+        Output(
+            {"type": "bench-toggle", "index": ALL}, "className", allow_duplicate=True
+        ),
+        Output(
+            {"type": "bench-toggle", "index": ALL},
+            "aria-expanded",
+            allow_duplicate=True,
+        ),
+        Output("bench-expand-store", "data"),
+        Input("collapse-all-benchmarks", "n_clicks"),
+        State({"type": "bench-body", "index": ALL}, "id"),
+        prevent_initial_call=True,
+    )
+    def collapse_all_benchmarks(
+        collapse_clicks: int,
+        body_ids: list[dict[str, str]],
+    ) -> tuple[list[object], list[str], list[str], str]:
+        """
+        Collapse every benchmark card on the current page.
+
+        Also records the choice in ``bench-expand-store`` so it applies as the
+        on-load preference for other pages. Per-card toggles deliberately do
+        not write the store — it is a preference, not a mirror of every card.
+
+        Parameters
+        ----------
+        collapse_clicks
+            Click count on the "Collapse all" button.
+        body_ids
+            Pattern-matching ids of every card body on the page.
+
+        Returns
+        -------
+        tuple[list[object], list[str], list[str], str]
+            New body children, header classNames, the matching ``aria-expanded``
+            values, and the persisted preference.
+        """
+        if collapse_clicks:
+            return (
+                [None] * len(body_ids),
+                ["mlpeg-bench-header"] * len(body_ids),
+                ["false"] * len(body_ids),
+                "collapsed",
+            )
+        raise PreventUpdate
+
+    # Cache built category/test-suite page layouts. The router previously rebuilt
+    # the whole page (summary table + every benchmark card) on every navigation;
+    # the views are fixed after build, so a layout only depends on (kind, name,
+    # expansion preference) — at most three entries per page. Makes repeat
+    # navigation instant without merging the default and collapsed states.
+    page_layout_cache: dict[tuple[str, str, str | None], Div] = {}
+
     @callback(
         Output("page-content", "children"),
         Output("sidebar-nav", "children"),
         Input("app-location", "pathname"),
+        State("bench-expand-store", "data"),
     )
     def select_page(
         pathname: str | None,
+        expand_pref: str | None,
     ) -> tuple[Div, list[Details]]:
         """
         Select page contents to be displayed.
@@ -1335,78 +1277,121 @@ def build_nav(
         ----------
         pathname
             Current URL pathname.
+        expand_pref
+            Persisted benchmark expansion preference ("expanded", "collapsed"
+            or ``None``).
 
         Returns
         -------
         Div
             Summary or category contents to be displayed.
         """
+        if expand_pref not in ("expanded", "collapsed"):
+            expand_pref = None
         sidebar_children = build_sidebar(
-            pathname, category_paths, framework_paths, framework_labels
+            pathname, category_paths, test_suite_paths, test_suite_labels
         )
 
         if pathname in (None, "", "/", "/summary"):
             summary_counts = (
                 f"{len(category_views)} categories · {len(all_apps)} benchmarks"
+                f" · {len(test_suite_views)} test suites"
             )
             return Div(
                 [
                     H1("Categories Summary"),
+                    build_bibtex_controls(
+                        combine_bibtex(
+                            test.get("bibtex", BibTeXExport())
+                            for view in category_views.values()
+                            for test in view["tests"]
+                        ),
+                        "all-benchmarks",
+                        scope="References for all benchmarks, regardless of filters.",
+                    ),
                     Div(
                         summary_counts,
-                        style={
-                            "fontSize": "14px",
-                            "fontWeight": "600",
-                            "color": "#212529",
-                            "backgroundColor": "#f1f3f5",
-                            "border": "1px solid #dee2e6",
-                            "borderRadius": "6px",
-                            "padding": "8px 14px",
-                            "marginBottom": "12px",
-                            "width": "fit-content",
-                        },
+                        className="mlpeg-chip",
                     ),
                     Div(
                         "Scores range from 0 (worst) to 1 (best).",
-                        style={
-                            "fontSize": "14px",
-                            "fontWeight": "600",
-                            "color": "#212529",
-                            "backgroundColor": "#e8f4fd",
-                            "border": "1px solid #bee3f8",
-                            "borderRadius": "6px",
-                            "padding": "8px 14px",
-                            "marginBottom": "16px",
-                            "width": "fit-content",
-                        },
+                        className="mlpeg-chip",
                     ),
                     Div(
-                        [
-                            build_download_controls(summary_table.id, row=True),
-                            build_loading_summary_table(summary_table),
-                            Br(),
-                            weight_components,
-                        ],
-                        style={"width": "fit-content"},
+                        Div(
+                            Div(
+                                [
+                                    build_download_controls(summary_table.id, row=True),
+                                    build_loading_summary_table(summary_table),
+                                    Br(),
+                                    Div(
+                                        weight_components,
+                                        className="mlpeg-controls-panel",
+                                    ),
+                                ],
+                                style=table_wrapper_style(summary_table),
+                            ),
+                            className="mlpeg-table-scroll",
+                        ),
+                        className="mlpeg-summary-card",
                     ),
+                    *(
+                        [
+                            H1(
+                                "Test Suites Summary",
+                                style={"marginTop": "32px"},
+                            ),
+                            Div(
+                                Div(
+                                    Div(
+                                        [
+                                            build_download_controls(
+                                                combined_test_suite_table.id, row=True
+                                            ),
+                                            build_loading_summary_table(
+                                                combined_test_suite_table
+                                            ),
+                                            Br(),
+                                            Div(
+                                                test_suite_weight_components,
+                                                className="mlpeg-controls-panel",
+                                            ),
+                                        ],
+                                        style=table_wrapper_style(
+                                            combined_test_suite_table
+                                        ),
+                                    ),
+                                    className="mlpeg-table-scroll",
+                                ),
+                                className="mlpeg-summary-card",
+                            ),
+                        ]
+                        if combined_test_suite_table is not None
+                        else []
+                    ),
+                    build_speed_panel(benchmark_speeds, title_font_size="32px"),
                     build_faqs(),
                 ]
             ), sidebar_children
 
-        selected_framework = path_to_framework.get(pathname)
-        if selected_framework is not None:
-            return (
-                Div([build_framework_page_layout(framework_views[selected_framework])]),
-                sidebar_children,
-            )
+        selected_test_suite = path_to_test_suite.get(pathname)
+        if selected_test_suite is not None:
+            key = ("test_suite", selected_test_suite, expand_pref)
+            if key not in page_layout_cache:
+                page_layout_cache[key] = build_test_suite_page_layout(
+                    test_suite_views[selected_test_suite], expand_pref
+                )
+            return Div([page_layout_cache[key]]), sidebar_children
 
         selected_category = path_to_category.get(pathname)
         if selected_category is None:
             return Div([H3("Page not found")]), sidebar_children
-        return (
-            Div([build_category_page_layout(category_views[selected_category])]),
-            sidebar_children,
-        )
+        key = ("category", selected_category, expand_pref)
+        if key not in page_layout_cache:
+            page_layout_cache[key] = build_category_page_layout(
+                category_views[selected_category], expand_pref
+            )
+        return Div([page_layout_cache[key]]), sidebar_children
 
 
 def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None:
@@ -1423,7 +1408,7 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
         Test to build app for. Default is `*`, corresponding to all tests.
     """
     # Get layouts and tables for each test, grouped by categories
-    all_apps, all_layouts, all_tables, all_frameworks = get_all_tests(
+    all_apps, all_layouts, all_tables, all_test_suites, all_names = get_all_tests(
         category=category, test=test
     )
 
@@ -1435,10 +1420,40 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
     register_filter_loading_callback()
 
     # Combine tests into categories and create category summary
-    cat_views, cat_tables, cat_weights, framework_ids = build_category(
-        all_layouts, all_tables, all_frameworks
+    cat_views, cat_tables, cat_weights, test_suite_ids = build_category(
+        all_layouts, all_tables, all_test_suites, all_names
     )
-    framework_views = build_framework_views(cat_views, framework_ids)
+    test_suite_views = build_test_suite_views(cat_views, test_suite_ids)
+    # Build per-test-suite summary tables and the combined test suite summary
+    test_suite_tables, test_suite_grouping = build_test_suite_summary_tables(
+        all_tables, all_test_suites, test_suite_views
+    )
+    combined_test_suite_table = None
+    test_suite_weight_components = None
+    if test_suite_tables:
+        combined_test_suite_table = build_summary_table(
+            dict(
+                sorted(
+                    test_suite_tables.items(),
+                    key=lambda item: test_suite_sort_key(item[0]),
+                )
+            ),
+            table_id="test-suite-summary-table",
+            header_labels={
+                fid: str(test_suite_views[fid]["label"]) for fid in test_suite_tables
+            },
+        )
+        test_suite_weight_components = build_weight_components(
+            header="Weights",
+            table=combined_test_suite_table,
+            include_download_controls=False,
+            column_widths=combined_test_suite_table.column_widths,
+        )
+        register_benchmark_to_group_callback(
+            test_suite_grouping,
+            {fid: fid for fid in test_suite_grouping},
+            table_id_suffix="-test-suite-summary-table",
+        )
     # Build overall summary table
     summary_table = build_summary_table(
         dict(sorted(cat_tables.items())), weights=cat_weights
@@ -1450,12 +1465,17 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
         column_widths=summary_table.column_widths,
     )
     # Build summary and category pages and navigation
+    benchmark_speeds = _collect_benchmark_speeds(all_tables)
+
     build_nav(
         full_app,
         cat_views,
-        framework_views,
+        test_suite_views,
         summary_table,
         weight_components,
         all_apps,
+        benchmark_speeds,
+        combined_test_suite_table,
+        test_suite_weight_components,
     )
     register_onboarding_callbacks()

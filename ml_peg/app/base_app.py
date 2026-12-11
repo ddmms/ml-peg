@@ -5,7 +5,6 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from copy import deepcopy
-import json
 from pathlib import Path
 import warnings
 
@@ -13,9 +12,16 @@ from dash.dcc import Store
 from dash.development.base_component import Component
 from dash.html import Div
 
+from ml_peg.app import APP_ROOT
 from ml_peg.app.utils.build_components import build_test_layout
-from ml_peg.app.utils.load import rebuild_table
-from ml_peg.app.utils.utils import normalize_framework_id
+from ml_peg.app.utils.load import read_json, rebuild_table
+from ml_peg.app.utils.utils import normalize_test_suite_id
+from ml_peg.calcs import CALCS_ROOT
+from ml_peg.utils.citations import (
+    CitationMetadataError,
+    app_citation_metadata_path,
+    load_optional_benchmark_credits,
+)
 
 
 class BaseApp(ABC):
@@ -34,16 +40,20 @@ class BaseApp(ABC):
         List of other Dash components to add to app.
     docs_url
         URL for online documentation. Default is None.
-    framework_ids
-        Extra framework identifiers used for benchmark attribution tags, as a single
+    test_suite_ids
+        Extra test suite identifiers used for benchmark attribution tags, as a single
         string or a sequence of strings. If `include_ml_peg` is True, the  `"ml_peg"`
-        tag is also included, so this need only list additional frameworks (e.g.
+        tag is also included, so this need only list additional test suites (e.g.
         `"mace-multihead"`).
     include_ml_peg
         Whether to add the default `"ml_peg"` tag. Set to `False` to opt a
-        benchmark out and show only its explicit `framework_ids`. Default is True.
+        benchmark out and show only its explicit `test_suite_ids`. Default is True.
     info_path
         Path to json file containing additional info for filtering. Default is None.
+    disclaimer
+        Text for a highlighted disclaimer box shown below the description, as a string
+        or a list of strings and components for inline links. Default is None, in which
+        case no box is shown.
     """
 
     def __init__(
@@ -53,9 +63,10 @@ class BaseApp(ABC):
         table_path: Path,
         extra_components: list[Component],
         docs_url: str | None = None,
-        framework_ids: str | Sequence[str] = (),
+        test_suite_ids: str | Sequence[str] = (),
         include_ml_peg: bool = True,
         info_path: Path | None = None,
+        disclaimer: str | list[str | Component] | None = None,
     ):
         """
         Initiaise class.
@@ -72,42 +83,66 @@ class BaseApp(ABC):
             List of other Dash components to add to app.
         docs_url
             URL to online documentation. Default is None.
-        framework_ids
-            Extra framework identifiers used for benchmark attribution tags, as a
+        test_suite_ids
+            Extra test suite identifiers used for benchmark attribution tags, as a
             single string or a sequence of strings. If `include_ml_peg` is True, the
             `"ml_peg"` tag is also included, so this need only list additional
-            frameworks (e.g. `"mace-multihead"`).
+            test suites (e.g. `"mace-multihead"`).
         include_ml_peg
             Whether to add the default `"ml_peg"` tag. Set to `False` to opt a
-            benchmark out and show only its explicit `framework_ids`. Default is True.
+            benchmark out and show only its explicit `test_suite_ids`. Default is True.
         info_path
             Path to json file containing additional info for filtering. Default is None.
+        disclaimer
+            Text for a highlighted disclaimer box shown below the description, as a
+            string or a list of strings and components for inline links. Default is
+            None, in which case no box is shown.
         """
         self.name = name
         self.description = description
         self.table_path = table_path
         self.extra_components = extra_components
         self.docs_url = docs_url
+        self.disclaimer = disclaimer
         # The "ml_peg" tag is shown on every benchmark by default; any extra
-        # frameworks (e.g. "mace-multihead") are displayed alongside it.
-        self.framework_ids = [
-            normalize_framework_id(framework_id)
-            for framework_id in (
-                [framework_ids] if isinstance(framework_ids, str) else framework_ids
+        # test suites (e.g. "mace-multihead") are displayed alongside it.
+        self.test_suite_ids = [
+            normalize_test_suite_id(test_suite_id)
+            for test_suite_id in (
+                [test_suite_ids] if isinstance(test_suite_ids, str) else test_suite_ids
             )
         ]
-        if include_ml_peg and "ml_peg" not in self.framework_ids:
-            self.framework_ids.insert(0, "ml_peg")
+        if include_ml_peg and "ml_peg" not in self.test_suite_ids:
+            self.test_suite_ids.insert(0, "ml_peg")
         self.table_id = f"{self.name}-table"
         self.table = rebuild_table(
             self.table_path, id=self.table_id, description=description
         )
+        try:
+            benchmark_path = self.table_path.parent.relative_to(APP_ROOT / "data")
+        except ValueError:
+            self.credits = None
+        else:
+            # Invalid metadata shows as "To be added" rather than breaking the app
+            try:
+                self.credits = load_optional_benchmark_credits(
+                    app_citation_metadata_path(
+                        benchmark_path.parent.name, benchmark_path.name, CALCS_ROOT
+                    )
+                )
+            except CitationMetadataError as err:
+                warnings.warn(f"Invalid citations for {self.name}: {err}", stacklevel=2)
+                self.credits = None
+        self.table.citation_credits = self.credits
         self.metrics = [
             col["id"]
             for col in self.table.columns
             if col["id"] not in ("MLIP", "Score", "id", "link")
         ]
-        self.original_table = deepcopy(self.table)
+        # Keep only the original row data (not a full DataTable deepcopy) so the
+        # element filter can restore values; deepcopying every table was a
+        # measurable chunk of cold start.
+        self.original_data = deepcopy(self.table.data)
         self.layout = self.build_layout()
         if info_path:
             self.load_info(info_path)
@@ -130,8 +165,9 @@ class BaseApp(ABC):
         """
         if not info_path.exists():
             warnings.warn(f"{info_path} does not exist, skipping.", stacklevel=2)
-        with open(info_path) as f:
-            self.info = json.load(f)
+            self.info = None
+            return
+        self.info = read_json(info_path)
 
     def build_layout(self) -> Div:
         """
@@ -148,11 +184,14 @@ class BaseApp(ABC):
             name=self.name,
             description=self.description,
             docs_url=self.docs_url,
-            framework_ids=self.framework_ids,
+            test_suite_ids=self.test_suite_ids,
             table=self.table,
             column_widths=getattr(self.table, "column_widths", None),
+            speed=getattr(self.table, "speed", None),
             thresholds=self.table.thresholds,
             extra_components=self.extra_components,
+            credits=self.credits,
+            disclaimer=self.disclaimer,
         )
 
     @abstractmethod
@@ -206,7 +245,7 @@ class BaseApp(ABC):
                     row[metric] = None
         else:
             for current_row, original_row in zip(
-                table_data, self.original_table.data, strict=True
+                table_data, self.original_data, strict=True
             ):
                 for metric in self.metrics:
                     current_row[metric] = original_row[metric]
@@ -223,6 +262,18 @@ class BaseApp(ABC):
         list[Store]
             List of Stores to be registered with full app.
         """
+        # Weights/thresholds (and their derived computed/raw rows) are scoped to
+        # the session, not local, on purpose. Within a tab this still resyncs
+        # everywhere it needs to: prevent_initial_call only suppresses the
+        # app-load initial batch, while a table INSERTED later (router page
+        # visit, lazy card expand) fires its score callbacks on insertion and
+        # re-reads these stores — pinned by tests/app/test_state_resync.py.
+        # Local persistence would instead rehydrate every store on every page
+        # load, firing one full recompute per REGISTERED benchmark (mostly for
+        # tables absent from the page, whose outputs are dropped) for any
+        # returning user with edited state — an off-screen recompute flood for
+        # working state that is per-tab by intent anyway.
+        # See register_callbacks.update_benchmark_table_scores.
         return [
             Store(
                 id=f"{self.table_id}-computed-store",

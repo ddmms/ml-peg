@@ -21,7 +21,7 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-DISPERSION_NAME_MAP = build_dispersion_name_map(MODELS)
+DISPERSION_NAME_MAP = build_dispersion_name_map()
 CALC_PATH = CALCS_ROOT / "molecular_crystal" / "CPOSS209" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "molecular_crystal" / "CPOSS209"
 
@@ -40,7 +40,7 @@ INFO = get_struct_info(
     glob_pattern="**/crystal*.xyz",
     info_keys=["polymorph_name"],
     write_info=True,
-    write_structs=True,
+    write_structs=False,
     out_path=OUT_PATH,
     include_dirs=True,
 )
@@ -124,11 +124,6 @@ def lattice_energies_raw() -> tuple[
                 # Read molecule structure
                 molecule = read(system_dir / molecule_file, 0)
 
-                # Write molecule files to output directory for reference
-                out_dir = OUT_PATH / model_name / system
-                out_dir.mkdir(parents=True, exist_ok=True)
-                write(out_dir / molecule_file.name, molecule)
-
                 # Extract energy from structure
                 molecule_energy = molecule.get_potential_energy()
                 molecule_energies.append(molecule_energy)
@@ -145,11 +140,6 @@ def lattice_energies_raw() -> tuple[
             for crystal_file in crystal_files:
                 # Read crystal structure once
                 crystal = read(system_dir / crystal_file, 0)
-
-                # Write crystal files to output directory for reference
-                out_dir = OUT_PATH / model_name / system
-                out_dir.mkdir(parents=True, exist_ok=True)
-                write(out_dir / crystal_file.name, crystal)
 
                 # Get crystal energy and number of molecules per unit cell
                 crystal_energy = crystal.get_potential_energy()
@@ -277,8 +267,8 @@ def lattice_energies_raw() -> tuple[
 @plot_parity(
     filename=OUT_PATH / "figure_absolute_lattice_energies.json",
     title="CPOSS209 Absolute Lattice Energies (All Polymorphs)",
-    x_label="Predicted lattice energy / kcal/mol",
-    y_label="Reference lattice energy / kcal/mol",
+    x_label="Reference lattice energy / kcal/mol",
+    y_label="Predicted lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -322,8 +312,8 @@ def absolute_lattice_energies(
 @plot_parity(
     filename=OUT_PATH / "figure_relative_lattice_energies.json",
     title="CPOSS209 Relative Lattice Energies (All Polymorphs)",
-    x_label="Predicted relative lattice energy / kcal/mol",
-    y_label="Reference relative lattice energy / kcal/mol",
+    x_label="Reference relative lattice energy / kcal/mol",
+    y_label="Predicted relative lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -367,8 +357,8 @@ def relative_lattice_energies(
 @plot_parity(
     filename=OUT_PATH / "figure_absolute_lattice_energies_small_rigid_molecules.json",
     title="CPOSS209 Absolute Lattice Energies for Small Rigid Molecules",
-    x_label="Predicted lattice energy / kcal/mol",
-    y_label="Reference lattice energy / kcal/mol",
+    x_label="Reference lattice energy / kcal/mol",
+    y_label="Predicted lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -413,8 +403,8 @@ def absolute_lattice_energies_small_rigid_molecules(
 @plot_parity(
     filename=OUT_PATH / "figure_relative_lattice_energies_small_rigid_molecules.json",
     title="CPOSS209 Relative Lattice Energies for Small Rigid Molecules",
-    x_label="Predicted relative lattice energy / kcal/mol",
-    y_label="Reference relative lattice energy / kcal/mol",
+    x_label="Reference relative lattice energy / kcal/mol",
+    y_label="Predicted relative lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -459,8 +449,8 @@ def relative_lattice_energies_small_rigid_molecules(
 @plot_parity(
     filename=OUT_PATH / "figure_absolute_lattice_energies_carbamazepine_family.json",
     title="CPOSS209 Absolute Lattice Energies for Carbamazepine Family",
-    x_label="Predicted lattice energy / kcal/mol",
-    y_label="Reference lattice energy / kcal/mol",
+    x_label="Reference lattice energy / kcal/mol",
+    y_label="Predicted lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -505,8 +495,8 @@ def absolute_lattice_energies_carbamazepine_family(
 @plot_parity(
     filename=OUT_PATH / "figure_relative_lattice_energies_carbamazepine_family.json",
     title="CPOSS209 Relative Lattice Energies for Carbamazepine Family",
-    x_label="Predicted relative lattice energy / kcal/mol",
-    y_label="Reference relative lattice energy / kcal/mol",
+    x_label="Reference relative lattice energy / kcal/mol",
+    y_label="Predicted relative lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -551,8 +541,8 @@ def relative_lattice_energies_carbamazepine_family(
 @plot_parity(
     filename=OUT_PATH / "figure_absolute_lattice_energies_fenamate_family.json",
     title="CPOSS209 Absolute Lattice Energies for Fenamate Family",
-    x_label="Predicted lattice energy / kcal/mol",
-    y_label="Reference lattice energy / kcal/mol",
+    x_label="Reference lattice energy / kcal/mol",
+    y_label="Predicted lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -597,8 +587,8 @@ def absolute_lattice_energies_fenamate_family(
 @plot_parity(
     filename=OUT_PATH / "figure_relative_lattice_energies_fenamate_family.json",
     title="CPOSS209 Relative Lattice Energies for Fenamate Family",
-    x_label="Predicted relative lattice energy / kcal/mol",
-    y_label="Reference relative lattice energy / kcal/mol",
+    x_label="Reference relative lattice energy / kcal/mol",
+    y_label="Predicted relative lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -644,8 +634,8 @@ def relative_lattice_energies_fenamate_family(
     filename=OUT_PATH
     / "figure_absolute_lattice_energies_small_drug_molecule_family.json",
     title="CPOSS209 Absolute Lattice Energies for Small Drug Molecule Family",
-    x_label="Predicted lattice energy / kcal/mol",
-    y_label="Reference lattice energy / kcal/mol",
+    x_label="Reference lattice energy / kcal/mol",
+    y_label="Predicted lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -691,8 +681,8 @@ def absolute_lattice_energies_small_drug_molecule_family(
     filename=OUT_PATH
     / "figure_relative_lattice_energies_small_drug_molecule_family.json",
     title="CPOSS209 Relative Lattice Energies for Small Drug Molecule Family",
-    x_label="Predicted relative lattice energy / kcal/mol",
-    y_label="Reference relative lattice energy / kcal/mol",
+    x_label="Reference relative lattice energy / kcal/mol",
+    y_label="Predicted relative lattice energy / kcal/mol",
     hoverdata={
         "Crystal": INFO["polymorph_name"],
     },
@@ -986,7 +976,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_cposs209(metrics: dict[str, dict]) -> None:
     """
     Run CPOSS209 test.
@@ -996,4 +986,10 @@ def test_cposs209(metrics: dict[str, dict]) -> None:
     metrics
         All CPOSS209 metrics.
     """
-    return
+    # Write structures from the mock calculation for the app, keeping the
+    # per-system directories the app relies on to order structures
+    for system in set(INFO["systems"]):
+        out_dir = OUT_PATH / "mock" / system
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for struct_file in sorted((CALC_PATH / "mock" / system).glob("*.xyz")):
+            write(out_dir / struct_file.name, read(struct_file, 0))

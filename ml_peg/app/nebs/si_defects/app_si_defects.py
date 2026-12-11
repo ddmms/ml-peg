@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -103,6 +102,7 @@ def get_app() -> SiDefectNebSinglepointsApp:
     """
     return SiDefectNebSinglepointsApp(
         name=BENCHMARK_NAME,
+        test_suite_ids="mace-mp",
         description=(
             "Energy/force MAE of MLIPs on fixed Si interstitial migration NEB images, "
             "referenced to DFT singlepoints."
@@ -115,12 +115,3 @@ def get_app() -> SiDefectNebSinglepointsApp:
         ],
         info_path=INFO_PATH,
     )
-
-
-if __name__ == "__main__":
-    # Use APP_ROOT/data as assets root so `assets/nebs/...` resolves correctly.
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-    benchmark_app = get_app()
-    full_app.layout = benchmark_app.layout
-    benchmark_app.register_callbacks()
-    full_app.run(port=8060, debug=True)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -12,11 +11,7 @@ from ml_peg.app.utils.build_callbacks import (
     struct_from_scatter,
 )
 from ml_peg.app.utils.load import read_plot
-from ml_peg.models import current_models
-from ml_peg.models.get_models import get_model_names
 
-# Get all models
-MODELS = get_model_names(current_models)
 BENCHMARK_NAME = "CMRAds200"
 DOCS_URL = (
     "https://ddmms.github.io/ml-peg/user_guide/benchmarks/surfaces.html#cmrads200"
@@ -35,11 +30,11 @@ class CMRAds200App(BaseApp):
             id=f"{BENCHMARK_NAME}-figure",
         )
 
-        structs_dir = DATA_PATH / MODELS[0]
+        structs_dir = DATA_PATH / "mock"
 
         # Assets dir will be parent directory
         structs = [
-            f"/assets/surfaces/CMRAds200/{MODELS[0]}/{i}.xyz"
+            f"/assets/surfaces/CMRAds200/mock/{i}.xyz"
             for i in range(
                 sum(
                     1
@@ -86,16 +81,3 @@ def get_app() -> CMRAds200App:
         ],
         info_path=INFO_PATH,
     )
-
-
-if __name__ == "__main__":
-    # Create Dash app
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-
-    # Construct layout and register callbacks
-    cmrads200_app = get_app()
-    full_app.layout = cmrads200_app.layout
-    cmrads200_app.register_callbacks()
-
-    # Run app
-    full_app.run(port=8056, debug=True)

@@ -4,18 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
 from ml_peg.app.base_app import BaseApp
 from ml_peg.app.utils.build_callbacks import plot_from_table_column, struct_from_scatter
 from ml_peg.app.utils.load import read_plot
-from ml_peg.models import current_models
-from ml_peg.models.get_models import get_model_names
 
-# Get all models
-MODELS = get_model_names(current_models)
 BENCHMARK_NAME = "GMTKN55"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/molecular.html#gmtkn55"
 DATA_PATH = APP_ROOT / "data" / "molecular" / "GMTKN55"
@@ -32,9 +27,9 @@ class GMTKN55App(BaseApp):
         )
 
         # Assets dir will be parent directory - individual files for each polymorph
-        structs_dir = DATA_PATH / MODELS[0]
+        structs_dir = DATA_PATH / "mock"
         structs = [
-            f"/assets/molecular/GMTKN55/{MODELS[0]}/{struct_file.stem}.xyz"
+            f"/assets/molecular/GMTKN55/mock/{struct_file.stem}.xyz"
             for struct_file in sorted(
                 structs_dir.glob("*.xyz"), key=lambda f: int(Path(f).stem)
             )
@@ -72,7 +67,7 @@ def get_app() -> GMTKN55App:
     """
     return GMTKN55App(
         name=BENCHMARK_NAME,
-        framework_ids="mace-multihead",
+        test_suite_ids="mace-multihead",
         description=(
             "Performance in predicting relative energies for 55 subsets of molecules, "
             "inclding intramolecular non-covalent interactions (NCIs), intermolecular "
@@ -86,16 +81,3 @@ def get_app() -> GMTKN55App:
         ],
         info_path=INFO_PATH,
     )
-
-
-if __name__ == "__main__":
-    # Create Dash app
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent)
-
-    # Construct layout and register callbacks
-    gmtkn55_app = get_app()
-    full_app.layout = gmtkn55_app.layout
-    gmtkn55_app.register_callbacks()
-
-    # Run app
-    full_app.run(port=8051, debug=True)

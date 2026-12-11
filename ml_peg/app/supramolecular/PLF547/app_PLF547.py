@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -12,11 +11,7 @@ from ml_peg.app.utils.build_callbacks import (
     struct_from_scatter,
 )
 from ml_peg.app.utils.load import read_plot
-from ml_peg.models import current_models
-from ml_peg.models.get_models import get_model_names
 
-# Get all models
-MODELS = get_model_names(current_models)
 BENCHMARK_NAME = "PLF547"
 DOCS_URL = (
     "https://ddmms.github.io/ml-peg/user_guide/benchmarks/supramolecular.html#plf547"
@@ -56,7 +51,7 @@ class PLF547App(BaseApp):
         )
 
         # Structures are stored for each model under the benchmark data folder.
-        structs = _structure_paths(MODELS[0])
+        structs = _structure_paths("mock")
 
         plot_from_table_column(
             table_id=self.table_id,
@@ -98,15 +93,5 @@ def get_app() -> PLF547App:
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
         info_path=INFO_PATH,
-        framework_ids=["mace-multihead", "mace-polar-1"],
+        test_suite_ids=["mace-multihead", "mace-polar-1"],
     )
-
-
-if __name__ == "__main__":
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-
-    plf_app = get_app()
-    full_app.layout = plf_app.layout
-    plf_app.register_callbacks()
-
-    full_app.run(port=8055, debug=True)

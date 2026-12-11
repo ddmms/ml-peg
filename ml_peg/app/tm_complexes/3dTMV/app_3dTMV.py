@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -12,10 +11,7 @@ from ml_peg.app.utils.build_callbacks import (
     struct_from_scatter,
 )
 from ml_peg.app.utils.load import read_plot
-from ml_peg.models import current_models
-from ml_peg.models.get_models import get_model_names
 
-MODELS = get_model_names(current_models)
 BENCHMARK_NAME = "3dTMV"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/tm_complexes.html#dtmv"
 DATA_PATH = APP_ROOT / "data" / "tm_complexes" / "3dTMV"
@@ -32,16 +28,12 @@ class Benchmark3dTMVApp(BaseApp):
             id=f"{BENCHMARK_NAME}-figure",
         )
 
-        model_dir = DATA_PATH / MODELS[0]
-        if model_dir.exists():
-            # Note: sorting different to rxn_count order in calc
-            ts_files = sorted(model_dir.glob("*.xyz"), key=lambda path: int(path.stem))
-            structs = [
-                f"/assets/tm_complexes/3dTMV/{MODELS[0]}/{ts_file.name}"
-                for ts_file in ts_files
-            ]
-        else:
-            structs = []
+        # Note: sorting different to rxn_count order in calc
+        structs_dir = DATA_PATH / "mock"
+        ts_files = sorted(structs_dir.glob("*.xyz"), key=lambda path: int(path.stem))
+        structs = [
+            f"/assets/tm_complexes/3dTMV/mock/{ts_file.name}" for ts_file in ts_files
+        ]
 
         plot_from_table_column(
             table_id=self.table_id,
@@ -85,13 +77,5 @@ def get_app() -> Benchmark3dTMVApp:
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
         info_path=INFO_PATH,
-        framework_ids="mace-polar-1",
+        test_suite_ids="mace-polar-1",
     )
-
-
-if __name__ == "__main__":
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-    benchmark_app = get_app()
-    full_app.layout = benchmark_app.layout
-    benchmark_app.register_callbacks()
-    full_app.run(port=8071, debug=True)

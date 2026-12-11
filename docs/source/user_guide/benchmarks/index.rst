@@ -5,17 +5,27 @@ Benchmarks
 .. toctree::
     :maxdepth: 3
 
-    surfaces
-    nebs
-    supramolecular
-    physicality
-    molecular_crystal
-    molecular
-    molecular_reactions
+    alloy_metallurgy
+    amorphous_materials
+    aqueous_solutions
+    biomolecules
     bulk_crystal
-    lanthanides
-    non_covalent_interactions
-    tm_complexes
+    carbon
+    clusters
     conformers
+    defects
+    electric_field
+    electrolytes
+    f_block
+    fracture
+    molecular
+    molecular_crystal
     molecular_dynamics
-    defect
+    molecular_reactions
+    nebs
+    non_covalent_interactions
+    physicality
+    porous_materials
+    supramolecular
+    surfaces
+    tm_complexes

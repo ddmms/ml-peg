@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import warnings
 
-from dash import Dash
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -66,7 +65,7 @@ def get_app() -> DMCICE13App:
     """
     return DMCICE13App(
         name=BENCHMARK_NAME,
-        framework_ids="mace-multihead",
+        test_suite_ids=["mace-multihead", "mace-mp"],
         description="Lattice energies for 13 ice polymorphs.",
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "dmc_ice13_metrics_table.json",
@@ -76,16 +75,3 @@ def get_app() -> DMCICE13App:
         ],
         info_path=INFO_PATH,
     )
-
-
-if __name__ == "__main__":
-    # Create Dash app
-    full_app = Dash(__name__, assets_folder=DATA_PATH.parent.parent)
-
-    # Construct layout and register callbacks
-    dmc_ice13_app = get_app()
-    full_app.layout = dmc_ice13_app.layout
-    dmc_ice13_app.register_callbacks()
-
-    # Run app
-    full_app.run(port=8053, debug=True)
