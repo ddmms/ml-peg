@@ -299,6 +299,30 @@ def test_read_production(tmp_path: Path):
         read_production(tmp_path / "missing.csv", 200.0, 2200.0)
 
 
+def test_read_production_rejects_gaps(tmp_path: Path):
+    """A log with missing, repeated or out-of-order samples is rejected."""
+    time_ps = np.arange(0.1, 1200.01, 0.1)
+    data = pd.DataFrame(
+        {"step": np.arange(1, len(time_ps) + 1), "time_ps": time_ps, "density": 1.0}
+    )
+    t = data.time_ps
+    bad_logs = {
+        "production_gap": data[(t <= 500) | (t > 1000)],
+        "equilibration_gap": data[(t <= 50) | (t > 100)],
+        "missing_start": data[t > 500],
+        "repeated": pd.concat([data.iloc[:5000], data.iloc[4999:]]),
+        "out_of_order": data.iloc[[*range(5000), 5001, 5000, *range(5002, len(data))]],
+    }
+    for name, log in bad_logs.items():
+        path = tmp_path / f"{name}.csv"
+        log.to_csv(path, index=False)
+        with pytest.raises(ValueError, match="gaps or repeated times"):
+            read_production(path, 200.0, 1200.0)
+    regular = tmp_path / "regular.csv"
+    data.to_csv(regular, index=False)
+    assert len(read_production(regular, 200.0, 1200.0)) == 10_000
+
+
 def test_read_production_cut_last_row(tmp_path: Path):
     """A run whose last row was cut off while writing is incomplete."""
     time_ps = np.arange(0, 1500.01, 0.1)
