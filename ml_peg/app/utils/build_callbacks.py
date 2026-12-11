@@ -30,6 +30,7 @@ from ml_peg.app.utils.load import read_plot
 from ml_peg.app.utils.plot_helpers import INSTRUCTION_STYLE, POINT_HINT, TABLE_HINT
 from ml_peg.app.utils.plot_settings import build_plot_settings_controls
 from ml_peg.app.utils.register_callbacks import register_plot_download_callbacks
+from ml_peg.app.utils.utils import is_hide_cell
 from ml_peg.app.utils.weas import generate_weas_html
 
 
@@ -156,6 +157,9 @@ def plot_from_table_column(
         """
         if not active_cell:
             return Div(TABLE_HINT, style=INSTRUCTION_STYLE), None
+        # The hide control owns its own click; leave the plot alone.
+        if is_hide_cell(active_cell):
+            raise PreventUpdate
         column_id = active_cell.get("column_id", None)
         if column_id:
             if column_id in column_to_plot:
@@ -212,6 +216,10 @@ def plot_from_table_cell(
         """
         if not active_cell:
             return Div(TABLE_HINT, style=INSTRUCTION_STYLE), None
+        # Without this the fall-through below resets the panel to the hint, so
+        # hiding a model would also clear the plot being read.
+        if is_hide_cell(active_cell):
+            raise PreventUpdate
         column_id = active_cell.get("column_id", None)
         row_id = active_cell.get("row_id", None)
         row_index = active_cell.get("row", None)
@@ -271,6 +279,10 @@ def clear_from_table_cell(table_id: str, plot_ids: Sequence[str]) -> None:
         Div | tuple[Div, ...]
             An empty Div per ID in ``plot_ids``.
         """
+        # This clears on any click, so a hide click would empty the
+        # placeholders too.
+        if is_hide_cell(active_cell):
+            raise PreventUpdate
         if len(plot_ids) == 1:
             return Div()
         return tuple(Div() for _ in plot_ids)
@@ -920,6 +932,9 @@ def scatter_and_assets_from_table(
         if not active_cell:
             raise PreventUpdate
         if last_cell == active_cell:
+            raise PreventUpdate
+        # The hide control owns its own click; leave the scatter alone.
+        if is_hide_cell(active_cell):
             raise PreventUpdate
 
         row = active_cell.get("row")

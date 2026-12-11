@@ -15,7 +15,7 @@ from dash.html import Div
 from ml_peg.app import APP_ROOT
 from ml_peg.app.utils.build_components import build_test_layout
 from ml_peg.app.utils.load import read_json, rebuild_table
-from ml_peg.app.utils.utils import normalize_test_suite_id
+from ml_peg.app.utils.utils import RESERVED_TABLE_COLUMNS, normalize_test_suite_id
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.utils.citations import (
     CitationMetadataError,
@@ -137,7 +137,7 @@ class BaseApp(ABC):
         self.metrics = [
             col["id"]
             for col in self.table.columns
-            if col["id"] not in ("MLIP", "Score", "id", "link")
+            if col["id"] not in RESERVED_TABLE_COLUMNS
         ]
         # Keep only the original row data (not a full DataTable deepcopy) so the
         # element filter can restore values; deepcopying every table was a

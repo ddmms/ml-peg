@@ -16,6 +16,7 @@ from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
 from ml_peg.app.utils.speed import speed_for_table_path
 from ml_peg.app.utils.utils import (
+    HIDE_COLUMN_WIDTH,
     apply_column_decimals,
     build_level_of_theory_warnings,
     calculate_column_widths,
@@ -23,6 +24,10 @@ from ml_peg.app.utils.utils import (
     clean_thresholds,
     clean_weights,
     drop_empty_model_rows,
+    hide_cell_conditional,
+    hide_column_spec,
+    hide_disabled_style,
+    hide_tooltips,
     is_numeric_column,
     none_to_nan,
 )
@@ -191,6 +196,14 @@ def rebuild_table(
                 "textAlign": alignment,
             }
         )
+
+    # Per-row "hide model" control, leftmost. Inserted after the loops above so
+    # it stays untyped and keeps a fixed width rather than a proportional share.
+    columns.insert(0, hide_column_spec())
+    style_cell_conditional.append(hide_cell_conditional())
+    total_column_width += HIDE_COLUMN_WIDTH
+    style_with_warnings = style_with_warnings + hide_disabled_style()
+    tooltip_rows = hide_tooltips(data, tooltip_rows)
 
     table = DataTable(
         data=data,

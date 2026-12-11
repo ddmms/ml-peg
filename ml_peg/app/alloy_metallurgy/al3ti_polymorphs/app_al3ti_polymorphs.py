@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from ase.io import read
 from dash import Input, Output, State, callback
+from dash.exceptions import PreventUpdate
 from dash.html import H4, Div, Iframe
 
 from ml_peg.app import APP_ROOT
@@ -17,6 +18,7 @@ from ml_peg.app.utils.build_callbacks import (
 from ml_peg.app.utils.load import read_plot
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
 from ml_peg.app.utils.register_callbacks import register_plot_download_callbacks
+from ml_peg.app.utils.utils import is_hide_cell
 from ml_peg.app.utils.weas import generate_weas_html
 from ml_peg.models.get_models import get_model_names
 
@@ -159,6 +161,11 @@ class Al3TiPolymorphApp(BaseApp):
                     DATA_PATH / PLOT_PATHS["Formation Energy MAE"], PLOT_ID
                 )
                 return plot_with_download_controls(graph), Div()
+
+            # The hide control owns its own click; leave the plot and structure
+            # viewers showing whatever the user last selected.
+            if is_hide_cell(active_cell):
+                raise PreventUpdate
 
             model_name = active_cell.get("row_id")
             metric = active_cell.get("column_id")

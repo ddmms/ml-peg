@@ -124,6 +124,8 @@ def test_normal_app_discovery_table_and_info(app_data):
     assert tables["amorphous_materials"]["AM26"] is app.table
     assert app.metrics == ["Mean Energy RelRMSE", "Mean Force RelRMSE"]
     assert [c["name"] for c in app.table.columns] == [
+        # Unnamed leading column: the per-row "hide model" control.
+        "",
         "MLIP",
         "Score",
         "Mean Energy RelRMSE [%]",

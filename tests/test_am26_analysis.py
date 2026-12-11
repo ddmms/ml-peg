@@ -319,6 +319,8 @@ def test_standard_table_config_and_visible_columns(pipeline):
         assert saved["metric_levels_of_theory"][metric] == "PBE"
     table = rebuild_table(path, id="AM26-test-table")
     assert [c["name"] for c in table.columns] == [
+        # Unnamed leading column: the per-row "hide model" control.
+        "",
         "MLIP",
         "Score",
         "Mean Energy RelRMSE [%]",

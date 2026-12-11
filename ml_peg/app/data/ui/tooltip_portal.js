@@ -275,6 +275,13 @@
     // Clicks inside the card (text selection, links, the × button) never dismiss.
     if (portal && (e.target === portal || portal.contains(e.target))) return;
     var cell = cellFrom(e.target, true); // body cells only
+    // The control removes its own row, so a pinned card would outlive the
+    // model it names.
+    if (cell && cell.getAttribute("data-dash-column") === "hide") {
+      if (pinned) unpin();
+      else hide();
+      return;
+    }
     if (cell) {
       // Toggle off if the same cell is re-clicked; otherwise pin (or re-pin).
       if (pinned && cell === anchorCell) unpin();
