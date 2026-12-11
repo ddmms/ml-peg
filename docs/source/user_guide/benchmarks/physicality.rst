@@ -126,6 +126,124 @@ Metrics
    positive correlation, so a value of +1, indicating that as atoms get closer together, the
    energy increases.
 
+Metrics 6-10 compare the homonuclear curves of H to U with PBE reference curves and are
+averaged over those pairs. Metric 11 compares the forces of a model with its own energies
+for the same pairs. They are defined as in Matbench Discovery [1], whose values
+differ slightly because it samples the models at different separations. Both leave out
+Po, At, Rn, Fr and Ra, which the Materials Project and models trained on its elements do
+not cover, so that all models are averaged over the same pairs.
+
+Pairs for which a model returns no energy at all are skipped as unsupported elements. If
+a model fails at only some of the compared separations of a pair, or its curve ends
+early, the affected metrics are NaN for that model, rather than averages over the pairs
+that worked.
+
+Energies are set to zero at 6 Å, the largest reference separation. PBE is not fully
+dissociated there (the energy still changes by 0.08 eV between 5 and 6 Å for the median
+pair, and by up to 0.36 eV), so part of each energy error is a constant offset, which a
+model with a cutoff of 6 Å or less cannot avoid.
+
+Metrics 6-9 and 11 leave out the repulsive wall by starting at the first reference separation at
+which the PBE energy is at most 5 eV. Without such a cap, six pairs with steep walls (He,
+Ne, Ar, Kr, Xe and F) contribute about a third of the energy MAE of the median model on
+Matbench Discovery, and 6% with it. The 5 eV is a convention: caps of 2 and 10 eV give
+nearly the same rankings of the 59 models there (Spearman correlations above 0.97).
+
+6. Energy MAE vs PBE
+
+   Mean absolute energy error at 200 evenly spaced separations of the compared range, to
+   which both curves are interpolated linearly.
+
+7. Force MAE vs PBE
+
+   Mean absolute error of the force on an atom, averaged in the same way. It is the
+   absolute error along the bond plus the absolute values of the two components
+   perpendicular to it, which are zero by symmetry but not for all non-equivariant
+   models. The sum is not divided by three, as that would dilute the error along the
+   bond.
+
+8. Bond length error
+
+   Absolute error of the equilibrium bond length, from a quadratic fit to the five points
+   around the lowest one of each curve. Only pairs bound by at least 0.05 eV in PBE are
+   included, which leaves out the noble gases and Hg\ :sub:`2`. The lowest point is
+   searched over the whole compared range, so a model that does not bind a pair has its
+   minimum at an end of the range and an error of several Å (as for F\ :sub:`2` with some
+   models), and a few such pairs can dominate the mean.
+
+9. Well depth error
+
+   Absolute error of the depth of the lowest point relative to the energy at 6 Å, for the
+   same pairs.
+
+10. Wall distance error
+
+    Mean absolute error of the separations at which the repulsive wall is 1, 5, 10, 20,
+    50 and 100 eV above the well minimum, skipping the energies that the PBE curve does
+    not reach. Each curve is followed inwards from its own minimum in the compared range
+    to its shortest separation (0.18 Å for the models), and the separation at which it
+    first reaches each energy is interpolated linearly between the two points around it.
+    A model has no wall at an energy that it never reaches, or before which it falls that
+    far below the well (a hole) or returns no energy. That counts as a wall at zero
+    separation, an error of the full reference separation.
+
+11. Force-energy mismatch
+
+    Mean absolute difference between the force along the bond and the negative slope of the
+    model's own energy curve. The energy change between neighbouring separations is compared
+    with the work done by the forces, interpolated with a cubic spline, and the absolute
+    differences are summed and divided by the length of the compared range. It is near zero
+    for models that derive their forces from the energy, unless their energy jumps between
+    sampled separations, for instance at the cutoff. Unlike for the other metrics, the median
+    over the pairs is reported, as single exploding curves would otherwise decide the value.
+
+The good and bad thresholds of metrics 6-11 do not depend on any MLIP. Good is the mean
+error of r\ :sup:`2`\ SCAN curves from the same source as the PBE ones [1], as a model that
+close to PBE differs from it no more than another density functional does. Bad is the mean
+error of a guess that ignores the elements: no interaction at all for the energy and
+force, and the median PBE value for every pair for the bond length, well depth and wall
+distance. For the force-energy mismatch, good is that of the r\ :sup:`2`\ SCAN curves
+themselves, and bad that of the PBE energies combined with zero forces. All are rounded:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Metric
+     - r\ :sup:`2`\ SCAN
+     - Good
+     - Guess
+     - Bad
+   * - Energy MAE (eV)
+     - 0.19
+     - 0.2
+     - 0.82
+     - 0.8
+   * - Force MAE (eV/Å)
+     - 0.26
+     - 0.25
+     - 2.07
+     - 2.0
+   * - Bond length (Å)
+     - 0.13
+     - 0.15
+     - 0.67
+     - 0.7
+   * - Well depth (eV)
+     - 0.42
+     - 0.4
+     - 1.51
+     - 1.5
+   * - Wall distance (Å)
+     - 0.026
+     - 0.03
+     - 0.26
+     - 0.25
+   * - Force-energy mismatch (eV/Å)
+     - 0.028
+     - 0.03
+     - 1.89
+     - 2.0
+
 Benchmark speed
 ------------------
 
@@ -134,7 +252,12 @@ Slow: expected to take hours to run on GPU, or around one day for slower MLIPs.
 Data availability
 -----------------
 
-None required; diatomics are generated in ASE.
+Diatomics are generated in ASE. The PBE reference curves were computed with VASP for
+Matbench Discovery [1]: 48 to 50 separations from about 0.8 covalent radii to 6 Å in a 15 Å box,
+taking the lowest energy over constrained spin states at each separation.
+
+[1] Riebesell, J. et al. "A framework to evaluate machine learning crystal stability
+predictions." Nature Machine Intelligence 7, 836-847 (2025).
 
 
 Oxidation States
