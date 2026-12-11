@@ -13,6 +13,7 @@ from collections.abc import Iterable
 THEORY_FAMILIES: dict[str, tuple[str, ...]] = {
     "Experimental": ("experiment",),
     "Coupled cluster": ("ccsd", "cepa", "lno-cc", "pno-cc"),
+    "Perturbation theory": ("mp2",),
     "Quantum Monte Carlo": ("qmc", "dmc", "fciqmc"),
     "DFT": (
         "b3lyp",
