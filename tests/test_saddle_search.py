@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import threading
+import time
+import warnings
 
 from ase import Atoms
 from ase.calculators.lj import LennardJones
@@ -156,6 +161,202 @@ def test_importing_the_benchmark_leaves_jax_alone() -> None:
         "assert 'sella' not in sys.modules, 'sella was imported'"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def _reconverged_saddle_energy() -> float:
+    """Reconverge a displaced pentamer saddle and return its energy."""
+    rng = np.random.default_rng(0)
+    start = LJ5_SADDLE + rng.normal(scale=0.02, size=LJ5_SADDLE.shape)
+    _, energy, *_ = _search(_potential()).run(_coords(start))
+    return float(energy)
+
+
+def _warn_twice_then_fail() -> None:
+    """Issue one deprecation warning twice, from one line, then fail."""
+    for _ in range(2):
+        warnings.warn("from the fresh process", DeprecationWarning, stacklevel=1)
+    raise ZeroDivisionError("after warning")
+
+
+class _TwoPartError(Exception):
+    """An error pickling cannot rebuild, as it is made from two parts."""
+
+    def __init__(self, first: str, second: str) -> None:
+        super().__init__(f"{first} {second}")
+
+
+def _fail_beyond_pickling() -> None:
+    """Raise an error that does not survive pickling."""
+    raise _TwoPartError("kept", "as text")
+
+
+def _leave_a_thread_running() -> None:
+    """Start a thread that would keep this process from ending for an hour."""
+    threading.Thread(target=time.sleep, args=(3600,)).start()
+
+
+def _note_start_then_finish(started: str, finished: str) -> None:
+    """Create the file ``started``, then ``finished`` three seconds later."""
+    Path(started).touch()
+    time.sleep(3)
+    Path(finished).touch()
+
+
+def test_a_search_in_a_fresh_process_leaves_this_one_alone(tmp_path: Path) -> None:
+    """
+    A search run in a fresh process reports back, and Sella never comes here.
+
+    Checked from a fresh interpreter, as this session's own searches import
+    Sella. JAX's compilation cache goes to a temporary folder rather than the
+    home one.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    code = "\n".join(
+        [
+            "import sys",
+            f"sys.path.insert(0, {str(Path(__file__).parent)!r})",
+            "import test_saddle_search as tests",
+            "run = tests.calc._run_in_fresh_process",
+            "energy = run(tests._reconverged_saddle_energy)",
+            "assert abs(energy - tests.LJ5_SADDLE_ENERGY) < 1e-4, energy",
+            "assert 'sella' not in sys.modules, 'sella was imported'",
+        ]
+    )
+    environment = {**os.environ, "JAX_COMPILATION_CACHE_DIR": str(tmp_path)}
+    # -P keeps the working directory off the import path.
+    subprocess.run([sys.executable, "-P", "-c", code], check=True, env=environment)
+
+
+def test_a_fresh_process_warns_then_raises_here() -> None:
+    """
+    What the call in a fresh process warns and then raises happens here.
+
+    A warning repeated from one line arrives once, and a deprecation, which a
+    fresh process's default filters would drop, arrives too.
+    """
+    with (
+        pytest.warns(DeprecationWarning, match="from the fresh process") as caught,
+        pytest.raises(ZeroDivisionError, match="after warning"),
+    ):
+        calc._run_in_fresh_process(_warn_twice_then_fail)
+
+    repeats = [item for item in caught if "fresh process" in str(item.message)]
+    assert len(repeats) == 1
+
+
+def test_an_error_that_pickling_cannot_carry_arrives_as_text() -> None:
+    """An error the fresh process cannot send as itself still says what it was."""
+    with pytest.raises(RuntimeError, match="_TwoPartError: kept as text"):
+        calc._run_in_fresh_process(_fail_beyond_pickling)
+
+
+def test_a_fresh_process_that_does_not_end_is_killed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    A fresh process that has reported back but does not end is killed.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(calc, "FRESH_PROCESS_EXIT_WAIT", 1)
+    began = time.monotonic()
+
+    calc._run_in_fresh_process(_leave_a_thread_running)
+
+    assert time.monotonic() - began < 30
+
+
+def test_a_fresh_process_that_dies_is_an_error_here() -> None:
+    """A fresh process that ends without reporting back raises an error here."""
+    with pytest.raises(RuntimeError, match="exit code 3"):
+        calc._run_in_fresh_process(os._exit, 3)
+
+
+@pytest.mark.parametrize(
+    "stop", [signal.SIGKILL, signal.SIGINT], ids=["killed", "interrupted"]
+)
+def test_a_fresh_process_ends_with_this_one(tmp_path: Path, stop: int) -> None:
+    """
+    A fresh process stops when the process that started it is stopped.
+
+    Killed, its parent cannot act, and the fresh process ends itself.
+    Interrupted, its parent ends the fresh process before it goes.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    stop
+        Signal stopping the parent.
+    """
+    started, finished = tmp_path / "started", tmp_path / "finished"
+    code = "\n".join(
+        [
+            # Python's own handler, which a shell starting this session in the
+            # background may have left ignoring interrupts.
+            "import signal",
+            "signal.signal(signal.SIGINT, signal.default_int_handler)",
+            "import sys",
+            f"sys.path.insert(0, {str(Path(__file__).parent)!r})",
+            "import test_saddle_search as tests",
+            "tests.calc._run_in_fresh_process(",
+            f"    tests._note_start_then_finish, {str(started)!r}, {str(finished)!r}",
+            ")",
+        ]
+    )
+    parent = subprocess.Popen([sys.executable, "-P", "-c", code])
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists():
+            assert time.monotonic() < deadline, "the fresh process never started"
+            time.sleep(0.1)
+        parent.send_signal(stop)
+        parent.wait(timeout=30)
+    finally:
+        parent.kill()
+    # Long enough for an orphaned process to have finished.
+    time.sleep(5)
+    assert not finished.exists()
+
+
+def test_the_benchmark_searches_in_a_fresh_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    The saddle benchmark hands its model and data to a fresh process to search.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+
+    def searches(model_name: str, model: object, data_dir: Path) -> None:
+        """Stand in for the searches, which must not run in this process."""
+        raise AssertionError("the searches ran in this process")
+
+    calls = []
+    monkeypatch.setattr(calc, "_reconverge_transition_states", searches)
+    monkeypatch.setattr(calc, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        calc,
+        "_run_in_fresh_process",
+        lambda function, *args: calls.append((function, args)),
+    )
+    model = object()
+
+    calc.test_reconverge_transition_states(("toy", model))
+
+    assert calls == [(searches, ("toy", model, tmp_path))]
 
 
 def test_a_displaced_saddle_is_reconverged_and_joined_to_two_minima() -> None:
@@ -450,9 +651,8 @@ def _reconverge(
     toy = calc._Molecule(key="toy", directory="toy", xyz="toy.xyz")
     monkeypatch.setattr(calc, "MOLECULES", (toy,))
     monkeypatch.setattr(calc, "OUT_PATH", out)
-    monkeypatch.setattr(calc, "_data_dir", lambda: out)
     monkeypatch.setattr(calc, "_network", lambda data_dir, molecule: (SYMBOLS, network))
-    calc.test_reconverge_transition_states(("toy", _Model()))
+    calc._reconverge_transition_states("toy", _Model(), out)
     return out / "toy"
 
 

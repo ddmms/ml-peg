@@ -19,14 +19,20 @@ why the results are reported as distributions, per molecule.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from importlib.util import find_spec
+import multiprocessing
+from multiprocessing.connection import Connection
 import os
 from pathlib import Path
+import pickle
 import sys
+from threading import Thread
+from traceback import format_exception
 from typing import Any
-from warnings import warn
+from warnings import catch_warnings, simplefilter, warn, warn_explicit
 
 from ase.atoms import Atoms
 from ase.io import read, write
@@ -44,9 +50,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 pytest.importorskip("topsearch", reason="Please install the `topsearch` extra")
-# Sella is looked for here but imported only when a saddle search runs (see
-# ``_sella``): importing it reconfigures JAX for the whole process, and a pytest
-# session collects every benchmark, JAX models included.
+# Sella is looked for here but imported only in the process the saddle searches
+# run in (see ``_run_in_fresh_process``): importing it reconfigures JAX for the
+# whole process, and a pytest session runs every benchmark, JAX models included.
 if find_spec("sella") is None:
     pytest.skip("Please install the `topsearch` extra", allow_module_level=True)
 
@@ -570,6 +576,11 @@ def _settle(
     return coords.position, force, converged
 
 
+# Seconds a fresh process is given to end once it has reported back (see
+# ``_run_in_fresh_process``). It normally takes one or two; the teardown of
+# torch, CUDA or JAX could hang it, and with the work done it is then killed.
+FRESH_PROCESS_EXIT_WAIT = 60
+
 # What a saddle search returns when it finds no saddle.
 _NO_SADDLE = (None,) * 7
 
@@ -580,8 +591,10 @@ def _sella() -> type:
 
     Importing Sella reconfigures JAX for the whole process: CPU only unless
     ``JAX_PLATFORMS`` is set, float64, and a persistent compilation cache under
-    ``~/.cache/sella`` unless ``JAX_COMPILATION_CACHE_DIR`` is set. Deferring it
-    keeps that from reaching JAX models elsewhere in the session.
+    ``~/.cache/sella`` unless ``JAX_COMPILATION_CACHE_DIR`` is set. Rather than
+    undo that afterwards, which reaches into JAX's internals, the benchmarks
+    import it only in a process of their own (see ``_run_in_fresh_process``),
+    and deferring it keeps it out of the session that collects them.
 
     Sella is also kept off the GPU unless ``SELLA_DISABLE_GPU`` is set
     otherwise. It would move its linear algebra onto the model's GPU for
@@ -597,6 +610,151 @@ def _sella() -> type:
     from sella import Sella
 
     return Sella
+
+
+def _run_in_fresh_process(function: Callable[..., Any], *args: Any) -> Any:
+    """
+    Call ``function(*args)`` in a fresh Python process and return its result.
+
+    A pytest session runs every benchmark it collected in one process, JAX
+    models included, and importing Sella reconfigures JAX for the whole of it
+    (see ``_sella``). So the saddle searches run in a process of their own,
+    and this one never imports Sella. The process is spawned rather than
+    forked: a fork would inherit the CUDA context this one may hold, and any
+    JAX backend an earlier model started, which Sella's settings would then
+    come too late to change.
+
+    The warnings the call issued are issued here, at the file and line they
+    came from, so that pytest reports them; a filter naming a module does not
+    match them, as only the file is known here. Then what it raised is raised
+    here, with the traceback from there as a note. A report that would not
+    survive pickling comes as text instead: a RuntimeError holding the
+    traceback, and the warnings as UserWarnings. The fresh process is killed
+    if this one is interrupted while it waits, or if it has not ended
+    ``FRESH_PROCESS_EXIT_WAIT`` seconds after reporting back, and ends itself
+    if this one dies (see ``_exit_with_parent``), rather than run on unwatched.
+
+    Everything crossing between the two is pickled. ``function`` must be
+    importable by name, and a model is sent rather than its calculator. The
+    fresh process imports this module afresh, so what this one has already
+    worked out, such as the data folder, is passed in rather than redone. What
+    comes back imports the module of any exception or warning class it
+    carries, so no error of Sella's may escape the searches, which turn theirs
+    into warnings.
+
+    Parameters
+    ----------
+    function
+        Function to call, defined at the top level of a module.
+    *args
+        Its arguments.
+
+    Returns
+    -------
+    Any
+        What ``function`` returned.
+
+    Raises
+    ------
+    RuntimeError
+        If the fresh process ended without reporting back.
+    """
+    spawn = multiprocessing.get_context("spawn")
+    receiver, sender = spawn.Pipe(duplex=False)
+    process = spawn.Process(target=_call_and_report, args=(sender, function, *args))
+    process.start()
+    # Closed here, so that the fresh process ending makes ``recv`` fail.
+    sender.close()
+    try:
+        result, error, caught = receiver.recv()
+    except EOFError:
+        process.join()
+        raise RuntimeError(
+            f"The fresh process ended with exit code {process.exitcode} "
+            "without reporting back."
+        ) from None
+    except BaseException:
+        process.kill()
+        raise
+    finally:
+        receiver.close()
+        process.join(timeout=FRESH_PROCESS_EXIT_WAIT)
+        process.kill()
+        process.join()
+    for message, category, filename, lineno in caught:
+        warn_explicit(message, category, filename, lineno)
+    if error is not None:
+        raise error
+    return result
+
+
+def _call_and_report(
+    sender: Connection, function: Callable[..., Any], *args: Any
+) -> None:
+    """
+    Call ``function(*args)``, and send back its outcome and the warnings issued.
+
+    Runs in the process ``_run_in_fresh_process`` starts, where no pytest is
+    listening for the warnings. A warning repeated from one line is sent once,
+    as the session would show it once, and none is hidden by its category, as
+    Python hides deprecations by default but pytest shows them.
+
+    Parameters
+    ----------
+    sender
+        End of the pipe to the process that started this one.
+    function
+        Function to call.
+    *args
+        Its arguments.
+    """
+    _exit_with_parent()
+    # JAX reserves 75% of the GPU in the first process to use it, which may be
+    # the session, and would fail to reserve as much again here.
+    os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+    result = error = trace = None
+    with catch_warnings(record=True) as caught:
+        simplefilter("default")
+        try:
+            result = function(*args)
+        except Exception as exc:
+            trace = "In the fresh process:\n" + "".join(format_exception(exc))
+            exc.add_note(trace)
+            error = exc
+    warned = [
+        (str(item.message), item.category, item.filename, item.lineno)
+        for item in caught
+    ]
+    report = (result, error, warned)
+    try:
+        pickle.loads(pickle.dumps(report))
+    except Exception as exc:
+        # Sent as text, rather than lost to an error about pickling.
+        if trace is None:
+            trace = "In the fresh process:\n" + "".join(format_exception(exc))
+        report = (
+            None,
+            RuntimeError(trace),
+            [(message, UserWarning, path, line) for message, _, path, line in warned],
+        )
+    sender.send(report)
+
+
+def _exit_with_parent() -> None:
+    """
+    End this process as soon as the one that started it ends.
+
+    Otherwise a session stopped by its process ID would leave its searches
+    running on the GPU for hours, to write their results over a later run's.
+    """
+    parent = multiprocessing.parent_process()
+
+    def exit_once_parent_has() -> None:
+        """Wait for the parent to end, then end this process at once."""
+        parent.join()
+        os._exit(1)
+
+    Thread(target=exit_once_parent_has, daemon=True).start()
 
 
 def _collapsed(atoms: Atoms) -> bool:
@@ -975,14 +1133,32 @@ def test_reconverge_transition_states(mlip: tuple[str, Any]) -> None:
     geometry, and the search's guess and where Sella stopped go to
     ``<molecule>_failed_saddle_searches.extxyz``.
 
+    The searches run in a process of their own, which builds the model's
+    calculator again, so that Sella is never imported into this one (see
+    ``_run_in_fresh_process``).
+
     Parameters
     ----------
     mlip
         Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
     """
-    model_name, model = mlip
+    _run_in_fresh_process(_reconverge_transition_states, *mlip, _data_dir())
+
+
+def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -> None:
+    """
+    Reconverge the reference saddles, for ``test_reconverge_transition_states``.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model, which names its output folder.
+    model
+        Model from the registry, whose calculator is built here.
+    data_dir
+        Directory holding the six molecule directories (see ``_data_dir``).
+    """
     calc = model.get_calculator(precision="high")
-    data_dir = _data_dir()
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
 

@@ -17,11 +17,12 @@ preference: the saddle search takes its curvature from finite differences of
 forces, which in float32 are dominated by noise.
 
 Every benchmark here needs topsearch and Sella, both in the ``topsearch`` extra
-(``uv sync --extra topsearch``), and is skipped without them. Sella is imported
-only once a saddle search starts, because importing it reconfigures JAX for the
-whole process: float64, the CPU unless ``JAX_PLATFORMS`` is set, and a
-persistent compilation cache under ``~/.cache/sella`` unless
-``JAX_COMPILATION_CACHE_DIR`` is set.
+(``uv sync --extra topsearch``), and is skipped without them. The saddle
+searches run in a process of their own, which loads the model again, and only
+that process imports Sella, because importing it reconfigures JAX for the whole
+process: float64, the CPU unless ``JAX_PLATFORMS`` is set, and a persistent
+compilation cache under ``~/.cache/sella`` unless ``JAX_COMPILATION_CACHE_DIR``
+is set. The rest of the session, and any JAX model in it, is left as it was.
 
 .. _stationary-points:
 
