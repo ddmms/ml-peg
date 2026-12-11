@@ -304,6 +304,71 @@ the same calculation is run for each model name-model pair:
     results are reported as needing to be re-run. See :ref:`calc-version`.
 
 
+.. _custom-cli-options:
+
+Custom command line options
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A benchmark too large to run in one go may take a command line option selecting
+which part to run, such as ``--system-id`` for a single system of many. Register
+it with ``pytest_addoption`` in a ``conftest.py`` beside the calculation.
+
+**An option that selects which calculation runs must be parametrised, not read
+through a fixture.** Each calculation is logged under the test that ran it, so an
+option reaching the test as a fixture value is invisible to the log: every system
+is recorded as the same calculation, the last to run overwrites the rest, and
+``--skip-completed`` skips systems that were never attempted.
+
+Use ``pytest_generate_tests`` to turn the option into a parameter, which is
+recorded with the run and appears in the test's id:
+
+.. code-block:: python3
+
+    def pytest_addoption(parser: pytest.Parser) -> None:
+        """
+        Register the benchmark's CLI options.
+
+        Parameters
+        ----------
+        parser
+            Pytest argument parser.
+        """
+        parser.addoption("--system-id", action="store", default=0, type=int)
+
+
+    def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+        """
+        Parametrise over the system requested, so each is logged separately.
+
+        Parameters
+        ----------
+        metafunc
+            Test being collected.
+        """
+        if "system_id" in metafunc.fixturenames:
+            metafunc.parametrize(
+                "system_id", [metafunc.config.getoption("--system-id")]
+            )
+
+The test then takes ``system_id`` as an ordinary parameter, and no fixture is
+needed.
+
+Parametrise an option only if it **selects** a calculation, which in practice
+means it has a known, enumerable set of valid values: a system index, a polymer
+identifier, a temperature. An option that only **tunes** how a calculation runs,
+such as a debugging knob shortening a trajectory, has no such set and should be
+left as a fixture. Parametrising one would make every change to it look like a
+different calculation; recording results from different values under one
+identifier would be worse still, so prefer bumping ``CALC_VERSION`` if a tuning
+option ever becomes part of the protocol.
+
+.. note::
+
+    Options are registered globally by ``pytest``, so two benchmarks sharing an
+    option name share its registration. Guard ``addoption`` with
+    ``try``/``except ValueError`` where a name is already used elsewhere.
+
+
 b. Defining a ``ZnTrack`` node to run via ``mlipx``
 +++++++++++++++++++++++++++++++++++++++++++++++++++
 

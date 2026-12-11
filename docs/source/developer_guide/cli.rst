@@ -101,6 +101,10 @@ interrupted, or never ran is attempted again. A case whose model definition or
 protocol version has changed since it ran is not skipped, as its results no
 longer reflect the current benchmark.
 
+A benchmark selecting which calculation to run with its own command line option
+must parametrise that option, or every selection is logged as the same case and
+resuming skips work that was never done. See :ref:`custom-cli-options`.
+
 
 Reporting in the app
 --------------------
