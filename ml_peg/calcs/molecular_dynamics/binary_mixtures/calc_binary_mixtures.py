@@ -189,8 +189,8 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
         atoms.info.update(info)
 
     atoms.calc = calc
-    atoms.info.setdefault("charge", 0)
-    atoms.info.setdefault("spin", 1)
+    atoms.info["charge"] = int(atoms.info.get("charge", 0))
+    atoms.info["spin"] = int(atoms.info.get("spin", 1))
     dyn = IsotropicMTKNPT(
         atoms=atoms,
         timestep=TIMESTEP,
