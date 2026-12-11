@@ -63,7 +63,7 @@ families:
          legacy checkpoint (see the so3lr entry in pyproject.toml
          [dependency-groups]).
 
-      Install the original SO3LR backend with ``uv sync --group so3lr`` using
+      Install the SO3LR backend with ``uv sync --group so3lr`` using
       Python 3.12 or 3.13. No so3lr release carries the original legacy
       checkpoint, so ML-PEG pins its public source to an immutable git revision.
       That makes it a group rather than an extra, because PyPI rejects a package
@@ -79,8 +79,8 @@ families:
       evaluations use that device.
       Low/high precision requests map to float32/float64; ``overwrite_dtype``
       overrides the mapping. A float64 request enables JAX x64 process-wide.
-      The entry explicitly selects ``model: so3lr``: the original eight-element
-      H/C/N/O/F/P/S/Cl model, not the current package's Tauri default.
+      ML-PEG selects the checkpoint explicitly for each entry. ``so3lr-v1``
+      uses the original H/C/N/O/F/P/S/Cl checkpoint (``model: so3lr``).
       Electrostatics and dispersion are already included; no D3 is added.
       Periodic calculations use the configured 12 Angstrom long-range cutoff
       (the model's own short-range cutoff is 4.5 Angstrom) and 2 Angstrom
@@ -93,8 +93,8 @@ families:
       molecules with different atom counts. Keep ``skin=0`` with the pinned
       backend. Its GLP neighbour search does not include the skin buffer,
       even for isolated structures when ``neighbor_backend: exact`` is set.
-      The original code and weights are MIT licensed. SO3LR Tauri models are
-      outside this entry's scope.
+      The original code and weights are MIT licensed. See the Tauri M entry
+      for its checkpoint and weights licence.
 
   Vivace:
     class_names: [MLFFCalculator]
@@ -907,3 +907,28 @@ models:
             :language: bibtex
             :start-after: % begin so3lr %
             :end-before: % end so3lr %
+
+  so3lr-tauri-m-2606:
+    docs_url: https://so3lr.github.io/usage/ase/
+    source_url: https://github.com/general-molecular-simulations/so3lr/tree/900a0f04fcf09a3c5d56c6ea33f76f542333f487
+    download_url: https://github.com/general-molecular-simulations/so3lr/tree/900a0f04fcf09a3c5d56c6ea33f76f542333f487/so3lr/models/so3lr-tauri-m-2606
+    notes: |
+      Tauri M uses the versioned 2606 checkpoint, production head 5, and
+      supports elements H through At. ML-PEG uses a 12 Angstrom real-space
+      cutoff and 2 Angstrom dispersion damping. The
+      model already includes dispersion. Contributed dual-PME liquid-density
+      results use a separate calculation protocol.
+
+      The code is MIT licensed. Tauri weights are licensed under CC BY-NC 4.0.
+      See the upstream notices for details.
+
+      - **Citation:** Kabylda et al. (2026).
+        `SO3LR Tauri: Generally Applicable Force Fields for Reactive (Bio)Molecular Simulations Covering the Periodic Table <https://arxiv.org/abs/2611.06237v1>`__.
+      - **Training data:** `Zenodo <https://doi.org/10.5281/zenodo.22920714>`__.
+
+      .. details:: BibTeX
+
+         .. literalinclude:: model_references.bib
+            :language: bibtex
+            :start-after: % begin so3lr-tauri %
+            :end-before: % end so3lr-tauri %

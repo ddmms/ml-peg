@@ -1412,7 +1412,10 @@ class _SO3LRCalculator(Calculator):
             self._cells[periodic] = cell
 
             backend.calculate(atoms, properties, system_changes)
-            self.results = backend.results
+            self.results = backend.results.copy()
+            if "energy" in self.results:
+                # The force field differentiates the single reported energy.
+                self.results.setdefault("free_energy", self.results["energy"])
 
     def _stale_glp_cache(
         self,
@@ -1550,7 +1553,8 @@ class SO3LRCalc(SumCalc):
             options,
             target,
             self.class_name,
-            reserved=("device", "default_dtype", "dtype", "precision"),
+            # The public factory selects head_index from the checkpoint.
+            reserved=("device", "default_dtype", "dtype", "precision", "head_index"),
         )
         # The pinned GLP backend delays rebuilding with a positive skin but
         # does not add the buffer to its actual neighbour search cutoffs.
