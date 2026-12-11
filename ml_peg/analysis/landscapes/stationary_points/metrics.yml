@@ -117,9 +117,10 @@ metrics:
     level_of_theory: ωB97M-V/def2-TZVPD
   # How many saddles the model has the reaction mode at, at the DFT geometry:
   # Reaction mode curvature counts the others as 0, and Reaction mode overlap is
-  # taken over these. The thresholds are those of Saddles converged, for the same
-  # reason: DFT has a reaction mode at all 67, so a perfect model scores 1, and
-  # one with none scores 0. Half weight (see Force RMSE).
+  # taken over these. good: 1, with no slack: DFT has a reaction mode at all 67
+  # saddles, and unlike a search, this snapshot at the DFT geometry needs no room
+  # for a saddle lost elsewhere. bad: 0, a model with none. Half weight (see Force
+  # RMSE).
   Reaction modes present:
     good: 1
     bad: 0.0

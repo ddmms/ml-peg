@@ -170,9 +170,9 @@ The thresholds come from the reference wherever it supplies one:
 * **Minima converged.** *Good* is 1, with no slack: a model that has lost a
   reference minimum still relaxes to one of its own, and its drift records the
   loss. *Bad* is 0.
-* **Reaction modes present.** The thresholds of Saddles converged: DFT has a
-  reaction mode at all 67 saddles, so a perfect model scores 1, and one with
-  none scores 0.
+* **Reaction modes present.** *Good* is 1, with no slack: DFT has a reaction
+  mode at all 67 saddles, and unlike a search, this snapshot at the DFT geometry
+  needs no room for a saddle lost elsewhere. *Bad* is 0, a model with none.
 * **Mode overlaps** (Reaction mode overlap unscored). *Good* is 0.99,
   an 8° misalignment. *Bad* is 0.33, what a model that knows nothing scores:
   the reference eigenvalues on modes pointing in random directions, through the
