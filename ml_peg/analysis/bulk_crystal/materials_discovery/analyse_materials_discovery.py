@@ -1,205 +1,198 @@
-"""Analyse Matbench Discovery formation-energy predictions."""
+"""Analyse the WBM materials-discovery benchmark."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from warnings import warn
 
-import pandas as pd
+from ase import Atoms
+from ase.io import read
+import numpy as np
 import pytest
+from sklearn.linear_model import QuantileRegressor
+from sklearn.metrics import f1_score, precision_score
 
-from ml_peg.analysis.bulk_crystal.materials_discovery import (
-    E_ABOVE_HULL,
-    REFERENCE_FORMATION_ENERGY,
-    DiscoveryResults,
-    evaluate_discovery_paths,
-    prepare_discovery_inputs,
-)
 from ml_peg.analysis.utils.decorators import build_table, plot_density_scatter
-from ml_peg.analysis.utils.utils import load_metrics_config
+from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
 from ml_peg.app import APP_ROOT
+from ml_peg.calcs import CALCS_ROOT
+from ml_peg.models import current_models
+from ml_peg.models.get_models import get_model_names
 
-CATEGORY = "bulk_crystal"
-BENCHMARK = "materials_discovery"
-OUT_PATH = APP_ROOT / "data" / CATEGORY / BENCHMARK
-REFERENCE_PATH = OUT_PATH / "reference" / "2023-12-13-wbm-summary.csv.gz"
-PREDICTION_PATHS = {
-    "mace-mp-0a": OUT_PATH / "mace-mp-0" / "2023-12-11-discovery.csv.gz",
-}
+MODELS = get_model_names(current_models)
+CALC_PATH = CALCS_ROOT / "bulk_crystal" / "materials_discovery" / "outputs"
+OUT_PATH = APP_ROOT / "data" / "bulk_crystal" / "materials_discovery"
+
+# Energy errors above this (eV/atom) count as failures, as in Matbench Discovery
+MAX_ERROR = 5.0
+# Models need more than this many times as many relaxed structures as there are elements
+# in them, as the energy offsets of the elements would otherwise fit their errors
+MIN_STRUCTURES_PER_OFFSET = 10
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
 
-METRIC_FIELDS = {
-    "Full F1": ("full_test_set", "F1"),
-    "Full DAF": ("full_test_set", "DAF"),
-    "Full MAE": ("full_test_set", "MAE"),
-    "Unique F1": ("unique_prototypes", "F1"),
-    "Unique DAF": ("unique_prototypes", "DAF"),
-    "Unique MAE": ("unique_prototypes", "MAE"),
-    "10k F1": ("most_stable_10k", "F1"),
-    "10k DAF": ("most_stable_10k", "DAF"),
-    "10k MAE": ("most_stable_10k", "MAE"),
-}
 
-
-@pytest.fixture(scope="session")
-def discovery_plot_data() -> dict[str, tuple[pd.DataFrame, pd.Series]]:
+def load_reference() -> list[Atoms]:
     """
-    Prepare aligned reference and predicted energies for each available model.
+    Get the unrelaxed structures and PBE reference from the mock calculation outputs.
+
+    The mock outputs hold every structure, independently of the outputs of the models.
 
     Returns
     -------
-    dict[str, tuple[pandas.DataFrame, pandas.Series]]
-        Prepared reference data and predictions keyed by ML-PEG model name.
+    list[Atoms]
+        Structures, with ``mat_id``, ``dft_energy`` and ``e_above_hull`` in ``info``.
     """
-    reference = pd.read_csv(REFERENCE_PATH)
-    return {
-        model: prepare_discovery_inputs(reference, pd.read_csv(prediction_path))
-        for model, prediction_path in PREDICTION_PATHS.items()
-        if prediction_path.is_file()
-    }
+    path = CALC_PATH / "mock" / "structures.extxyz"
+    if not path.exists():
+        pytest.skip(f"Mock calculation outputs not found: {path}")
+    return read(path, index=":")
 
 
-def _density_payload(
-    discovery_plot_data: dict[str, tuple[pd.DataFrame, pd.Series]],
-    *,
-    hull_distance: bool,
-) -> dict[str, dict]:
+def load_energies(model_name: str, mat_ids: list[str]) -> np.ndarray | None:
     """
-    Build density-plot inputs from prepared discovery data.
+    Get the energies of the structures relaxed by a model.
 
     Parameters
     ----------
-    discovery_plot_data
-        Prepared reference data and predictions keyed by model.
-    hull_distance
-        Whether to plot hull distances instead of formation energies.
+    model_name
+        Name of the model.
+    mat_ids
+        Structures to get the energies of.
 
     Returns
     -------
-    dict[str, dict]
-        Density-plot payloads keyed by model.
+    np.ndarray | None
+        Total energy (eV) of each structure, ``nan`` where the relaxation failed, or
+        ``None`` if the model was not run or its outputs are not readable or complete.
     """
-    payload: dict[str, dict] = {}
-    for model, (reference, predictions) in discovery_plot_data.items():
-        valid = predictions.notna()
-        reference_formation_energy = reference.loc[valid, REFERENCE_FORMATION_ENERGY]
-        predicted_formation_energy = predictions.loc[valid]
-
-        if hull_distance:
-            ref_values = reference.loc[valid, E_ABOVE_HULL]
-            pred_values = (
-                ref_values + predicted_formation_energy - reference_formation_energy
-            )
-        else:
-            ref_values = reference_formation_energy
-            pred_values = predicted_formation_energy
-
-        payload[model] = {
-            "ref": ref_values.to_numpy(),
-            "pred": pred_values.to_numpy(),
-            "meta": {
-                "systems": int(valid.sum()),
-                "without_predictions": int((~valid).sum()),
-            },
+    path = CALC_PATH / model_name / "structures.extxyz"
+    if not path.exists():
+        return None
+    try:
+        energies = {
+            atoms.info["mat_id"]: atoms.info["mlip_energy"]
+            for atoms in read(path, index=":")
         }
-    return payload
+        return np.array([energies[mat_id] for mat_id in mat_ids])
+    # ASE raises many types of errors for truncated files, and structures are missing in
+    # the outputs of earlier inputs
+    except Exception as exc:
+        warn(f"Skipping incomplete outputs of {model_name}: {exc!r}", stacklevel=2)
+        return None
 
 
-@pytest.fixture
-@plot_density_scatter(
-    filename=OUT_PATH / "figure_formation_energy_density.json",
-    title="Formation energy parity",
-    x_label="Reference formation energy / eV/atom",
-    y_label="Predicted formation energy / eV/atom",
-    annotation_metadata={
-        "systems": "Systems",
-        "without_predictions": "Systems without predictions",
-    },
-)
-def formation_energy_density(
-    discovery_plot_data: dict[str, tuple[pd.DataFrame, pd.Series]],
-) -> dict[str, dict]:
+def remove_element_offsets(errors: np.ndarray, fractions: np.ndarray) -> np.ndarray:
     """
-    Build the formation-energy density scatter.
+    Remove the energy offset of each element from the energy errors of a model.
+
+    The zero of energy of each element depends on the DFT settings of the training
+    data, such as the pseudopotentials, so the energies of most models are not directly
+    comparable with those of the Materials Project. The offsets minimise the mean
+    absolute error, as least squares would mainly fit the few structures with large
+    errors.
 
     Parameters
     ----------
-    discovery_plot_data
-        Prepared reference data and predictions keyed by model.
+    errors
+        Energy error of each structure (eV/atom), ``nan`` where the relaxation failed.
+    fractions
+        Atomic fraction of each element (columns) in each structure (rows).
 
     Returns
     -------
-    dict[str, dict]
-        Density-plot payloads keyed by model.
+    np.ndarray
+        Errors without the offsets (eV/atom), ``nan`` where the relaxation failed or
+        the error is above ``MAX_ERROR``. All ``nan`` if there are too few structures
+        left to fit the offsets.
     """
-    return _density_payload(discovery_plot_data, hull_distance=False)
+    # The fit fails for astronomical errors, which some models give
+    errors = np.where(np.abs(errors) < 1e10, errors, np.nan)
+    regressor = QuantileRegressor(quantile=0.5, alpha=0, fit_intercept=False)
+    # The second fit leaves out the structures with errors above MAX_ERROR in the first
+    for _ in range(2):
+        fitted = np.isfinite(errors)
+        n_elements = fractions[fitted].any(axis=0).sum()
+        if fitted.sum() <= MIN_STRUCTURES_PER_OFFSET * n_elements:
+            return np.full_like(errors, np.nan)
+        regressor.fit(fractions[fitted], errors[fitted])
+        residuals = errors - regressor.predict(fractions)
+        errors[np.abs(residuals) > MAX_ERROR] = np.nan
+    return errors - regressor.predict(fractions)
 
 
-@pytest.fixture
-@plot_density_scatter(
-    filename=OUT_PATH / "figure_hull_distance_density.json",
-    title="Energy-above-hull parity",
-    x_label="Reference energy above hull / eV/atom",
-    y_label="Predicted energy above hull / eV/atom",
-    annotation_metadata={
-        "systems": "Systems",
-        "without_predictions": "Systems without predictions",
-    },
-)
-def hull_distance_density(
-    discovery_plot_data: dict[str, tuple[pd.DataFrame, pd.Series]],
-) -> dict[str, dict]:
+def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
     """
-    Build the energy-above-hull density scatter.
+    Get the stability classification and regression metrics.
+
+    Materials on or below the hull are stable. Failed relaxations count as
+    predicted unstable and are left out of the MAE.
 
     Parameters
     ----------
-    discovery_plot_data
-        Prepared reference data and predictions keyed by model.
+    e_hull_ref
+        Reference energies above the hull (eV/atom).
+    e_hull_pred
+        Predicted energies above the hull (eV/atom), ``nan`` for failed relaxations.
 
     Returns
     -------
-    dict[str, dict]
-        Density-plot payloads keyed by model.
+    dict
+        F1 score and discovery acceleration factor (DAF) of the stable class, MAE
+        of the energy above the hull (meV/atom) and share of failed relaxations (%).
+        All but the last are ``nan`` if every relaxation failed.
     """
-    return _density_payload(discovery_plot_data, hull_distance=True)
-
-
-@pytest.fixture(scope="session")
-def discovery_results() -> dict[str, DiscoveryResults]:
-    """
-    Evaluate each available model prediction artifact.
-
-    Returns
-    -------
-    dict[str, DiscoveryResults]
-        Discovery results keyed by ML-PEG model name.
-    """
-    reference = pd.read_csv(REFERENCE_PATH)
-    unique_prototypes = reference["unique_prototype"].astype(bool)
-    prevalence = float(
-        (
-            reference.loc[
-                unique_prototypes,
-                "e_above_hull_mp2020_corrected_ppd_mp",
-            ]
-            <= 0
-        ).mean()
+    failed = np.isnan(e_hull_pred)
+    metrics = dict.fromkeys(DEFAULT_THRESHOLDS, np.nan)
+    metrics["Failed relaxations"] = float(100 * failed.mean())
+    if failed.all():
+        return metrics
+    stable_ref = e_hull_ref <= 0
+    stable_pred = e_hull_pred <= 0
+    precision = precision_score(stable_ref, stable_pred, zero_division=np.nan)
+    metrics["Stability F1"] = float(f1_score(stable_ref, stable_pred, zero_division=0))
+    metrics["DAF"] = float(precision / stable_ref.mean())
+    metrics["Energy above hull MAE"] = float(
+        1000 * np.nanmean(np.abs(e_hull_pred - e_hull_ref))
     )
+    return metrics
 
-    return {
-        model: evaluate_discovery_paths(
-            REFERENCE_PATH,
-            prediction_path,
-            canonical=True,
-            uniq_proto_prevalence=prevalence,
-        )
-        for model, prediction_path in PREDICTION_PATHS.items()
-        if prediction_path.is_file()
-    }
+
+@pytest.fixture(scope="module")
+def hull_distances() -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """
+    Get the reference and predicted energies above the hull of all models run.
+
+    The prediction shifts the PBE energy above the hull by the error of the model
+    energy of the relaxed structure, so the hull and the energy corrections of the
+    reference apply to both.
+
+    Returns
+    -------
+    dict[str, tuple[np.ndarray, np.ndarray]]
+        Reference and predicted energies above the hull (eV/atom) of each model, with
+        ``nan`` where the relaxation failed.
+    """
+    structures = load_reference()
+    mat_ids = [atoms.info["mat_id"] for atoms in structures]
+    n_atoms = np.array([len(atoms) for atoms in structures])
+    e_dft = np.array([atoms.info["dft_energy"] for atoms in structures])
+    e_hull_ref = np.array([atoms.info["e_above_hull"] for atoms in structures])
+    counts = np.array(
+        [np.bincount(atoms.numbers, minlength=119) for atoms in structures]
+    )
+    fractions = counts[:, counts.any(axis=0)] / n_atoms[:, None]
+
+    results = {}
+    for model in MODELS:
+        if (e_model := load_energies(model, mat_ids)) is None:
+            continue
+        errors = remove_element_offsets((e_model - e_dft) / n_atoms, fractions)
+        results[model] = e_hull_ref, e_hull_ref + errors
+    return results
 
 
 @pytest.fixture
@@ -209,45 +202,78 @@ def discovery_results() -> dict[str, DiscoveryResults]:
     thresholds=DEFAULT_THRESHOLDS,
     weights=DEFAULT_WEIGHTS,
 )
-def metrics(discovery_results: dict[str, DiscoveryResults]) -> dict[str, dict]:
+def metrics(
+    hull_distances: dict[str, tuple[np.ndarray, np.ndarray]],
+) -> dict[str, dict]:
     """
-    Convert discovery subset results to an ML-PEG metrics table.
+    Get all materials-discovery metrics.
 
     Parameters
     ----------
-    discovery_results
-        Discovery results keyed by ML-PEG model name.
+    hull_distances
+        Reference and predicted energies above the hull of each model.
 
     Returns
     -------
     dict[str, dict]
-        Metric values keyed first by metric and then by model.
+        Metric values of each model, by metric name.
     """
+    model_metrics = {
+        model: discovery_metrics(*values) for model, values in hull_distances.items()
+    }
     return {
-        label: {
-            model: result["subsets"][subset][metric]
-            for model, result in discovery_results.items()
-        }
-        for label, (subset, metric) in METRIC_FIELDS.items()
+        name: {model: values[name] for model, values in model_metrics.items()}
+        for name in DEFAULT_THRESHOLDS
     }
 
 
-@pytest.mark.framework("matbench-discovery")
+@pytest.fixture
+@plot_density_scatter(
+    filename=OUT_PATH / "figure_e_hull_density.json",
+    title="Energy above the hull",
+    x_label="PBE energy above hull (meV/atom)",
+    y_label="Predicted energy above hull (meV/atom)",
+)
+def e_hull_density(
+    hull_distances: dict[str, tuple[np.ndarray, np.ndarray]],
+) -> dict[str, dict]:
+    """
+    Get the density-scatter inputs for the energy above the hull.
+
+    Parameters
+    ----------
+    hull_distances
+        Reference and predicted energies above the hull of each model.
+
+    Returns
+    -------
+    dict[str, dict]
+        Reference and predicted values (meV/atom) of each model. The plot drops
+        failed relaxations.
+    """
+    return {
+        model: {"ref": 1000 * ref, "pred": 1000 * pred}
+        for model, (ref, pred) in hull_distances.items()
+    }
+
+
 def test_materials_discovery(
-    metrics: dict[str, dict],
-    formation_energy_density: dict[str, dict],
-    hull_distance_density: dict[str, dict],
+    metrics: dict[str, dict], e_hull_density: dict[str, dict]
 ) -> None:
     """
-    Build the materials-discovery benchmark outputs.
+    Run the materials-discovery analysis.
 
     Parameters
     ----------
     metrics
-        Metric values written to the ML-PEG table.
-    formation_energy_density
-        Formation-energy density-scatter inputs (drives the saved plot).
-    hull_distance_density
-        Hull-distance density-scatter inputs (drives the saved plot).
+        All metric names and values for all models.
+    e_hull_density
+        Density scatter of the energy above the hull (side effect only).
     """
-    return
+    get_struct_info(
+        calc_path=CALC_PATH,
+        glob_pattern="structures.extxyz",
+        info_keys=["mat_id"],
+        write_structs=False,
+        out_path=OUT_PATH,
+    )

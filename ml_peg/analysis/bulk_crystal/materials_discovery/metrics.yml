@@ -1,64 +1,34 @@
+# Stability F1: 15% of the sample is stable, so classifying all as stable gives 0.26;
+# bad is set clearly above it. DAF: good is close to the maximum of 6.7, reached by
+# a perfect classifier, and bad is random selection. It ranks models almost like the
+# F1 score, so it is not scored. Energy above hull MAE: good is below the DFT median
+# energy above the hull of known inorganic crystals (15 meV/atom); bad approaches its
+# 90th percentile (67 meV/atom) (Sun et al., Sci. Adv. 2, e1600225, 2016). Failed
+# relaxations: a model failing for one structure in ten cannot screen across the
+# periodic table.
 metrics:
-  Full F1:
+  Stability F1:
     good: 1.0
-    bad: 0.0
+    bad: 0.6
     unit: null
-    tooltip: "F1 score over the full WBM test set"
+    tooltip: "F1 score for classifying the relaxed structures as stable (on or below the Materials Project hull), after removing one energy offset per element. Failed relaxations count as unstable"
     level_of_theory: PBE
-    weight: 1.0
-  Full DAF:
-    good: 6.0
+  DAF:
+    good: 6.5
     bad: 1.0
     unit: null
-    tooltip: "Discovery acceleration factor over the full WBM test set"
+    tooltip: "Discovery acceleration factor: share of the structures predicted stable that are stable, divided by the share of stable structures in the sample (15%). Not scored"
     level_of_theory: PBE
-    weight: 1.0
-  Full MAE:
+    weight: 0
+  Energy above hull MAE:
+    good: 10.0
+    bad: 50.0
+    unit: meV/atom
+    tooltip: "Mean absolute error in the energy above the Materials Project hull of the relaxed structures, after removing one energy offset per element and excluding failed relaxations"
+    level_of_theory: PBE
+  Failed relaxations:
     good: 0.0
-    bad: 0.2
-    unit: eV/atom
-    tooltip: "Formation-energy mean absolute error over the full WBM test set"
+    bad: 10.0
+    unit: "%"
+    tooltip: "Share of structures whose relaxation failed, including energy errors above 5 eV/atom after removing the energy offsets. Failures count as unstable and are left out of the MAE"
     level_of_theory: PBE
-    weight: 1.0
-  Unique F1:
-    good: 1.0
-    bad: 0.0
-    unit: null
-    tooltip: "F1 score for unique structure prototypes"
-    level_of_theory: PBE
-    weight: 1.0
-  Unique DAF:
-    good: 6.0
-    bad: 1.0
-    unit: null
-    tooltip: "Discovery acceleration factor for unique structure prototypes"
-    level_of_theory: PBE
-    weight: 1.0
-  Unique MAE:
-    good: 0.0
-    bad: 0.2
-    unit: eV/atom
-    tooltip: "Formation-energy mean absolute error for unique structure prototypes"
-    level_of_theory: PBE
-    weight: 1.0
-  10k F1:
-    good: 1.0
-    bad: 0.0
-    unit: null
-    tooltip: "F1 score for the 10,000 most stable predicted unique prototypes"
-    level_of_theory: PBE
-    weight: 1.0
-  10k DAF:
-    good: 6.0
-    bad: 1.0
-    unit: null
-    tooltip: "Discovery acceleration factor for the 10,000 most stable predictions"
-    level_of_theory: PBE
-    weight: 1.0
-  10k MAE:
-    good: 0.0
-    bad: 0.2
-    unit: eV/atom
-    tooltip: "Formation-energy mean absolute error for the 10,000 most stable predictions"
-    level_of_theory: PBE
-    weight: 1.0
