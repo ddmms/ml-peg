@@ -21,11 +21,12 @@ from ase import Atoms, units
 from ase.io import Trajectory, read
 from ase.md.nose_hoover_chain import IsotropicMTKNPT
 from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+from filelock import FileLock
 import pandas as pd
 import pytest
 from scipy import constants
 
-from ml_peg.calcs.utils.utils import download_s3_data
+from ml_peg.calcs.utils.utils import BENCHMARK_DATA_DIR, download_s3_data
 from ml_peg.data.data import exists
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -246,6 +247,37 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
         dyn.run(steps=total_steps - nsteps)
 
 
+def read_box(box_id: int) -> tuple[Atoms, str]:
+    """
+    Download the benchmark boxes if needed and read one of them.
+
+    Parameters
+    ----------
+    box_id
+        Index of the box, in ``boxes.csv`` sorted by ``box_id``.
+
+    Returns
+    -------
+    tuple[Atoms, str]
+        The box and its name.
+    """
+    BENCHMARK_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    # Parallel box jobs share the download cache: one at a time downloads and
+    # extracts the zip, and reads its box before another extracts over it
+    with FileLock(BENCHMARK_DATA_DIR / f"{DATA_ZIP}.lock"):
+        data_path = (
+            download_s3_data(filename=DATA_ZIP, key=DATA_KEY) / "binary_mixtures"
+        )
+        # Index boxes.csv rather than globbing, so stale boxes left in the cache by
+        # an older zip extracted to the same directory are never picked up
+        box_ids = sorted(pd.read_csv(data_path / "boxes.csv").box_id)
+        assert box_id in range(len(box_ids)), (
+            f"box_id must be between 0 and {len(box_ids) - 1}"
+        )
+        name = str(box_ids[box_id])
+        return read(data_path / "boxes" / f"{name}.xyz"), name
+
+
 @pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_binary_mixtures(
@@ -278,27 +310,12 @@ def test_binary_mixtures(
 
     if run_ps is None:
         run_ps = EQUILIBRATION_PS + PRODUCTION_PS
-    data_path = (
-        download_s3_data(
-            filename=DATA_ZIP,
-            key=DATA_KEY,
-        )
-        / "binary_mixtures"
-    )
-    # Index boxes.csv rather than globbing, so stale boxes left in the cache by an
-    # older zip extracted to the same directory are never picked up
-    box_ids = sorted(pd.read_csv(data_path / "boxes.csv").box_id)
-    assert box_id in range(len(box_ids)), (
-        f"box_id must be between 0 and {len(box_ids) - 1}"
-    )
-    box_path = data_path / "boxes" / f"{box_ids[box_id]}.xyz"
+    atoms, name = read_box(box_id)
+    assert atoms.pbc.all(), f"{name}.xyz is not periodic"
 
     calc = model.get_calculator(precision=PRECISION)
     calc = model.add_d3_calculator(calc)
 
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    atoms = read(box_path)
-    assert atoms.pbc.all(), f"{box_path.name} is not periodic"
-
-    run_npt(atoms, calc, out_dir / box_path.stem, run_ps)
+    run_npt(atoms, calc, out_dir / name, run_ps)
