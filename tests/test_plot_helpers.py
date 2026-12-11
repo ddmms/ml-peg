@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 from plotly.colors import get_colorscale
+import plotly.graph_objects as go
+import plotly.io as pio
 import pytest
 
-from ml_peg.app.utils.plot_helpers import build_annotated_heatmap
+from ml_peg.app.utils.plot_helpers import build_annotated_heatmap, parity_limits
 
 
 def test_annotated_heatmap_preserves_values_with_custom_colour_limits():
@@ -86,3 +88,38 @@ def test_annotated_heatmap_rejects_misaligned_axis_labels(matrix):
             hovertemplate="Value: %{z}",
             missing_hovertemplate="Value unavailable",
         )
+
+
+def test_parity_limits_include_error_bars():
+    """Error bar ends widen the limits, so intervals are not clipped."""
+    without_error = go.Figure(go.Scatter(x=[1.0], y=[1.0]))
+    assert parity_limits(without_error) == pytest.approx([0.95, 1.05])
+
+    fig = go.Figure(go.Scatter(x=[1.0], y=[1.0], error_y={"array": [0.1]}))
+    # Span of [0.9, 1.1], padded by 5 % of the span on each side
+    assert parity_limits(fig) == pytest.approx([0.89, 1.11])
+
+    # The same limits after saving and reloading, as when updating plots
+    assert parity_limits(pio.from_json(fig.to_json())) == pytest.approx([0.89, 1.11])
+
+
+@pytest.mark.parametrize(
+    "error_y",
+    [
+        {"array": [np.nan]},
+        {"array": [None]},
+        {"array": [0.1], "visible": False},
+        {"type": "percent", "value": 10},
+    ],
+)
+def test_parity_limits_ignore_unusable_error_bars(error_y):
+    """
+    Missing, hidden or non-data error bars leave the limits unchanged.
+
+    Parameters
+    ----------
+    error_y
+        Error bar settings for the trace.
+    """
+    fig = go.Figure(go.Scatter(x=[1.0], y=[1.0], error_y=error_y))
+    assert parity_limits(fig) == pytest.approx([0.95, 1.05])

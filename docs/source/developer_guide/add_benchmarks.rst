@@ -472,7 +472,8 @@ For ``@plot_parity``, the value returned should be of the form:
 
 This will generate a scatter plot of reference value against model value for each model,
 as well as a dashed line representing ``y=x``. Additional options can be set to specify
-the plot title, axes labels, and hover data.
+the plot title, axes labels, and hover data. Error bars can also be added, as described in
+:ref:`uncertainties`.
 
 Hover data will always include x and y values, but additional labels for each point are set
 via a dictionary of label names and lists of labels (corresponding to the same data points as
@@ -491,8 +492,8 @@ Typically, functions like this that generate plots would also be fixtures that a
 another function, which performs the aggregation needed to then pass the metric's value
 to the function that generates the table for all metrics.
 
-Further decorators will be added as required for common figures, including bar charts,
-and non-parity scatter plots.
+For non-parity scatter plots, ``@plot_scatter`` takes a dictionary mapping each trace
+name (``"ref"`` or a model name) to a pair of x and y value lists.
 
 While not essential, we can also make use of the ``@pytest.fixture`` decorator,
 which allows the value returned by a function to be used directly as a parameter
@@ -682,6 +683,23 @@ refer to :doc:`element filtering </developer_guide/filter>` for more details.
             All new benchmark metric names and dictionary of values for each model.
         """
         return
+
+
+.. _uncertainties:
+
+Uncertainties for time-averaged observables
++++++++++++++++++++++++++++++++++++++++++++
+
+For observables averaged over an MD trajectory, ``estimate_mean`` (in
+``ml_peg.analysis.utils.timeseries``) returns the mean of an equilibrated series with its
+autocorrelation-corrected 95 % confidence interval (``ci_95``), and ``bootstrap_metric``
+propagates these to a metric, returning a ``MetricEstimate`` that can replace a float in
+the dictionary passed to ``@build_table``. Confidence intervals are then shown in the
+table tooltips and CSV downloads, without affecting scores. Failed runs should be passed
+to ``bootstrap_metric`` as ``None``. Error bar half-widths can be plotted by returning
+``"pred_err"`` (per model) and ``"ref_err"`` from ``@plot_parity``, or ``"x_err"`` and
+``"y_err"`` (per trace) from ``@plot_scatter``. See the water density benchmark for an
+example.
 
 
 .. _dash:
