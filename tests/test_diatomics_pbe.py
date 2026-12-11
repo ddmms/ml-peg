@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ase.calculators.calculator import Calculator, all_changes
+from ase.io import read, write
 import numpy as np
 import pandas as pd
 import pytest
@@ -171,8 +172,15 @@ class OffAxisCalculator(Calculator):
 
 
 @pytest.mark.filterwarnings("ignore:Error calculating energy")
-def test_load_model_data_reads_off_axis_forces(tmp_path, monkeypatch) -> None:
-    """Test that the calculation's trajectories supply the off-axis forces."""
+# Missing (as for crashed pairs in older calculations), cut within a frame, cut
+# between frames and with frames in another order
+@pytest.mark.parametrize(
+    "kept_lines", [None, slice(3), slice(8), slice(None, None, -1)]
+)
+def test_load_model_data_reads_off_axis_forces(
+    tmp_path, monkeypatch, kept_lines
+) -> None:
+    """Test that only complete trajectories supply the off-axis forces."""
     monkeypatch.setattr(calc_diatomics, "OUT_PATH", tmp_path)
     monkeypatch.setattr(calc_diatomics, "ELEMENTS", ["H", "O"])
     monkeypatch.setattr(calc_diatomics, "INCLUDE_HETERONUCLEAR", True)
@@ -193,9 +201,19 @@ def test_load_model_data_reads_off_axis_forces(tmp_path, monkeypatch) -> None:
     assert (forces["force_y"][expected.index] == -2).all()
     assert (forces["force_parallel"][worked] == 3).all()
 
-    # A pair that crashed partway in older calculations has rows but no trajectory
-    (tmp_path / "mock/diatomics/O-O.xyz").unlink()
-    off_axis = analyse_diatomics.load_model_data("mock")[["pair", "force_x", "force_y"]]
+    trajectory = tmp_path / "mock/diatomics/O-O.xyz"
+    if kept_lines is None:
+        trajectory.unlink()
+    elif kept_lines.step:
+        write(trajectory, read(trajectory, ":")[kept_lines])
+    else:
+        lines = trajectory.read_text().splitlines(keepends=True)
+        trajectory.write_text("".join(lines[kept_lines]))
+    with pytest.warns(UserWarning, match="No complete O-O trajectory of mock"):
+        incomplete = analyse_diatomics.load_model_data("mock")
+    columns = ["pair", "distance", "energy", "force_parallel"]
+    pd.testing.assert_frame_equal(incomplete[columns], df[columns])
+    off_axis = incomplete[["pair", "force_x", "force_y"]]
     has_forces = off_axis.set_index("pair").notna().any(axis=1).groupby("pair").any()
     assert has_forces.to_dict() == {"H-H": True, "H-O": False, "O-O": False}
 

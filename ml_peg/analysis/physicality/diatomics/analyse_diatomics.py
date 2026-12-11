@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from warnings import warn
 
 from ase.io import read
 import numpy as np
@@ -61,7 +62,8 @@ def load_model_data(model_name: str) -> pd.DataFrame:
     Load diatomic curve data for a model.
 
     Forces perpendicular to the bond, which is along z, are only stored in the
-    trajectories. They are read for the homonuclear pairs, which are compared to PBE.
+    trajectories. They are read for the homonuclear pairs, which are compared to PBE,
+    and stay NaN without a complete trajectory, so that the pair counts as failed.
 
     Parameters
     ----------
@@ -81,13 +83,16 @@ def load_model_data(model_name: str) -> pd.DataFrame:
     df = pd.read_csv(csv_path)
     df[OFF_AXIS_FORCES] = np.nan
     for pair, df_pair in df[df["element_1"] == df["element_2"]].groupby("pair"):
-        trajectory = model_dir / "diatomics" / f"{pair}.xyz"
-        # Older calculations wrote none for pairs that crashed partway. Their off-axis
-        # forces stay NaN, so that the pair counts as failed
-        if not trajectory.exists():
+        try:
+            frames = read(model_dir / "diatomics" / f"{pair}.xyz", index=":")
+            distances = [atoms.get_distance(0, 1) for atoms in frames]
+            np.testing.assert_allclose(distances, df_pair["distance"], atol=1e-6)
+            forces = [atoms.get_forces()[1, :2] for atoms in frames]
+        # ASE raises many types of errors for truncated files
+        except Exception as exc:
+            warn(f"No complete {pair} trajectory of {model_name}: {exc}", stacklevel=2)
             continue
-        forces = np.array([atoms.get_forces()[1] for atoms in read(trajectory, ":")])
-        df.loc[df_pair.index, OFF_AXIS_FORCES] = forces[:, :2]
+        df.loc[df_pair.index, OFF_AXIS_FORCES] = np.array(forces)
     return df
 
 
