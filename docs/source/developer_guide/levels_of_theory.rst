@@ -150,6 +150,7 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``r2SCAN-3c``
 - ``CCSD(T)``
 - ``CCSD(T)/CBS``
+- ``CCSD(T)/CBS (W1-F12)``
 - ``CCSD(T)-F12/cc-pVDZ-F12``
 - ``CCSDT(Q)/CBS``
 - ``DLPNO-CCSD(T)/CBS``

@@ -28,4 +28,5 @@ Benchmarks
     porous_materials
     supramolecular
     surfaces
+    thermochemistry
     tm_complexes
