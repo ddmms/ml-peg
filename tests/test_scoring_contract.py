@@ -261,6 +261,62 @@ def test_registered_group_callback_preserves_all_models(monkeypatch):
     assert rows == before
 
 
+def _single_group_callback(monkeypatch):
+    """Register the group callback over one benchmark and return it."""
+    callbacks = []
+
+    def capture(*args, **kwargs):
+        def decorate(function):
+            callbacks.append(function)
+            return function
+
+        return decorate
+
+    monkeypatch.setattr(register_callbacks, "callback", capture)
+    monkeypatch.setattr(
+        register_callbacks,
+        "ctx",
+        SimpleNamespace(
+            triggered_prop_ids={
+                "B1-table-computed-store.data": "B1-table-computed-store"
+            }
+        ),
+    )
+    register_callbacks.register_benchmark_to_group_callback(
+        {"category": {"B1": DataTable(id="B1-table")}}, {"category": "category"}
+    )
+    return callbacks[0]
+
+
+def test_group_clears_scores_for_models_a_benchmark_drops(monkeypatch):
+    """A model the benchmark no longer lists loses its score there."""
+    callback = _single_group_callback(monkeypatch)
+    rows = [
+        {"MLIP": "A", "B1 Score": 0.5, "Score": 0.5},
+        {"MLIP": "recovered", "B1 Score": 0.9, "Score": 0.9},
+    ]
+    patches = callback({"B1 Score": 1}, rows, [{"MLIP": "A", "Score": 0.5}])
+
+    updates = {
+        tuple(op["location"]): op["params"]["value"]
+        for patch in patches
+        for op in patch.to_plotly_json()["operations"]
+    }
+    assert updates == {(1, "B1 Score"): "NaN", (1, "Score"): "NaN"}
+
+
+@pytest.mark.parametrize("absent", [None, "NaN"])
+def test_group_leaves_unscored_models_alone(monkeypatch, absent):
+    """A model the benchmark never ran keeps how it was recorded as missing."""
+    callback = _single_group_callback(monkeypatch)
+    rows = [
+        {"MLIP": "A", "B1 Score": 0.5, "Score": 0.5},
+        {"MLIP": "unrun", "B1 Score": absent, "Score": absent},
+    ]
+
+    assert callback({"B1 Score": 1}, rows, [{"MLIP": "A", "Score": 0.5}]) == [no_update]
+
+
 @pytest.mark.parametrize("trigger_group", ["Category title", "test_suite"])
 def test_group_weight_only_trigger_rescores_without_benchmark_changes(
     monkeypatch, trigger_group

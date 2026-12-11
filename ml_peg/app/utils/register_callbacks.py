@@ -983,6 +983,7 @@ def register_benchmark_to_group_callback(
 
                 name_map = info["model_name_map"]
                 benchmark_column = info["benchmark_column"]
+                scored = set()
 
                 for row in benchmark_rows:
                     display_name = row.get("MLIP")
@@ -990,11 +991,23 @@ def register_benchmark_to_group_callback(
                     if original_name not in updated_by_mlip:
                         continue
 
+                    scored.add(original_name)
                     new_score = row.get("Score")
                     target_row = updated_by_mlip[original_name]
 
                     if target_row.get(benchmark_column) != new_score:
                         target_row[benchmark_column] = new_score
+                        benchmark_changed = True
+
+                # A partially filtered benchmark can list a model it usually
+                # hides, so a dropped row takes its score with it. Reset to the
+                # "NaN" of a benchmark holding no row, not the None of a filtered
+                # one; only numeric scores came from a row that has since gone
+                for model, target_row in updated_by_mlip.items():
+                    if model in scored:
+                        continue
+                    if isinstance(target_row.get(benchmark_column), (int, float)):
+                        target_row[benchmark_column] = "NaN"
                         benchmark_changed = True
 
             weight_id = f"{group_to_id[_group]}{table_id_suffix}-weight-store"

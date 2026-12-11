@@ -140,8 +140,7 @@ def test_values_from_parity_rejects_unshared_axes() -> None:
 def test_plot_parity_defers_callable_hoverdata(tmp_path: Path) -> None:
     """Hover data is read when the plot is built, not when the module is imported.
 
-    Apps import the analysis' metric functions, so reading the calculation
-    outputs at import would break the app wherever they are absent.
+    Apps import these modules, where the calculation outputs may not exist.
     """
     calls = []
 
@@ -334,11 +333,7 @@ def test_failed_metrics_survive_round_trip(stub_app: _StubApp) -> None:
 def test_filter_recovers_failed_model(
     failed_model_app: _StubApp,
 ) -> None:
-    """A model hidden for failing every system reappears once its failures go.
-
-    Dropping the systems a model failed can leave it a valid metric, so the rows
-    hidden at load have to be recomputed too, not just the visible ones.
-    """
+    """A model hidden for failing every system reappears once its failures go."""
     app = failed_model_app
     assert [row["MLIP"] for row in app.table.data] == ["model_a"]
 
@@ -356,8 +351,7 @@ def test_filter_recovers_failed_model(
 def test_unrecovered_models_stay_hidden(failed_model_app: _StubApp) -> None:
     """A model the filter cannot help holds nothing, so it is left out again.
 
-    Benchmark tables render the rows they are given, so a row that gained
-    nothing has to be dropped here rather than by the table.
+    Benchmark tables render the rows they are given, so this has to drop it.
     """
     app = failed_model_app
     app.recomputed = {"MAE": {"model_a": 1.0, "model_failed": float("nan")}}

@@ -104,11 +104,7 @@ def test_rescores_surviving_systems(partial_page, page_errors) -> None:
 
 
 def test_recovers_failed_model(partial_page, page_errors) -> None:
-    """A model hidden for failing every system reappears when its failures go.
-
-    Its row is dropped at load, so it can only come back if the filter recomputes
-    the hidden rows as well as the shown ones.
-    """
+    """A model hidden for failing every system reappears when its failures go."""
     page = partial_page
     visit(page, "/category/gamma")
     expect(row(page, "B4-table", E)).to_have_count(0)
@@ -122,11 +118,22 @@ def test_recovers_failed_model(partial_page, page_errors) -> None:
     expect(row(page, "B4-table", E)).to_have_count(0)
 
 
-def test_unrecovered_model_stays_hidden(partial_page, page_errors) -> None:
-    """A filter that leaves a model's failures in place keeps it hidden.
+def test_recovered_score_does_not_outlast_the_filter(partial_page, page_errors) -> None:
+    """Clearing the filter takes the recovered score out of the summary."""
+    page = partial_page
+    expect(row(page, "summary-table", E)).to_have_count(0)
 
-    Recovered through oxygen first, so its row has to be taken away again rather
-    than the assertion passing on a table the recompute has yet to reach.
+    apply_filter(page, "O")
+    expect(row(page, "summary-table", E)).to_have_count(1)
+
+    clear_filter(page)
+    expect(row(page, "summary-table", E)).to_have_count(0)
+
+
+def test_unrecovered_model_stays_hidden(partial_page, page_errors) -> None:
+    """A filter leaving a model's failures in place keeps it hidden.
+
+    Recovered through oxygen first, so the row has to be taken away again.
     """
     page = partial_page
     visit(page, "/category/gamma")
