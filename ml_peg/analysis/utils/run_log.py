@@ -77,6 +77,48 @@ def completed_models(
     ]
 
 
+def models_without_references(
+    calc_path: Path | str, model: str, models_file: Path | str | None = None
+) -> list[str]:
+    """
+    Find models holding results that the reference outputs have no entry for.
+
+    A model cannot have computed a structure the references do not cover, so this
+    means the reference calculation is missing outputs, whatever its run log says.
+    Comparing the files themselves catches this for results logged before logging
+    existed, and for results deleted since they were logged.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory of the benchmark's calculations.
+    model
+        Model whose outputs hold the references.
+    models_file
+        Path to model definitions YAML file. Default is `None`, using models.yml.
+
+    Returns
+    -------
+    list[str]
+        Names of models with results the references do not cover.
+    """
+    from ml_peg.models.get_models import get_model_names
+
+    calc_path = Path(calc_path)
+    reference = {path.name for path in (calc_path / model).iterdir() if path.is_file()}
+
+    # Only defined models are compared, as a benchmark may keep directories of
+    # its own alongside them, holding files no model was ever meant to produce
+    return [
+        name
+        for name in get_model_names(None, models_file)
+        if name != model
+        and (calc_path / name).is_dir()
+        and {path.name for path in (calc_path / name).iterdir() if path.is_file()}
+        - reference
+    ]
+
+
 def reference_path(
     calc_path: Path | str, model: str = "mock", models_file: Path | str | None = None
 ) -> Path:
@@ -86,6 +128,11 @@ def reference_path(
     The mock calculation computes every structure, so its outputs hold the
     complete set of references. Reading them from whichever model happens to be
     complete instead leaves an analysis silently without references when none is.
+
+    An incomplete reference set is skipped rather than scored. Metrics are
+    computed over whichever structures the references cover, so a reference
+    calculation that wrote only some of them would score every model over that
+    subset, reporting a plausible value rather than an obviously missing one.
 
     Parameters
     ----------
@@ -117,6 +164,17 @@ def reference_path(
             f"References are read from {model}, whose calculations are {state}"
             f"{f' ({note})' if note else ''}, so some may be missing.",
             stacklevel=2,
+        )
+
+    # Checked against the files rather than the log, as results logged before
+    # logging existed, or deleted since, leave the log agreeing with nothing
+    if incomplete := models_without_references(calc_path, model, models_file):
+        pytest.skip(
+            f"References in {path} are missing results that "
+            f"{', '.join(incomplete)} produced, so every model would be scored "
+            f"over only the structures {model} covers. "
+            f"Please re-run {model} calculation.",
+            allow_module_level=True,
         )
     return path
 

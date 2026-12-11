@@ -22,6 +22,7 @@ from ml_peg.app.utils.utils import (
     merge_tooltip_rows,
 )
 from ml_peg.calcs.utils.run_log import end_run, format_error, start_run
+from ml_peg.models import get_models
 
 pytestmark = pytest.mark.usefixtures("fake_models")
 
@@ -161,6 +162,122 @@ def test_reference_path_incomplete(calc_path):
     """
     with pytest.warns(UserWarning, match="calculations are failed"):
         assert reference_path(calc_path, model="model_2") == calc_path / "model_2"
+
+
+@pytest.fixture
+def fake_registry(monkeypatch):
+    """
+    Define the fake models in the registry that reference checks read.
+
+    `fake_models` patches the name the decorators import, but the reference
+    check reads the registry module itself, to tell model directories from any a
+    benchmark keeps alongside them.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(
+        get_models,
+        "get_model_names",
+        lambda models=None, filepath=None: ["mock", "model_1", "model_2", "model_3"],
+    )
+
+
+def write_results(calc_path, model, names):
+    """
+    Write a result file per structure for a model.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory of the benchmark's calculations.
+    model
+        Name of the model.
+    names
+        Names of the structures to write results for.
+    """
+    (calc_path / model).mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (calc_path / model / f"{name}.xyz").write_text("", encoding="utf8")
+
+
+def test_reference_path_partial_references(tmp_path, fake_registry):
+    """
+    Test that references covering less than a model produced are not scored.
+
+    Metrics are computed over whichever structures the references cover, so a
+    reference calculation that wrote only some of them would score every model
+    over that subset, reporting a plausible value rather than a missing one.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    fake_registry
+        Fixture defining the fake models in the registry.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(
+        *start_run(out_path, "mock", "category/test"),
+        "completed",
+        warning_counts=Counter(),
+    )
+    # The reference calculation wrote one of the structures, the model all of them
+    write_results(out_path, "mock", ["sys00"])
+    write_results(out_path, "model_1", [f"sys{index:02d}" for index in range(23)])
+
+    with pytest.raises(Skipped, match="missing results that model_1 produced"):
+        reference_path(out_path)
+
+
+def test_reference_path_complete_references(tmp_path, fake_registry):
+    """
+    Test that references covering everything a model produced are scored.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    fake_registry
+        Fixture defining the fake models in the registry.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(
+        *start_run(out_path, "mock", "category/test"),
+        "completed",
+        warning_counts=Counter(),
+    )
+    names = [f"sys{index:02d}" for index in range(23)]
+    write_results(out_path, "mock", names)
+    # A model that ran only some structures is not a reason to skip, as its own
+    # missing results score as NaN rather than shrinking the benchmark
+    write_results(out_path, "model_1", names[:5])
+
+    assert reference_path(out_path) == out_path / "mock"
+
+
+def test_reference_path_partial_without_log(tmp_path, fake_registry):
+    """
+    Test that references are checked against the files, not only the run log.
+
+    Results predating logging have no state to judge, and results deleted since
+    they were logged leave a log that agrees with nothing on disk.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    fake_registry
+        Fixture defining the fake models in the registry.
+    """
+    out_path = tmp_path / "outputs"
+    write_results(out_path, "mock", ["sys00"])
+    write_results(out_path, "model_1", ["sys00", "sys01"])
+
+    with pytest.raises(Skipped, match="missing results that model_1 produced"):
+        reference_path(out_path)
 
 
 def test_build_table_records_states(tmp_path, calc_path, monkeypatch):
