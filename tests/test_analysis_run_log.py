@@ -16,6 +16,7 @@ from ml_peg.analysis.utils.run_log import (
     reference_path,
 )
 from ml_peg.app.utils.load import rebuild_table
+from ml_peg.app.utils.register_callbacks import apply_level_of_theory_warnings
 from ml_peg.app.utils.utils import (
     build_run_state_warnings,
     drop_empty_model_rows,
@@ -473,3 +474,54 @@ def test_rebuild_table_reports_states(tmp_path):
     failed = table.tooltip_data[shown.index("model_2")]["MLIP"]["value"]
     assert "Calculations failed" in failed
     assert "RuntimeError: boom" in failed
+
+
+def test_run_state_tooltips_survive_rewrite():
+    """
+    Test that why a model has no results outlives the table being rewritten.
+
+    Changing weights or the model filter replaces a table's tooltips wholesale,
+    which dropped the explanation from a failed model's row.
+    """
+    rows = [
+        {"MLIP": "model_1", "id": "model_1", "MAE": 1.2},
+        {"MLIP": "model_2", "id": "model_2", "MAE": None},
+    ]
+    run_states = {
+        "model_1": {"state": "completed", "note": ""},
+        "model_2": {"state": "failed", "note": "RuntimeError: boom"},
+    }
+
+    style, tooltips = apply_level_of_theory_warnings(
+        rows, [], run_states=run_states, selected_models=["model_1", "model_2"]
+    )
+
+    failed = tooltips[1]["MLIP"]["value"]
+    assert "Calculations failed" in failed
+    assert "RuntimeError: boom" in failed
+    # The completed model keeps its overview, with nothing to explain added
+    assert "Calculations" not in tooltips[0]["MLIP"]["value"]
+    # Its row is marked, so the tooltip is discoverable
+    assert any(
+        rule.get("if", {}).get("column_id") == "MLIP" and "model_2" in str(rule)
+        for rule in style
+    )
+
+
+def test_run_state_tooltips_merge_with_level_of_theory():
+    """Test that a run-state tooltip joins rather than replaces an existing one."""
+    rows = [{"MLIP": "model_2", "id": "model_2", "MAE": None}]
+    run_states = {"model_2": {"state": "failed", "note": "RuntimeError: boom"}}
+
+    _, tooltips = apply_level_of_theory_warnings(
+        rows,
+        [],
+        model_levels={"model_2": "GGA"},
+        metric_levels={"MAE": "hybrid"},
+        run_states=run_states,
+    )
+
+    value = tooltips[0]["MLIP"]["value"]
+    assert "Calculations failed" in value
+    # The level-of-theory warning it was merged with is still there
+    assert "GGA" in value

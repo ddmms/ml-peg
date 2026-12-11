@@ -254,6 +254,7 @@ def rebuild_table(
     table.model_levels_of_theory = model_levels
     table.metric_levels_of_theory = metric_levels
     table.model_configs = model_configs
+    table.model_run_states = run_states
     table.tooltip_data = tooltip_rows
     table.model_name_map = model_name_map
     table.column_widths = column_widths

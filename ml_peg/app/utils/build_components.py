@@ -851,6 +851,7 @@ def build_weight_components(
     model_levels = getattr(table, "model_levels_of_theory", None)
     metric_levels = getattr(table, "metric_levels_of_theory", None)
     model_configs = getattr(table, "model_configs", None)
+    run_states = getattr(table, "model_run_states", None)
 
     # Callbacks to update table scores when table weight dicts change
     if table.id == SUMMARY_TABLE_ID:
@@ -860,6 +861,7 @@ def build_weight_components(
             metric_levels=metric_levels,
             model_configs=model_configs,
             prefix=SUMMARY_TABLE_ID,
+            run_states=run_states,
         )
     elif table.id == "test-suite-summary-table":
         register_summary_table_callbacks(
@@ -868,6 +870,7 @@ def build_weight_components(
             metric_levels=metric_levels,
             model_configs=model_configs,
             prefix="test-suite-summary-table",
+            run_states=run_states,
         )
     elif table.id.endswith("-test-suite-summary-table"):
         register_category_table_callbacks(
@@ -878,6 +881,7 @@ def build_weight_components(
             model_configs=model_configs,
             scores_store_id="test-suite-summary-table-scores-store",
             summary_suffix="-test-suite-summary-table",
+            run_states=run_states,
         )
     else:
         register_category_table_callbacks(
@@ -886,6 +890,7 @@ def build_weight_components(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            run_states=run_states,
         )
 
     register_weight_callbacks(
