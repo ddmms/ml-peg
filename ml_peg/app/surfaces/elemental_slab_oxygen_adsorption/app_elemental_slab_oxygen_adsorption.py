@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 import re
+import warnings
 
 from dash import Input, Output, callback
 from dash.exceptions import PreventUpdate
 from dash.html import Div, Iframe
 
+from ml_peg.analysis.surfaces.elemental_slab_oxygen_adsorption.analyse_elemental_slab_oxygen_adsorption import (  # noqa: E501
+    get_metrics,
+)
 from ml_peg.app import APP_ROOT
 from ml_peg.app.base_app import BaseApp
 from ml_peg.app.utils.build_callbacks import (
     clear_from_table_cell,
     plot_from_table_cell,
+)
+from ml_peg.app.utils.filtering import (
+    drop_unavailable_models,
+    subset_list,
+    subset_values,
+    values_from_json,
 )
 from ml_peg.app.utils.load import read_plot
 from ml_peg.app.utils.weas import generate_weas_html
@@ -25,6 +36,7 @@ BENCHMARK_NAME = "Elemental Slab Oxygen Adsorption"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/surfaces.html#elemental-slab-oxygen-adsorption"
 DATA_PATH = APP_ROOT / "data" / "surfaces" / "elemental_slab_oxygen_adsorption"
 INFO_PATH = DATA_PATH / "info.json"
+VALUES_PATH = DATA_PATH / "adsorption_energies.json"
 METRIC_COLUMNS = ("MAE", "U MAE", "non-U MAE")
 # Structures are only written out for the mock calculation
 STRUCTS_DIR = "mock"
@@ -115,6 +127,72 @@ def _struct_from_periodic_table(graph_id: str) -> None:
 
 class ElementalSlabOxygenAdsorptionApp(BaseApp):
     """Elemental slab oxygen adsorption benchmark app layout and callbacks."""
+
+    @cached_property
+    def adsorption_energies(self) -> dict[str, list[float]] | None:
+        """
+        Adsorption energy of each system, as written out by the analysis.
+
+        Returns
+        -------
+        dict[str, list[float]] | None
+            Adsorption energies for each system, keyed by model name, plus a "ref"
+            entry holding the reference energies. `None` if they cannot be read.
+        """
+        if not VALUES_PATH.exists():
+            warnings.warn(f"{VALUES_PATH} not found", stacklevel=2)
+            return None
+
+        try:
+            labels, values = values_from_json(VALUES_PATH)
+        except (KeyError, TypeError, ValueError) as err:
+            warnings.warn(
+                f"Unable to read adsorption energies for {self.name}: {err}",
+                stacklevel=2,
+            )
+            return None
+
+        if labels != list(self.info.get("filenames", [])):
+            warnings.warn(
+                f"Systems recorded for {self.name} do not match those in info.json, "
+                "so results cannot be filtered.",
+                stacklevel=2,
+            )
+            return None
+        return values
+
+    def recompute_metrics(
+        self, keep: list[bool]
+    ) -> dict[str, dict[str, float | None]] | None:
+        """
+        Recompute metrics over the systems a filter keeps.
+
+        Parameters
+        ----------
+        keep
+            Whether to keep each system.
+
+        Returns
+        -------
+        dict[str, dict[str, float | None]] | None
+            Metric values keyed by metric name then model name, or `None` if the
+            adsorption energies could not be read back.
+        """
+        if self.adsorption_energies is None:
+            return None
+
+        slab_elements = self.info.get("slab_element")
+        if slab_elements is None:
+            warnings.warn(
+                f"No slab elements recorded for {self.name}, so the Hubbard U "
+                "metrics cannot be recomputed.",
+                stacklevel=2,
+            )
+            return None
+
+        values = subset_values(self.adsorption_energies, keep)
+        metrics = get_metrics(values, subset_list(slab_elements, keep))
+        return drop_unavailable_models(metrics, values)
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""

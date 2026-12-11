@@ -96,9 +96,9 @@ def rebuild_table(
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
-    # Hide models with no result in any metric column for this benchmark
-    # An empty row cannot currenrly gain data
-    data = order_model_rows(drop_empty_model_rows(data))
+    # Hide models with no result, but keep them for partial filtering to recover
+    all_data = order_model_rows(data)
+    data = drop_empty_model_rows(all_data)
 
     model_name_map = dict(table_json.get("model_name_map") or {})
     thresholds = clean_thresholds(table_json.get("thresholds"))
@@ -241,6 +241,7 @@ def rebuild_table(
         raise ValueError(f"No thresholds defined in table JSON: {filename}")
 
     table.thresholds = thresholds
+    table.all_data = all_data
     table.weights = weights
     table.description = description
     table.model_levels_of_theory = model_levels

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 from ase import units
@@ -34,15 +35,29 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 # Unit conversion
 EV_TO_KJ_PER_MOL = units.mol / units.kJ
 
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    index="0",
-    info_keys=["system"],
-    write_info=True,
-    write_structs=True,
-    out_path=OUT_PATH,
-)
+
+@cache
+def get_info() -> dict[str, list]:
+    """
+    Get and write out metadata for each system, from the mock calculation.
+
+    Reading the mock outputs is deferred rather than run at import, so that the app
+    can import the metric functions below without the calculation having been run.
+
+    Returns
+    -------
+    dict[str, list]
+        Metadata for each system.
+    """
+    return get_struct_info(
+        calc_path=CALC_PATH,
+        glob_pattern="*.xyz",
+        index="0",
+        info_keys=["system"],
+        write_info=True,
+        write_structs=True,
+        out_path=OUT_PATH,
+    )
 
 
 @pytest.fixture
@@ -51,9 +66,7 @@ INFO = get_struct_info(
     title="X23 Lattice Energies",
     x_label="Reference lattice energy / kJ/mol",
     y_label="Predicted lattice energy / kJ/mol",
-    hoverdata={
-        "System": INFO["system"],
-    },
+    hoverdata=lambda: {"System": get_info()["system"]},
 )
 def lattice_energies() -> dict[str, list]:
     """
