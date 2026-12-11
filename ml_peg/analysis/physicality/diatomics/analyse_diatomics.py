@@ -81,8 +81,12 @@ def load_model_data(model_name: str) -> pd.DataFrame:
     df = pd.read_csv(csv_path)
     df[OFF_AXIS_FORCES] = np.nan
     for pair, df_pair in df[df["element_1"] == df["element_2"]].groupby("pair"):
-        trajectory = read(model_dir / "diatomics" / f"{pair}.xyz", index=":")
-        forces = np.array([atoms.get_forces()[1] for atoms in trajectory])
+        trajectory = model_dir / "diatomics" / f"{pair}.xyz"
+        # Older calculations wrote none for pairs that crashed partway. Their off-axis
+        # forces stay NaN, so that the pair counts as failed
+        if not trajectory.exists():
+            continue
+        forces = np.array([atoms.get_forces()[1] for atoms in read(trajectory, ":")])
         df.loc[df_pair.index, OFF_AXIS_FORCES] = forces[:, :2]
     return df
 

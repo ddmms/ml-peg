@@ -193,6 +193,12 @@ def test_load_model_data_reads_off_axis_forces(tmp_path, monkeypatch) -> None:
     assert (forces["force_y"][expected.index] == -2).all()
     assert (forces["force_parallel"][worked] == 3).all()
 
+    # A pair that crashed partway in older calculations has rows but no trajectory
+    (tmp_path / "mock/diatomics/O-O.xyz").unlink()
+    off_axis = analyse_diatomics.load_model_data("mock")[["pair", "force_x", "force_y"]]
+    has_forces = off_axis.set_index("pair").notna().any(axis=1).groupby("pair").any()
+    assert has_forces.to_dict() == {"H-H": True, "H-O": False, "O-O": False}
+
 
 def test_compute_pbe_metrics_edge_cases() -> None:
     """Test unbound references, the repulsive wall, model failures and short grids."""
@@ -297,8 +303,16 @@ GOOD = morse_curve("O-O", CALC_GRID, 4.0, 1.3)
         GOOD[GOOD["distance"] > 0.62],  # starts inside the window
         GOOD.assign(energy=GOOD["energy"].where(GOOD.index != 40)),
         GOOD.assign(force_parallel=GOOD["force_parallel"].where(GOOD.index != 40)),
+        GOOD.assign(force_x=np.nan, force_y=np.nan),
     ],
-    ids=["truncated", "two_points", "late_start", "energy_failed", "force_failed"],
+    ids=[
+        "truncated",
+        "two_points",
+        "late_start",
+        "energy_failed",
+        "force_failed",
+        "no_trajectory",
+    ],
 )
 def test_aggregate_model_metrics_propagates_failed_pairs(failed: pd.DataFrame) -> None:
     """Test that a failed pair makes the PBE metrics NaN instead of being dropped."""
