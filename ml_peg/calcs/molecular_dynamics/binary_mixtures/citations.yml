@@ -7,8 +7,58 @@ contributors: []
 citations:
   - bibtex_key: frenkel2003thermoml
     role: reference_data
+    detail: "NIST TRC ThermoML archive, source of the experimental data"
   - bibtex_key: dehaan1996nma
     role: reference_data
+    detail: "N-methylacetamide + water (ΔHmix)"
+  - bibtex_key: alonso2010ketoneamine
+    role: reference_data
+    detail: "acetone + N-methylaniline (density, V^E); pure acetone density (298.15 K); pure N-methylaniline density (298.15 K)"
+  - bibtex_key: alonso2011ketoneamine
+    role: reference_data
+    detail: "acetone + N-methylaniline (ΔHmix)"
+  - bibtex_key: balland2012excess
+    role: reference_data
+    detail: "ethyl acetate + ethanol (ΔHmix)"
+  - bibtex_key: behbehani2006transfer
+    role: reference_data
+    detail: "methanol + water (ΔHmix)"
+  - bibtex_key: domanska2014pyrrole
+    role: reference_data
+    detail: "pyrrole + pyridine (ΔHmix, density, V^E); pure pyrrole density (298.15 K); pure pyridine density (298.15 K)"
+  - bibtex_key: garciagimenez2008densities
+    role: reference_data
+    detail: "N-methyl-2-pyrrolidone + 1,2-dichloroethane (density, V^E); pure N-methyl-2-pyrrolidone density (298.15 K); pure 1,2-dichloroethane density (298.15 K)"
+  - bibtex_key: garciagimenez2008enthalpies
+    role: reference_data
+    detail: "N-methyl-2-pyrrolidone + 1,2-dichloroethane (ΔHmix)"
+  - bibtex_key: gonzalez2007density
+    role: reference_data
+    detail: "methanol + water (density, V^E); ethyl acetate + ethanol (density, V^E); pure methanol density (298.15 K); pure ethyl acetate density (298.15 K)"
+  - bibtex_key: hevia2016amideamine
+    role: reference_data
+    detail: "dipropylamine + N,N-dimethylformamide (density, V^E); pure dipropylamine density (298.15 K); pure N,N-dimethylformamide density (298.15 K)"
+  - bibtex_key: hevia2019amideamine
+    role: reference_data
+    detail: "dipropylamine + N,N-dimethylformamide (ΔHmix)"
+  - bibtex_key: hou2019methylimidazole
+    role: reference_data
+    detail: "1-methylimidazole + ethanol (ΔHmix, density, V^E); pure 1-methylimidazole density (298.15 K); pure ethanol density (298.15 K)"
+  - bibtex_key: kul2010pyridine
+    role: reference_data
+    detail: "water + pyridine (ΔHmix)"
+  - bibtex_key: makarov2020nma
+    role: reference_data
+    detail: "N-methylacetamide + water (density, V^E); pure N-methylacetamide density (323.15 K)"
+  - bibtex_key: pourmohammadbagher2013pyridine
+    role: reference_data
+    detail: "heptane + toluene (ΔHmix, density, V^E); pure heptane density (298.15 K); pure toluene density (298.15 K)"
+  - bibtex_key: segovia2009biofuels
+    role: reference_data
+    detail: "heptane + toluene (ΔHmix)"
+  - bibtex_key: wagner2002iapws
+    role: reference_data
+    detail: "pure water density (298.15 K); pure water density (323.15 K)"
   - bibtex_key: boothroyd2023sage
     role: reference_method
   - bibtex_key: wang2026sage230
