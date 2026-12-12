@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from types import SimpleNamespace
 
@@ -12,7 +13,7 @@ import pytest
 from ml_peg.analysis.molecular_dynamics.thermodynamic_properties import (
     utils,
     analyse_liquid,
-    read_property_from_log,
+    read_properties_from_log,
 )
 from ml_peg.analysis.utils.thermodynamics import (
     ANG3_PER_EV_TO_GPA_INV,
@@ -184,7 +185,7 @@ def write_test_log(path, phase):
     path.write_text("\n".join(txt) + "\n")
 
 
-def test_read_property_from_log(tmp_path):
+def test_read_properties_from_log(tmp_path):
     """
     Test reading thermodynamic properties from a log.
 
@@ -196,9 +197,9 @@ def test_read_property_from_log(tmp_path):
     log_file = tmp_path / "test.log"
     write_test_log(log_file, "liq")
 
-    volume, units = read_property_from_log(
+    volume, units = read_properties_from_log(
         log_file,
-        "volume",
+        ["volume"],
     )
 
     assert np.allclose(volume, [2496.3, 2480.9, 2505.6, 2490.2])
@@ -291,16 +292,17 @@ def test_log_md_matches_analysis_reader(tmp_path, caplog):
         "density": (2.0 / 1000.0 * AU_TO_G_L, "g/L"),
     }
 
-    for property_name in ["Epot", "volume", "density"]:
-        values, unit = read_property_from_log(log_file, property_name)
-        assert np.isclose(values[0], expected[property_name][0])
-        assert len(values) == 1
-        assert np.isfinite(values[0])
-        assert unit is not None
+    values, units = read_properties_from_log(log_file, list(expected))
+
+    for property_name in expected:
+        assert np.isclose(values[property_name][0], expected[property_name][0])
+        assert len(values[property_name]) == 1
+        assert np.isfinite(values[property_name][0])
+        assert units[property_name] == expected[property_name][1]
 
 # test the paritiy plot buildup
 
-def test_test_different_molecule_sets(tmp_path, monkeypatch):
+def test_different_molecule_sets(tmp_path, monkeypatch):
     """Align unequal system sets without a mock calculation or fixed labels."""
     calc_path = tmp_path / "calc"
     out_path = tmp_path / "app"
@@ -371,7 +373,7 @@ def test_test_different_molecule_sets(tmp_path, monkeypatch):
     assert density["empty_model"]["label"] == []
     assert np.isnan(results["cp"]["model_b"]["ref"][1])
 
-    aligned = utils._align_property_results(
+    aligned = utils._prepare_parity_data(
         results, "density", models, info["filenames"]
     )
     np.testing.assert_allclose(aligned["ref"], [10.0, 20.0, 30.0])
@@ -406,5 +408,5 @@ def test_conflicting_references():
         }
     }
     with pytest.raises(ValueError, match="Inconsistent reference"):
-        utils._align_property_results(results, "density", ["a", "b"])
+        utils._prepare_parity_data(results, "density", ["a", "b"])
 
