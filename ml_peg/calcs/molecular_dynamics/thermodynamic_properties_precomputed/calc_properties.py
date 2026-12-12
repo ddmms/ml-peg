@@ -156,14 +156,21 @@ def test_thermodynamic_properties_precomputed(
     model_name, _ = mlip
 
     if cas == "all":
+        staged = False
         for selected_cas in get_available_cas():
-            stage_precomputed_results(
+            staged |= stage_precomputed_results(
                 model_name=model_name,
                 cas=selected_cas,
             )
+        if not staged:
+            pytest.skip(f"No precomputed results are available for {model_name}")
         return
 
-    stage_precomputed_results(
+    if cas is None:
+        pytest.skip("Pass --cas with a CAS number or 'all'")
+
+    if not stage_precomputed_results(
         model_name=model_name,
         cas=cas,
-    )
+    ):
+        pytest.fail(f"No precomputed results are available for {model_name}, {cas}")
