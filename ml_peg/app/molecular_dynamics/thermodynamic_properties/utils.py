@@ -160,14 +160,15 @@ def thermodynamic_properties_app_factory(
                 ),
             )
             plots = map_metrics_to_plots(property_plots)
+            structures_path = data_path.parent / benchmark_path
 
-            model = plots["density_MAE"].figure.data[0].name
-            model_dir = data_path / model
-
-            structs = [
-                (f"/assets/molecular_dynamics/{benchmark_path}/{model}/{f.stem}.xyz")
-                for f in sorted(model_dir.glob("*-liq.xyz"))
-            ]
+            structs = {}
+            for f in sorted(structures_path.glob("*/*-liq.xyz")):
+                structs.setdefault(
+                    f.stem,
+                    f"/assets/molecular_dynamics/{benchmark_path}/"
+                    f"{f.parent.name}/{f.name}",
+                )
 
             plot_from_table_column(
                 table_id=self.table_id,
@@ -175,12 +176,15 @@ def thermodynamic_properties_app_factory(
                 column_to_plot=plots,
             )
 
-            struct_from_scatter(
-                scatter_id=f"{benchmark_name}-density-figure",
-                struct_id=f"{benchmark_name}-struct-placeholder",
-                structs=structs,
-                mode="struct",
-            )
+            density_figure = property_plots["density"].figure
+
+            if density_figure and density_figure.get("data"):
+                struct_from_scatter(
+                    scatter_id=f"{benchmark_name}-density-figure",
+                    struct_id=f"{benchmark_name}-struct-placeholder",
+                    structs=structs,
+                    mode="struct",
+                )
 
     return ThermodynamicPropertiesApp(
         name=benchmark_name,
