@@ -148,19 +148,18 @@ def thermodynamic_properties_app_factory(
             None
                 The callbacks are registered on the app instance.
             """
-            plots = {
-                property_name: read_plot(
-                    data_path / f"figure_{figure_name}.json",
-                    id=f"{benchmark_name}-{figure_name}-figure",
-                )
-                for property_name, figure_name in {
-                    "density_MAE": "density",
-                    "cp_MAE": "cp",
-                    "evaporation_enthalpy_MAE": "evaporation_enthalpy",
-                    "compressibility_MAE": "compressibility",
-                    "alpha_MAE": "alpha",
-                }.items()
-            }
+            property_plots = load_property_plots(
+                data_path,
+                benchmark_name,
+                (
+                    "density",
+                    "cp",
+                    "evaporation_enthalpy",
+                    "compressibility",
+                    "alpha",
+                ),
+            )
+            plots = map_metrics_to_plots(property_plots)
 
             model = plots["density_MAE"].figure.data[0].name
             model_dir = data_path / model
