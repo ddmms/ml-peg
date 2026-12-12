@@ -33,6 +33,9 @@ def get_app():
     return thermodynamic_properties_app_factory(
         benchmark_name=BENCHMARK_NAME,
         data_path=DATA_PATH,
+        # Both benchmarks thermodynamic_properties and thermodynamic_properties_precomputed
+        # use the same initial configurations to avoid duplicating large XYZ files, hence
+        # the benchmark_path here is the same as that of thermodynamic_properties
         benchmark_path="thermodynamic_properties",
         docs_url=DOCS_URL,
     )
