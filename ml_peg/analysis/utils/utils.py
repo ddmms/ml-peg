@@ -246,6 +246,7 @@ def count_valid(values: Iterable[float | None]) -> int:
     """
     return sum(1 for value in values if value is not None and np.isfinite(value))
 
+
 def correlator(x: list, y: list) -> float:
     """
     Compute the covariance between two data series.

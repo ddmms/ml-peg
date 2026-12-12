@@ -8,8 +8,8 @@ import pytest
 from ml_peg.analysis.utils.utils import (
     block_estimate,
     build_dispersion_name_map,
-    mape,
     correlator,
+    mape,
     maze,
 )
 from ml_peg.models.get_models import get_model_names
@@ -35,6 +35,7 @@ def test_mape_non_finite_is_nan(bad):
     """Test a non-finite reference or prediction gives NaN rather than raising."""
     assert np.isnan(mape([1.0, 2.0], [1.0, bad]))
     assert np.isnan(mape([1.0, bad], [1.0, 2.0]))
+
 
 def test_correlator():
     """Test correlator helper function."""
@@ -132,4 +133,3 @@ def test_maze_nan_prediction():
 def test_maze_zero_stderr():
     """Test Mean Absolute Zeta Error handling zero error."""
     assert np.isnan(maze([1.0, 2.0], [1.1, 2.1], [0.1, 0.0]))
-

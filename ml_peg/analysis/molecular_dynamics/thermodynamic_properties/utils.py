@@ -285,7 +285,22 @@ def get_thermodynamic_property_labels(data_path):
 
 
 def _system_files(model_path: Path, label: str) -> tuple[Path, Path, Path, Path]:
-    """Return the liquid and gas XYZ and log paths for a system."""
+    """
+    Return the liquid and gas XYZ and log paths for a system.
+
+    Parameters
+    ----------
+    model_path
+        Path to the calculation outputs for the model.
+    label
+        Label identifying the liquid system.
+
+    Returns
+    -------
+    tuple[Path, Path, Path, Path]
+        Paths to the liquid XYZ, gas XYZ, liquid log and gas log files,
+        respectively.
+    """
     label_gas = label.removesuffix("-liq") + "-gas"
     return (
         model_path / f"{label}.xyz",
@@ -329,7 +344,6 @@ def analyse_thermodynamic_properties(
         Analysed thermodynamic properties, reference values, and statistical
         uncertainties for each model.
 
-
     Notes
     -----
     Models need not have results for the same set of molecules.
@@ -343,7 +357,6 @@ def analyse_thermodynamic_properties(
     Metrics are computed independently for each model using its
     own set of molecules and corresponding reference values.
     This allows the benchmark dataset to grow or shrink dynamically.
-
     """
     results = {
         property_name: {
@@ -438,7 +451,6 @@ def _prepare_parity_data(results, property_name, models, labels=None):
     dict[str, list]
         Reference values and model predictions arranged in the same
         system order, with missing predictions filled in with NaN.
-
     """
     property_results = results[property_name]
     models = list(models)

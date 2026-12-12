@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.molecular_dynamics.thermodynamic_properties import (
-    utils,
     analyse_liquid,
     read_properties_from_log,
+    utils,
 )
 from ml_peg.analysis.utils.thermodynamics import (
     ANG3_PER_EV_TO_GPA_INV,
@@ -300,7 +300,9 @@ def test_log_md_matches_analysis_reader(tmp_path, caplog):
         assert np.isfinite(values[property_name][0])
         assert units[property_name] == expected[property_name][1]
 
+
 # test the paritiy plot buildup
+
 
 def test_different_molecule_sets(tmp_path, monkeypatch):
     """Align unequal system sets without a mock calculation or fixed labels."""
@@ -327,8 +329,7 @@ def test_different_molecule_sets(tmp_path, monkeypatch):
     def read(path):
         cas = path.stem.rsplit("-", 1)[0]
         info = {
-            prop["reference"]: references[cas]
-            for prop in utils.PROPERTIES.values()
+            prop["reference"]: references[cas] for prop in utils.PROPERTIES.values()
         }
         info.update(exp_temperature=300.0, exp_pressure=1.0, n_molecules=128)
         if cas == "c":
@@ -338,7 +339,7 @@ def test_different_molecule_sets(tmp_path, monkeypatch):
     def analyse_liquid(*, log_file_liq, **kwargs):
         model = log_file_liq.parent.name
         cas = log_file_liq.stem.removesuffix("-liq")
-        return {prop: (predictions[model, cas], 1.0) for prop in utils.PROPERTIES}
+        return dict.fromkeys(utils.PROPERTIES, (predictions[model, cas], 1.0))
 
     monkeypatch.setattr(utils, "read", read)
     monkeypatch.setattr(utils, "write", lambda path, atoms: path.touch())
@@ -373,15 +374,15 @@ def test_different_molecule_sets(tmp_path, monkeypatch):
     assert density["empty_model"]["label"] == []
     assert np.isnan(results["cp"]["model_b"]["ref"][1])
 
-    aligned = utils._prepare_parity_data(
-        results, "density", models, info["filenames"]
-    )
+    aligned = utils._prepare_parity_data(results, "density", models, info["filenames"])
     np.testing.assert_allclose(aligned["ref"], [10.0, 20.0, 30.0])
     np.testing.assert_allclose(aligned["model_a"], [11.0, 22.0, np.nan])
     np.testing.assert_allclose(aligned["model_b"], [np.nan, 23.0, 34.0])
     assert np.all(np.isnan(aligned["empty_model"]))
     getter = utils.get_property_results_factory(models)
-    np.testing.assert_allclose(getter(results, "density")["model_b"], aligned["model_b"])
+    np.testing.assert_allclose(
+        getter(results, "density")["model_b"], aligned["model_b"]
+    )
 
     metrics = utils._get_metrics(models, results)
     assert metrics["density_MAE"]["model_a"] == pytest.approx(1.5)
@@ -409,4 +410,3 @@ def test_conflicting_references():
     }
     with pytest.raises(ValueError, match="Inconsistent reference"):
         utils._prepare_parity_data(results, "density", ["a", "b"])
-
