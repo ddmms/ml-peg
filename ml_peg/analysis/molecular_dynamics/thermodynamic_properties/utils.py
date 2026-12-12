@@ -19,11 +19,7 @@ from ml_peg.analysis.utils.thermodynamics import (
     isothermal_compressibility,
     thermal_expansion,
 )
-from ml_peg.analysis.utils.utils import (
-    get_struct_info,
-    mae,
-    maze,
-)
+from ml_peg.analysis.utils.utils import mae, maze
 
 try:
     from tqdm.auto import tqdm as tqdm
@@ -288,6 +284,17 @@ def get_thermodynamic_property_labels(data_path):
     )
 
 
+def _system_files(model_path: Path, label: str) -> tuple[Path, Path, Path, Path]:
+    """Return the liquid and gas XYZ and log paths for a system."""
+    label_gas = label.removesuffix("-liq") + "-gas"
+    return (
+        model_path / f"{label}.xyz",
+        model_path / f"{label_gas}.xyz",
+        model_path / f"{label}.log",
+        model_path / f"{label_gas}.log",
+    )
+
+
 def analyse_thermodynamic_properties(
     *,
     models,
@@ -305,7 +312,8 @@ def analyse_thermodynamic_properties(
     models
         Models to analyse.
     info
-        Structure information for the benchmark systems.
+        Shared structure information, retained for compatibility. Individual
+        model results are discovered independently of it.
     calc_path
         Path to the calculation outputs.
     out_path
@@ -320,23 +328,35 @@ def analyse_thermodynamic_properties(
     dict[str, dict]
         Analysed thermodynamic properties, reference values, and statistical
         uncertainties for each model.
+
+
+    Notes
+    -----
+    Models need not have results for the same set of molecules.
+    For example, if model A has results for molecules [1, 2, 3]
+    and model B for [2, 3, 4], the parity plots use the union
+    [1, 2, 3, 4], with predictions arranged as follows:
+
+        Model A: [a1, a2, a3, nan]
+        Model B: [nan, b2, b3, b4]
+
+    Metrics are computed independently for each model using its
+    own set of molecules and corresponding reference values.
+    This allows the benchmark dataset to grow or shrink dynamically.
+
     """
     results = {
         property_name: {
-            "ref": [],
-            **{
-                model_name: {
-                    "label": [],
-                    "value": [],
-                    "stderr": [],
-                }
-                for model_name in models
-            },
+            model_name: {
+                "label": [],
+                "ref": [],
+                "value": [],
+                "stderr": [],
+            }
+            for model_name in models
         }
         for property_name in PROPERTIES
     }
-
-    ref_stored = False
 
     model_iterator = models
 
@@ -355,19 +375,9 @@ def analyse_thermodynamic_properties(
             )
 
         for label in label_iterator:
-            label_gas = label.removesuffix("-liq") + "-gas"
-
-            xyz_file = calc_path / model_name / f"{label}.xyz"
-            xyz_gas_file = calc_path / model_name / f"{label_gas}.xyz"
-            log_file = calc_path / model_name / f"{label}.log"
-            log_file_gas = calc_path / model_name / f"{label_gas}.log"
-            required_files = (
-                xyz_file,
-                xyz_gas_file,
-                log_file,
-                log_file_gas,
-            )
-            missing = [path.name for path in required_files if not path.exists()]
+            required_files = _system_files(model_path, label)
+            xyz_file, xyz_gas_file, log_file, log_file_gas = required_files
+            missing = [path.name for path in required_files if not path.is_file()]
             if missing:
                 warn(
                     f"Skipping {model_name}, {label}: missing {', '.join(missing)}",
@@ -389,22 +399,78 @@ def analyse_thermodynamic_properties(
             )
 
             for property_name, (value, stderr) in calculated.items():
-                results[property_name][model_name]["label"].append(label)
-                results[property_name][model_name]["value"].append(value)
-                results[property_name][model_name]["stderr"].append(stderr)
-
-                if not ref_stored:
-                    reference_key = PROPERTIES[property_name]["reference"]
-                    results[property_name]["ref"].append(atoms.info[reference_key])
+                reference_key = PROPERTIES[property_name]["reference"]
+                reference = atoms.info.get(reference_key)
+                model_results = results[property_name][model_name]
+                model_results["label"].append(label)
+                model_results["ref"].append(
+                    np.nan if reference is None else float(reference)
+                )
+                model_results["value"].append(value)
+                model_results["stderr"].append(stderr)
 
             structs_dir = out_path / model_name
             structs_dir.mkdir(parents=True, exist_ok=True)
-            write(structs_dir / f"{label}.xyz", atoms)
-            write(structs_dir / f"{label_gas}.xyz", atoms_gas)
-
-        ref_stored = True
+            write(structs_dir / xyz_file.name, atoms)
+            write(structs_dir / xyz_gas_file.name, atoms_gas)
 
     return results
+
+
+def _prepare_parity_data(results, property_name, models, labels=None):
+    """
+    Prepare reference values and model predictions for parity plots.
+
+    Parameters
+    ----------
+    results
+        Thermodynamic properties indexed by property and model.
+    property_name
+        Property to plot.
+    models
+        Models to include in the plot.
+    labels
+        Ordered list of system labels. If None, use the sorted union
+        of the labels available for all models.
+
+    Returns
+    -------
+    dict[str, list]
+        Reference values and model predictions arranged in the same
+        system order, with missing predictions filled in with NaN.
+
+    """
+    property_results = results[property_name]
+    models = list(models)
+    available_labels = {
+        label for model in models for label in property_results[model]["label"]
+    }
+    if labels is None:
+        labels = sorted(available_labels)
+    indices = {label: i for i, label in enumerate(labels)}
+    if len(indices) != len(labels) or not available_labels <= indices.keys():
+        raise ValueError("Shared plot labels do not match the available systems.")
+
+    ref = [np.nan] * len(labels)
+    aligned = {"ref": ref}
+    for model in models:
+        pred = [np.nan] * len(labels)
+        data = property_results[model]
+        for label, reference, value in zip(
+            data["label"], data["ref"], data["value"], strict=True
+        ):
+            i = indices[label]
+            pred[i] = value
+            if np.isfinite(reference):
+                if np.isfinite(ref[i]) and not np.isclose(ref[i], reference):
+                    raise ValueError(
+                        f"Inconsistent reference for {property_name}, {label}: "
+                        f"{ref[i]} and {reference} ({model})"
+                    )
+                ref[i] = reference
+        aligned[model] = pred
+
+    return aligned
 
 
 def property_fixture_factory(property_name: str, info, out_path, models):
@@ -433,10 +499,9 @@ def property_fixture_factory(property_name: str, info, out_path, models):
     @plot_parity(
         filename=out_path / f"figure_{property_name}.json",
         title=prop["title"],
-        x_label=f"Predicted {prop['title']} / ({prop['unit']})",
-        y_label=f"Reference {prop['title']} / ({prop['unit']})",
-        hoverdata={"Labels": info["filenames"]},
-        use_plotly_autorange=False,
+        x_label=f"Reference {prop['title']} / ({prop['unit']})",
+        y_label=f"Predicted {prop['title']} / ({prop['unit']})",
+        hoverdata=lambda: {"Labels": info["filenames"]},
     )
     def _results(thermodynamic_properties) -> dict[str, list]:
         """
@@ -452,13 +517,9 @@ def property_fixture_factory(property_name: str, info, out_path, models):
         dict[str, list]
             Reference values and predicted values for each model.
         """
-        return {
-            "ref": thermodynamic_properties[property_name]["ref"],
-            **{
-                model_name: thermodynamic_properties[property_name][model_name]["value"]
-                for model_name in models
-            },
-        }
+        return _prepare_parity_data(
+            thermodynamic_properties, property_name, models, info["filenames"]
+        )
 
     return _results
 
@@ -523,15 +584,11 @@ def _get_metrics(
     results = {}
 
     for property_name in PROPERTIES:
-        ref = np.asarray(thermodynamic_properties[property_name]["ref"])
-
         for model_name in models:
-            pred = np.asarray(
-                thermodynamic_properties[property_name][model_name]["value"]
-            )
-            stderr = np.asarray(
-                thermodynamic_properties[property_name][model_name]["stderr"]
-            )
+            data = thermodynamic_properties[property_name][model_name]
+            ref = np.asarray(data["ref"], dtype=float)
+            pred = np.asarray(data["value"], dtype=float)
+            stderr = np.asarray(data["stderr"], dtype=float)
             mask = np.isfinite(ref)
             if not np.any(mask):
                 results.setdefault(
@@ -629,15 +686,38 @@ def get_struct_info_thermodynamic_properties(calc_path, out_path):
     dict
         Structure information for the benchmark systems.
     """
-    return get_struct_info(
-        calc_path=calc_path,
-        glob_pattern="*-liq.xyz",
-        index=0,
-        write_info=True,
-        write_structs=True,
-        out_path=out_path,
-        include_filenames=True,
-    )
+    # Build the shared metadata from the union of complete staged systems,
+    # independently of which models are selected for the current analysis.
+    structures = {}
+    model_paths = sorted(calc_path.iterdir()) if calc_path.is_dir() else []
+    for model_path in model_paths:
+        if not model_path.is_dir():
+            continue
+        for xyz_file in sorted(model_path.glob("*-liq.xyz")):
+            label = xyz_file.stem
+            if all(path.is_file() for path in _system_files(model_path, label)):
+                structures.setdefault(label, xyz_file)
+
+    if not structures:
+        pytest.skip(
+            f"No complete thermodynamic property results in {calc_path}.",
+            allow_module_level=True,
+        )
+
+    labels = sorted(structures)
+    info = {
+        "filenames": labels,
+        "elements": [
+            sorted(set(read(structures[label]).get_chemical_symbols()))
+            for label in labels
+        ],
+    }
+
+    out_path.mkdir(parents=True, exist_ok=True)
+    with (out_path / "info.json").open("w", encoding="utf8") as f:
+        json.dump(info, f, indent=1)
+
+    return info
 
 
 def thermodynamic_properties_factory(models, info, calc_path, out_path):
@@ -727,13 +807,9 @@ def get_property_results_factory(models):
         dict[str, list]
             Reference and predicted values for each model.
         """
-        return {
-            "ref": results[property_name]["ref"],
-            **{
-                model_name: results[property_name][model_name]["value"]
-                for model_name in models
-            },
-        }
+        return _prepare_parity_data(results, property_name, models)
+
+    return get_property_results
 
 
 def detailed_results_factory(models, out_path):

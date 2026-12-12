@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.molecular_dynamics.thermodynamic_properties import (
+    utils,
     analyse_liquid,
     read_property_from_log,
 )
@@ -296,3 +297,114 @@ def test_log_md_matches_analysis_reader(tmp_path, caplog):
         assert len(values) == 1
         assert np.isfinite(values[0])
         assert unit is not None
+
+# test the paritiy plot buildup
+
+def test_test_different_molecule_sets(tmp_path, monkeypatch):
+    """Align unequal system sets without a mock calculation or fixed labels."""
+    calc_path = tmp_path / "calc"
+    out_path = tmp_path / "app"
+    models = ["model_a", "model_b", "empty_model"]
+    references = {"a": 10.0, "b": 20.0, "c": 30.0, "d": 40.0}
+    predictions = {
+        ("model_a", "a"): 11.0,
+        ("model_a", "b"): 22.0,
+        ("model_b", "b"): 23.0,
+        ("model_b", "c"): 34.0,
+    }
+
+    def stage(model, cas, complete=True):
+        directory = calc_path / model
+        directory.mkdir(parents=True, exist_ok=True)
+        for phase in ("liq", "gas"):
+            for suffix in ("xyz", "log"):
+                if not complete and phase == "gas" and suffix == "log":
+                    continue
+                (directory / f"{cas}-{phase}.{suffix}").touch()
+
+    def read(path):
+        cas = path.stem.rsplit("-", 1)[0]
+        info = {
+            prop["reference"]: references[cas]
+            for prop in utils.PROPERTIES.values()
+        }
+        info.update(exp_temperature=300.0, exp_pressure=1.0, n_molecules=128)
+        if cas == "c":
+            del info["exp_cp"]
+        return SimpleNamespace(info=info, get_chemical_symbols=lambda: ["C", "H"])
+
+    def analyse_liquid(*, log_file_liq, **kwargs):
+        model = log_file_liq.parent.name
+        cas = log_file_liq.stem.removesuffix("-liq")
+        return {prop: (predictions[model, cas], 1.0) for prop in utils.PROPERTIES}
+
+    monkeypatch.setattr(utils, "read", read)
+    monkeypatch.setattr(utils, "write", lambda path, atoms: path.touch())
+    monkeypatch.setattr(utils, "analyse_liquid", analyse_liquid)
+    monkeypatch.setattr(utils, "tqdm", None)
+    stage("model_a", "b")
+    stage("model_a", "a")
+    stage("model_b", "c")
+    stage("model_b", "b")
+    stage("model_b", "d", complete=False)
+
+    info = utils.get_struct_info_thermodynamic_properties(calc_path, out_path)
+    assert info["filenames"] == ["a-liq", "b-liq", "c-liq"]
+    assert info["elements"] == [["C", "H"]] * 3
+    assert json.loads((out_path / "info.json").read_text()) == info
+
+    with pytest.warns(UserWarning, match="Skipping model_b, d-liq"):
+        results = utils.analyse_thermodynamic_properties(
+            models=models,
+            info=info,
+            calc_path=calc_path,
+            out_path=out_path,
+            block_size=2,
+            equil_time_ps=0.0,
+        )
+
+    density = results["density"]
+    assert density["model_a"]["label"] == ["a-liq", "b-liq"]
+    assert density["model_a"]["ref"] == [10.0, 20.0]
+    assert density["model_b"]["label"] == ["b-liq", "c-liq"]
+    assert density["model_b"]["ref"] == [20.0, 30.0]
+    assert density["empty_model"]["label"] == []
+    assert np.isnan(results["cp"]["model_b"]["ref"][1])
+
+    aligned = utils._align_property_results(
+        results, "density", models, info["filenames"]
+    )
+    np.testing.assert_allclose(aligned["ref"], [10.0, 20.0, 30.0])
+    np.testing.assert_allclose(aligned["model_a"], [11.0, 22.0, np.nan])
+    np.testing.assert_allclose(aligned["model_b"], [np.nan, 23.0, 34.0])
+    assert np.all(np.isnan(aligned["empty_model"]))
+    getter = utils.get_property_results_factory(models)
+    np.testing.assert_allclose(getter(results, "density")["model_b"], aligned["model_b"])
+
+    metrics = utils._get_metrics(models, results)
+    assert metrics["density_MAE"]["model_a"] == pytest.approx(1.5)
+    assert metrics["density_MAE"]["model_b"] == pytest.approx(3.5)
+    assert metrics["density_MAZE"]["model_b"] == pytest.approx(3.5)
+    assert metrics["cp_MAE"]["model_b"] == pytest.approx(3.0)
+    assert np.isnan(metrics["density_MAE"]["empty_model"])
+
+    # The canonical labels grow and shrink as complete sets are staged or removed.
+    stage("model_b", "d")
+    grown = utils.get_struct_info_thermodynamic_properties(calc_path, out_path)
+    assert grown["filenames"] == ["a-liq", "b-liq", "c-liq", "d-liq"]
+    (calc_path / "model_b" / "c-gas.log").unlink()
+    shrunk = utils.get_struct_info_thermodynamic_properties(calc_path, out_path)
+    assert shrunk["filenames"] == ["a-liq", "b-liq", "d-liq"]
+
+
+def test_conflicting_references():
+    """Never silently compare different references for the same liquid."""
+    results = {
+        "density": {
+            "a": {"label": ["a-liq"], "ref": [10.0], "value": [11.0]},
+            "b": {"label": ["a-liq"], "ref": [20.0], "value": [21.0]},
+        }
+    }
+    with pytest.raises(ValueError, match="Inconsistent reference"):
+        utils._align_property_results(results, "density", ["a", "b"])
+
