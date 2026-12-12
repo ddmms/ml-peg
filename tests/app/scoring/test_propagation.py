@@ -906,6 +906,81 @@ def test_first_edit_commits_on_blur(ready_page, page_errors, kind):
     score(page, table, expected)
 
 
+def toggle_reference(page, group):
+    """Toggle one method in the open reference controls."""
+    page.locator("#reference-picker").click()
+    page.get_by_role("option", name=group, exact=True).get_by_role("checkbox").press(
+        "Space"
+    )
+    page.keyboard.press("Escape")
+
+
+def test_reference_change_restyles_equal_scores(ready_page, page_errors):
+    """B3's two columns have identical scores, so only their styles change."""
+    page = ready_page
+    visit(page, "/category/beta")
+    score(page, "B3-table", 0.9)
+    cell = page.locator('#B3-table td[data-dash-column="M2"]').first
+    expect(cell).to_have_css("opacity", "1")
+    page.locator("#reference-summary").click()
+    for opacity in ("0.4", "1"):
+        toggle_reference(page, "Unspecified")
+        page.locator("#reference-apply").click()
+        expect(cell).to_have_css("opacity", opacity)
+        score(page, "B3-table", 0.9)
+
+
+def test_threshold_edit_wins_over_delayed_reference_filter(ready_page, page_errors):
+    """An older PBE-only response must not revert a newer threshold edit."""
+    page = ready_page
+    visit(page, "/category/alpha")
+    score(page, "B1-table", 0.5)
+    page.locator("#reference-summary").click()
+    page.locator("#reference-picker").click()
+    page.get_by_role("button", name="Deselect All", exact=True).click()
+    page.keyboard.press("Escape")
+    toggle_reference(page, "PBE")
+    expect(page.locator("#reference-preview")).to_have_text(
+        "1 metric across 1 benchmark"
+    )
+    held = []
+
+    def delay_filter(route):
+        """Hold B1's response with the old bad threshold of 10."""
+        payload = route.request.post_data_json
+        if (
+            not held
+            and "reference-filter.data" in payload.get("changedPropIds", [])
+            and "B1-table-computed-store.data" in payload["output"]
+        ):
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route("**/_dash-update-component*", delay_filter)
+    page.locator("#reference-apply").click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held
+    edit(page, "B1-table-M1-bad-threshold", 20)
+    stored_score(page, "B1-table", 0.9)
+    route, response = held[0]
+    route.fulfill(response=response)
+    page.unroute("**/_dash-update-component*", delay_filter)
+    page.wait_for_function("""() => Object.entries(window.store.getState().callbacks)
+        .every(([key, value]) => ['stored', 'completed'].includes(key) ||
+            (Array.isArray(value) && value.length === 0))""")
+    # Only B1 M1 contributes to either summary. Its score is 1 - 2/20.
+    stored_score(page, "B1-table", 0.9)
+    stored_score(page, "Alpha-summary-table", 0.9)
+    score(page, "B1-table", 0.9)
+    visit(page, "/")
+    score(page, "summary-table", 0.9)
+    score(page, "test-suite-summary-table", 0.9)
+
+
 def test_reference_selection(ready_page, page_errors):
     """Mask off-screen benchmarks and retain manual weights across selection changes."""
     page = ready_page
@@ -914,13 +989,6 @@ def test_reference_selection(ready_page, page_errors):
     score(page, "B1-table", 0.65)
     visit(page, "/")
     page.locator("#reference-summary").click()
-
-    def toggle(group):
-        page.locator("#reference-picker").click()
-        page.get_by_role("option", name=group, exact=True).get_by_role(
-            "checkbox"
-        ).press("Space")
-        page.keyboard.press("Escape")
 
     picker = page.locator("#reference-picker")
     picker.click()
@@ -944,7 +1012,7 @@ def test_reference_selection(ready_page, page_errors):
     )
     page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
         'B1-table-computed-store')).every(row => row.Score === null)""")
-    toggle("PBE")
+    toggle_reference(page, "PBE")
     expect(page.locator("#reference-preview")).to_have_text(
         "1 metric across 1 benchmark"
     )
@@ -952,7 +1020,7 @@ def test_reference_selection(ready_page, page_errors):
     score(page, "summary-table", 0.8)
     score(page, "test-suite-summary-table", 0.8)
     stored_score(page, "B1-table", 0.8)
-    toggle("r²SCAN")
+    toggle_reference(page, "r²SCAN")
     expect(page.locator("#reference-preview")).to_have_text(
         "3 metrics across 2 benchmarks"
     )
