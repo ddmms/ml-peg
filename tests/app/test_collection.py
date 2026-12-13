@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import time
+
 from conftest import wait_for_app_ready
 from playwright.sync_api import Locator, Page, expect
 
@@ -222,3 +225,150 @@ def test_reset_keeps_non_members_out(ready_page: Page) -> None:
     expect(scored.first.locator('td[data-dash-column="Score"]')).to_have_text(
         "0.224", timeout=TIMEOUT
     )
+
+
+def score_cells(page: Page, model: str, columns: list[str]) -> list[float]:
+    """
+    Read a model's displayed values in the collection table.
+
+    Parameters
+    ----------
+    page
+        Page showing the collection.
+    model
+        Model whose row to read.
+    columns
+        Column ids to read, in order.
+
+    Returns
+    -------
+    list[float]
+        The cells' values.
+    """
+    row = page.locator("#collection-table tbody tr", has_text=model).first
+    return [
+        float(row.locator(f'td[data-dash-column="{column}"]').inner_text())
+        for column in columns
+    ]
+
+
+def set_weight(page: Page, name: str, value: str) -> None:
+    """
+    Type a weight for a member and apply it.
+
+    Parameters
+    ----------
+    page
+        Page showing the collection.
+    name
+        Benchmark name.
+    value
+        Weight to enter.
+    """
+    box = page.locator(f'[id="collection-table-{name} Score-input"]')
+    box.fill(value)
+    box.press("Enter")
+    expect(box).to_have_value(value, timeout=TIMEOUT)
+
+
+def add_by_result(page: Page, query: str, name: str) -> None:
+    """
+    Search for a benchmark and click its result to add it.
+
+    Parameters
+    ----------
+    page
+        Page showing the collection.
+    query
+        Search text.
+    name
+        Benchmark to click.
+    """
+    page.locator("#collection-query").fill(query)
+    result(page, name).click()
+    expect(result(page, name)).to_contain_text("Added", timeout=TIMEOUT)
+
+
+def test_score_is_weighted_mean_of_members(ready_page: Page) -> None:
+    """With two members the score follows their weights, and nothing else."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    add_by_result(ready_page, "ionpi", "IONPI19")
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    columns = ["Score", "IONPI19 Score", f"{OXIDATION} Score"]
+    model = "mace-matpes-r2scan"
+
+    def assert_weighted(weights: tuple[float, float]) -> None:
+        """Wait for the score to match the members' weighted mean."""
+        deadline = time.monotonic() + TIMEOUT / 1000
+        while True:
+            score, ionpi, oxidation = score_cells(ready_page, model, columns)
+            mean = (weights[0] * ionpi + weights[1] * oxidation) / sum(weights)
+            # Cells are shown to 3 dp, so the mean of them can be 0.001 out
+            if abs(score - mean) <= 0.0015:
+                return
+            assert time.monotonic() < deadline, (score, mean)
+            ready_page.wait_for_timeout(200)
+
+    assert_weighted((1, 1))
+    set_weight(ready_page, OXIDATION, "3")
+    assert_weighted((1, 3))
+
+
+def test_zero_weight_survives_membership_change(ready_page: Page) -> None:
+    """A member deliberately weighted zero stays zero when another is added."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    set_weight(ready_page, OXIDATION, "0")
+
+    add_by_result(ready_page, "ionpi", "IONPI19")
+
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    box = ready_page.locator(f'[id="collection-table-{OXIDATION} Score-input"]')
+    expect(box).to_have_value("0")
+    expect(
+        ready_page.locator('[id="collection-table-IONPI19 Score-input"]')
+    ).to_have_value("1")
+
+
+def test_models_without_member_results_are_hidden(ready_page: Page) -> None:
+    """Rows only scored by benchmarks outside the suite are not listed."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    expect(
+        ready_page.locator("#collection-table tbody tr", has_text="mace-mh-1-omat")
+    ).to_have_count(1, timeout=TIMEOUT)
+
+    cells = ready_page.locator(
+        f'#collection-table td[data-dash-column="{OXIDATION} Score"]'
+    )
+    texts = cells.all_inner_texts()
+    assert texts
+    assert all(text not in ("", "NaN") for text in texts)
+
+
+def test_csv_download_has_only_members(ready_page: Page) -> None:
+    """The exported table carries the suite's columns, not every benchmark."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+
+    with ready_page.expect_download(timeout=TIMEOUT) as download:
+        ready_page.locator("#collection-table-download-button").click()
+
+    header = Path(download.value.path()).read_text().splitlines()[0].split(",")
+    assert header == ["MLIP", "Score", f"{OXIDATION} Score"]
+
+
+def test_open_card_stays_open_when_adding(ready_page: Page) -> None:
+    """Adding a benchmark leaves the cards already on the page as they were."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    toggle = ready_page.locator('[id*="bench-toggle"]', has_text=OXIDATION)
+    expect(toggle).to_have_attribute("aria-expanded", "true", timeout=TIMEOUT)
+
+    add_by_result(ready_page, "ionpi", "IONPI19")
+
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    ionpi = ready_page.locator('[id*="bench-toggle"]', has_text="IONPI19")
+    expect(ionpi).to_have_attribute("aria-expanded", "false")

@@ -98,14 +98,6 @@ def test_build_benchmark_index_rejects_duplicate_names() -> None:
         build_benchmark_index(_views(categories), _tables(categories))
 
 
-def test_build_benchmark_index_skips_benchmarks_without_a_table() -> None:
-    """A benchmark that failed to build is left out rather than crashing."""
-    categories = {"Physicality": ["Extensivity", "Missing"]}
-    tables = {"Physicality": {"Extensivity": _table("Extensivity")}}
-
-    assert list(build_benchmark_index(_views(categories), tables)) == ["Extensivity"]
-
-
 def test_collection_weights_zero_everything_outside_the_collection() -> None:
     """Only members carry weight, so only they count towards the score."""
     columns = ["A Score", "B Score", "C Score"]
@@ -116,12 +108,28 @@ def test_collection_weights_zero_everything_outside_the_collection() -> None:
 
 
 def test_collection_weights_keep_tuned_weights() -> None:
-    """Adding a benchmark does not reset weights someone has already set."""
-    columns = ["A Score", "B Score"]
+    """Existing members keep their weight, even a deliberate zero."""
+    columns = ["A Score", "B Score", "C Score"]
+    current = {"A Score": 3.0, "B Score": 0.0, "C Score": 0.0}
 
-    weights = collection_weights(["A", "B"], columns, {"A Score": 3.0, "B Score": 0.0})
+    weights = collection_weights(["A", "B", "C"], columns, current, ["A", "B"])
 
-    assert weights == {"A Score": 3.0, "B Score": 1.0}
+    # C has just been added, so starts counting fully
+    assert weights == {"A Score": 3.0, "B Score": 0.0, "C Score": 1.0}
+
+
+def test_collection_weights_readded_benchmark_starts_at_full_weight() -> None:
+    """A benchmark removed then added back is not stuck at its removal zero."""
+    weights = collection_weights(["A"], ["A Score"], {"A Score": 0.0}, [])
+
+    assert weights == {"A Score": 1.0}
+
+
+def test_collection_weights_zero_columns_the_table_no_longer_has() -> None:
+    """A stored column from an older build cannot count towards the score."""
+    weights = collection_weights(["A"], ["A Score"], {"Gone Score": 1.0}, ["A"])
+
+    assert weights == {"A Score": 1.0, "Gone Score": 0.0}
 
 
 def test_benchmark_columns_excludes_reserved_columns() -> None:

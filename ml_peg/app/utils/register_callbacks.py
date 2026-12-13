@@ -769,6 +769,9 @@ def register_category_table_callbacks(
             Input("selected-models-store", "data"),
             Input("cmap-store", "data"),
             Input(f"{table_id}-weight-store", "data"),
+            # Tables whose columns change at runtime (custom suites) only drop
+            # rows empty across the columns they show.
+            Input(table_id, "columns"),
             Input("model-order-store", "data", allow_optional=True),
             # "initial_duplicate": re-sync the rendered table from its computed
             # store on re-mount so edits persist across navigation.
@@ -780,6 +783,7 @@ def register_category_table_callbacks(
             selected_models: list[str] | None,
             cmap_name: str | None,
             stored_weights: dict[str, float] | None,
+            columns: list[dict] | None,
             model_order: dict | None = None,
         ) -> tuple[list[dict], list[dict], list[dict]]:
             """
@@ -795,6 +799,8 @@ def register_category_table_callbacks(
                 Selected colour scale.
             stored_weights
                 Current weights, including zero-weight column styling.
+            columns
+                Columns the table displays.
             model_order
                 Global alphabetical/random ordering mode and stable random seed.
 
@@ -809,7 +815,8 @@ def register_category_table_callbacks(
             filtered_rows = drop_empty_model_rows(
                 order_model_rows(
                     filter_rows_by_models(computed_store, selected_models), model_order
-                )
+                ),
+                {column["id"] for column in columns} if columns else None,
             )
             style = (
                 get_table_style(

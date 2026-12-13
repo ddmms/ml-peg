@@ -7,8 +7,8 @@ and lazy-mounted benchmark cards — but its membership is chosen at runtime, so
 the parts Dash needs at build time are registered once over *every* benchmark
 and narrowed to the current members afterwards:
 
-- the summary table carries a column for every benchmark, and hides the ones
-  outside the collection;
+- the summary table is built with a column for every benchmark, and shows
+  only the members';
 - membership is mirrored into the table's own weight store, since the score is
   a weighted mean and a zero-weighted column contributes nothing. That store is
   the collection's own, so weights set here do not touch the categories.
@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TypedDict
 
-from dash import ALL, Input, Output, State, callback, ctx, no_update
+from dash import ALL, Input, Output, Patch, State, callback, ctx, no_update
 from dash.dash_table import DataTable
 from dash.dcc import Dropdown, Store
 from dash.dcc import Input as TextInput
@@ -123,14 +123,11 @@ def build_benchmark_index(
                     "collection membership is keyed by name, so names must be "
                     "unique."
                 )
-            table = tables_by_name.get(name)
-            if table is None:
-                continue
             index[name] = {
                 "name": name,
                 "category": category_title,
                 "layout": test["layout"],
-                "table": table,
+                "table": tables_by_name[name],
             }
 
     return index
@@ -184,14 +181,17 @@ def benchmark_columns(table: DataTable) -> list[str]:
 
 
 def collection_weights(
-    members: list[str], columns: list[str], current: dict[str, float] | None
+    members: list[str],
+    columns: list[str],
+    current: dict[str, float] | None,
+    previous: list[str] | None = None,
 ) -> dict[str, float]:
     """
     Express membership as weights over the collection table's columns.
 
-    A member keeps whatever weight it already had, so adding a benchmark does
-    not silently reset the weights someone has tuned; everything outside the
-    collection is zeroed, which is what keeps it out of the score.
+    A benchmark that was already a member keeps its weight, even a deliberate
+    zero; one just added starts at full weight; everything else is zeroed,
+    which is what keeps it out of the score.
 
     Parameters
     ----------
@@ -201,23 +201,28 @@ def collection_weights(
         All benchmark score columns of the collection table.
     current
         Weights currently in the store, or None before anything is stored.
+    previous
+        Members before this change. Default is None, treating every member
+        as newly added.
 
     Returns
     -------
     dict[str, float]
-        Weight for every column of the table.
+        Weight for every column of the table, plus a zero for any stored
+        column the table no longer has, which would otherwise count fully.
     """
     current = current or {}
+    kept = {f"{name} Score" for name in previous or []}
     wanted = {f"{name} Score" for name in members}
 
-    weights = {}
+    weights = dict.fromkeys(current, 0.0)
     for column in columns:
         if column not in wanted:
             weights[column] = 0.0
-            continue
-        # A column only just added is still carrying the 0.0 that kept it out
-        # of the score, so it starts counting fully rather than not at all.
-        weights[column] = float(current.get(column) or 0.0) or 1.0
+        elif column in kept and current.get(column) is not None:
+            weights[column] = float(current[column])
+        else:
+            weights[column] = 1.0
 
     return weights
 
@@ -439,15 +444,18 @@ def build_collection_page_layout(
                     "The score is weighted across the benchmarks you pick and "
                     "is kept out of the overall summary. Weights set here are "
                     "the suite's own; thresholds and model filters are shared "
-                    "with every other page."
+                    "with every other page. A model missing any picked "
+                    "benchmark has no suite score, as on category pages."
                 ),
                 className="mlpeg-chip",
             ),
             build_collection_controls(index),
-            # The empty state is the layout's default rather than something a
-            # callback paints on arrival, so an empty collection never shows a
-            # bare scoreless table first.
-            Div(_empty_state(), id="collection-empty"),
+            # Filled on arrival once membership is restored, so a returning
+            # visit neither flashes the empty-state prompt nor a bare table.
+            Div(id="collection-empty"),
+            # Names of the benchmark cards on the page, so membership changes
+            # add and remove cards instead of rebuilding (and collapsing) them.
+            Store(id="collection-rendered", storage_type="memory", data=[]),
             Div(
                 Div(
                     Div(
@@ -467,7 +475,7 @@ def build_collection_page_layout(
                 style=HIDDEN_SUMMARY_STYLE,
             ),
             build_collapse_controls(),
-            Div(id="collection-benchmarks", className="mlpeg-benchmark-grid"),
+            Div([], id="collection-benchmarks", className="mlpeg-benchmark-grid"),
         ]
     )
 
@@ -517,9 +525,10 @@ def rescore_rows(
     """
     Recompute saved collection scores against the given weights.
 
-    The shared group callback only rescores when a weight or benchmark score
-    changes, so scores saved under other weights (an earlier session, or an
-    older build) would otherwise be shown until the next edit.
+    The shared group callback rescores only when it sees a weight or benchmark
+    score change, which on arrival depends on callback timing, so scores saved
+    under other weights (an earlier session, or an older build) could otherwise
+    be shown until the next edit.
 
     Parameters
     ----------
@@ -636,9 +645,7 @@ def register_collection_callbacks(
     columns = benchmark_columns(table)
     narrow = build_narrower(table, weight_components)
     benchmark_entries = [
-        entry
-        for entry in search_entries
-        if entry["fields"]["kind"] == "benchmark" and entry["label"] in index
+        entry for entry in search_entries if entry["fields"]["kind"] == "benchmark"
     ]
 
     @callback(
@@ -776,11 +783,42 @@ def register_collection_callbacks(
         """
         return [name for name in (members or []) if name in index]
 
+    def card(name: str, open_default: bool) -> Div:
+        """
+        Build a member's benchmark card, with its remove button.
+
+        Parameters
+        ----------
+        name
+            Benchmark name.
+        open_default
+            Whether the card starts expanded.
+
+        Returns
+        -------
+        Div
+            Benchmark card.
+        """
+        return build_benchmark_card(
+            name,
+            index[name]["layout"],
+            open_default=open_default,
+            action=Button(
+                "×",
+                id={"type": "collection-remove", "index": name},
+                n_clicks=0,
+                title=f"Remove {name} from the suite",
+                className="mlpeg-bench-remove",
+                **{"aria-label": f"Remove {name}"},
+            ),
+        )
+
     @callback(
-        Output(table.id, "hidden_columns"),
+        Output(table.id, "columns"),
         Output(f"{table.id}-weight-store", "data", allow_duplicate=True),
         Output(f"{table.id}-computed-store", "data", allow_duplicate=True),
         Output("collection-benchmarks", "children"),
+        Output("collection-rendered", "data"),
         Output("collection-empty", "children"),
         Output("collection-summary", "style"),
         Output("collection-table-wrapper", "style"),
@@ -790,16 +828,22 @@ def register_collection_callbacks(
         # the whole app and so does not change when this page is opened, while
         # the picker remounts on every visit and always reports its value.
         Input("collection-picker", "value"),
+        # Read before store_members saves this change, so it is the membership
+        # the weights were set for.
+        State(COLLECTION_STORE_ID, "data"),
         State(f"{table.id}-weight-store", "data"),
         State(f"{table.id}-computed-store", "data"),
+        State("collection-rendered", "data"),
         State("bench-expand-store", "data"),
         prevent_initial_call="initial_duplicate",
         compress_payload=True,
     )
     def show_collection(
         members: list[str] | None,
+        previous: list[str] | None,
         weights: dict[str, float] | None,
         rows: list[dict] | None,
+        rendered: list[str] | None,
         expand_pref: str | None,
     ) -> tuple:
         """
@@ -809,63 +853,62 @@ def register_collection_callbacks(
         ----------
         members
             Names of the benchmarks in the collection.
+        previous
+            Members the stored weights were set for.
         weights
             Weights currently stored for the collection table.
         rows
             Saved collection rows, rescored against the membership weights.
+        rendered
+            Names of the benchmark cards currently on the page.
         expand_pref
             Persisted benchmark expansion preference.
 
         Returns
         -------
         tuple
-            Hidden columns, membership weights, rescored rows, benchmark
-            cards, the empty-state note, the summary card's style, and the widths of the
-            table and its weight inputs, narrowed to the members.
+            Table columns, membership weights, rescored rows, a patch to the
+            benchmark cards
+            and their names, the empty-state note, the summary card's style,
+            and the widths of the table and its weight inputs.
         """
         # Index order, not the order they happened to be picked in
         picked = set(members or [])
         members = [name for name in index if name in picked]
         wanted = {f"{name} Score" for name in members}
-        new_weights = collection_weights(members, columns, weights)
-        rescored = rescore_rows(rows, new_weights)
+        rendered = [name for name in rendered or [] if name in index]
+        weights = collection_weights(members, columns, weights, previous)
 
-        if not members:
-            return (
-                columns,
-                new_weights,
-                rescored,
-                [],
-                _empty_state(),
-                HIDDEN_SUMMARY_STYLE,
-                *narrow([]),
-            )
-
-        cards = [
-            build_benchmark_card(
-                name,
-                index[name]["layout"],
-                open_default=expand_pref == "expanded"
-                or (expand_pref is None and position == 0),
-                action=Button(
-                    "×",
-                    id={"type": "collection-remove", "index": name},
-                    n_clicks=0,
-                    title=f"Remove {name} from the suite",
-                    className="mlpeg-bench-remove",
-                    **{"aria-label": f"Remove {name}"},
+        cards = Patch()
+        kept = [name for name in rendered if name in picked]
+        for position in reversed(range(len(rendered))):
+            if rendered[position] not in picked:
+                del cards[position]
+        for position, name in enumerate(members):
+            if name in kept:
+                continue
+            # Only the first card of a page filled from empty opens by default
+            cards.insert(
+                position,
+                card(
+                    name,
+                    expand_pref == "expanded"
+                    or (expand_pref is None and not kept and position == 0),
                 ),
             )
-            for position, name in enumerate(members)
-        ]
 
         return (
-            [column for column in columns if column not in wanted],
-            new_weights,
-            rescored,
-            cards,
-            [],
-            {},
+            [
+                column
+                for column in table.columns
+                if column["id"] not in columns or column["id"] in wanted
+            ],
+            weights,
+            rescore_rows(rows, weights),
+            cards if members != rendered else no_update,
+            members,
+            [] if members else _empty_state(),
+            {} if members else HIDDEN_SUMMARY_STYLE,
             *narrow(members),
         )
 

@@ -768,7 +768,9 @@ def filter_rows_by_models(
     ]
 
 
-def row_has_no_results(row: dict[str, str | float | None]) -> bool:
+def row_has_no_results(
+    row: dict[str, str | float | None], columns: set[str] | None = None
+) -> bool:
     """
     Check whether a table row has no result in any metric column.
 
@@ -776,6 +778,9 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
     ----------
     row
         Table row to check.
+    columns
+        Only consider these columns, e.g. those a table displays. Default is
+        every column in the row.
 
     Returns
     -------
@@ -784,6 +789,8 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
     """
     for key, value in row.items():
         if key in RESERVED_TABLE_COLUMNS:
+            continue
+        if columns is not None and key not in columns:
             continue
         if value is None or value == "NaN" or value == "":
             continue
@@ -795,6 +802,7 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
 
 def drop_empty_model_rows(
     rows: list[dict[str, str | float | None]] | None,
+    columns: set[str] | None = None,
 ) -> list[dict[str, str | float | None]]:
     """
     Drop model rows if no metric column has a value.
@@ -803,6 +811,9 @@ def drop_empty_model_rows(
     ----------
     rows
         Table rows to be filtered.
+    columns
+        Only consider these columns, e.g. those a table displays. Default is
+        every column in the row.
 
     Returns
     -------
@@ -811,7 +822,7 @@ def drop_empty_model_rows(
     """
     if not rows:
         return []
-    return [row for row in rows if not row_has_no_results(row)]
+    return [row for row in rows if not row_has_no_results(row, columns)]
 
 
 def get_scores(
