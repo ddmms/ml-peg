@@ -9,6 +9,7 @@ from warnings import warn
 import pytest
 
 from ml_peg.calcs.utils.run_log import (
+    benchmark_id,
     describe_run,
     has_outputs,
     read_cases,
@@ -103,7 +104,7 @@ def models_without_references(
         if name != model
         and result_files(calc_path / name) - reference
         # Results from an older protocol may cover structures since dropped
-        and describe_run(read_cases(calc_path, name), models_file)[0]
+        and model_state(calc_path, name, models_file)[0]
         not in (*UNUSABLE_STATES, "stale")
     ]
 
@@ -147,7 +148,7 @@ def reference_path(
             allow_module_level=True,
         )
 
-    state, note = describe_run(read_cases(calc_path, model), models_file, True)
+    state, note = model_state(calc_path, model, models_file)
     if state not in ("completed", "unlogged"):
         warn(
             f"References are read from {model}, whose calculations are {state}"
@@ -166,6 +167,36 @@ def reference_path(
             allow_module_level=True,
         )
     return path
+
+
+def model_state(
+    calc_path: Path | str, model: str, models_file: Path | str | None = None
+) -> tuple[str, str]:
+    """
+    Describe how one model's calculations for a benchmark went.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory of the benchmark's calculations.
+    model
+        Name of the model.
+    models_file
+        Path to model definitions YAML file to judge staleness against. Default is
+        `None`, using the file each run recorded.
+
+    Returns
+    -------
+    tuple[str, str]
+        State to report, and a note explaining it.
+    """
+    calc_path = Path(calc_path)
+    return describe_run(
+        read_cases(calc_path, model),
+        models_file,
+        has_outputs(calc_path, model),
+        benchmark_id(calc_path.parent),
+    )
 
 
 def model_run_states(
@@ -198,8 +229,6 @@ def model_run_states(
     calc_path = Path(calc_path)
     states = {}
     for model in models:
-        state, note = describe_run(
-            read_cases(calc_path, model), models_file, has_outputs(calc_path, model)
-        )
+        state, note = model_state(calc_path, model, models_file)
         states[model] = {"state": state, "note": note}
     return states

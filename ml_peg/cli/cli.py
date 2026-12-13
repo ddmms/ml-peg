@@ -691,7 +691,7 @@ def _describe(
     has_results = not cases and has_outputs(
         CALCS_ROOT / benchmark / "outputs", model_name
     )
-    return describe_run(cases, models_file, has_results)
+    return describe_run(cases, models_file, has_results, benchmark)
 
 
 def _add_detail_rows(

@@ -61,6 +61,9 @@ CORE_PACKAGES = ("ase", "numpy", "torch")
 #: option can reach.
 DISABLE_ENV_VAR = "ML_PEG_NO_RUN_LOG"
 
+# Protocol version of results from before logging, when every benchmark was at 1
+UNLOGGED_VERSION = 1
+
 # Model definition fields that do not change results, so are not hashed
 METADATA_FIELDS = frozenset(
     ("level_of_theory", "datasets", "additional_supported_elements", "device")
@@ -876,6 +879,7 @@ def describe_run(
     cases: dict[str, dict] | None,
     models_file: Path | str | None = None,
     has_results: bool = False,
+    benchmark: str | None = None,
 ) -> tuple[str, str]:
     """
     Describe the state of every case a model ran, and why it is in that state.
@@ -895,6 +899,9 @@ def describe_run(
     has_results
         Whether the model has results, telling results from before logging apart
         from a model never run. Default is `False`.
+    benchmark
+        Identifier of the benchmark, to judge results from before logging against
+        its protocol version. Default is `None`.
 
     Returns
     -------
@@ -902,9 +909,15 @@ def describe_run(
         State to report, and a note explaining it.
     """
     if not cases:
-        if has_results:
-            return "unlogged", "results predate logging"
-        return "not run", ""
+        if not has_results:
+            return "not run", ""
+        script = calc_script(CALCS_ROOT / benchmark) if benchmark else None
+        version = calc_protocol(script)["version"] if script else None
+        if isinstance(version, int) and version > UNLOGGED_VERSION:
+            return "stale", (
+                f"results predate logging, protocol v{UNLOGGED_VERSION} -> v{version}"
+            )
+        return "unlogged", "results predate logging"
 
     states, example = summarise_cases(cases, models_file)
     state = worst_state(states)

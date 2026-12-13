@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 import yaml
 
+from ml_peg.analysis.utils.run_log import model_run_states
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
     DEFAULT_CASE,
@@ -400,6 +401,14 @@ def test_status_unlogged(logged_runs):
     output = status("--test", "tmp_status_test", "--state", "unlogged")
     assert "model_3 unlogged" in output
     assert "results predate logging" in output
+
+    # Assumed to be from the first protocol, so a later one supersedes them
+    write_script(version=2)
+    output = status("--test", "tmp_status_test", "--state", "stale")
+    assert "model_3 stale" in output
+    assert "results predate logging, protocol v1 -> v2" in output
+    # Analysis finds the benchmark from its outputs, so agrees
+    assert model_run_states(logged_runs, ["model_3"])["model_3"]["state"] == "stale"
 
 
 def test_status_detail(logged_runs):

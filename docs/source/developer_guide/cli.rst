@@ -97,8 +97,9 @@ A calculation is reported as:
     optional package is missing. Results from an earlier completed run are kept.
 ``unlogged``
     Has results but no log, so ran before logging was added. These results are
-    still analysed, but cannot be judged stale, and ``--skip-completed`` runs
-    them again.
+    still analysed, and ``--skip-completed`` runs them again. They are assumed to
+    come from protocol version 1, so are reported ``stale`` once ``CALC_VERSION``
+    is bumped, but a change to the model's definition cannot be detected.
 ``not run``
     Has no log or results, so was never started.
 
@@ -179,7 +180,7 @@ logging, or anything else results are indifferent to, as a bump marks every
 existing result for that benchmark as needing to be re-run, which may be days of
 GPU time.
 
-Three limits are worth knowing:
+A few limits are worth knowing:
 
 - The version is declared by hand, because whether a change affects results is a
   judgement no tool can make. Each case also records a digest of the script, so a
@@ -189,3 +190,6 @@ Three limits are worth knowing:
   bumping each benchmark that uses it.
 - Cases logged before a version was declared record none, and are never reported
   stale on that basis, as nothing can be concluded by comparing against them.
+- Results from before logging have no log at all. Every benchmark was at version
+  1 when logging was added, so these are taken to be version 1, and are reported
+  stale once the benchmark is bumped beyond it.
