@@ -662,8 +662,9 @@ class SumCalc:
         fast
             Whether to build periodic neighbour lists with matscipy, and run D3 on
             CUDA when available unless ``device`` is set in ``dispersion_kwargs``.
-            Results are unchanged, but it is much faster for partially periodic
-            systems such as slabs. Default is False.
+            Much faster for partially periodic systems such as slabs. The neighbour
+            list is identical, so results agree to float32 round-off (~1e-5 eV), but
+            are not bitwise reproducible on CUDA. Default is False.
 
         Returns
         -------
@@ -676,22 +677,19 @@ class SumCalc:
         from ase import units
         from ase.calculators.mixing import SumCalculator
         import torch
+        from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
+        calc_cls, default_device = TorchDFTD3Calculator, "cpu"
         if fast:
-            from ml_peg.models.fast_d3 import FastTorchDFTD3Calculator as D3Calculator
+            from ml_peg.models.fast_d3 import FastTorchDFTD3Calculator
 
+            calc_cls = FastTorchDFTD3Calculator
             default_device = "cuda" if torch.cuda.is_available() else "cpu"
-        else:
-            from torch_dftd.torch_dftd3_calculator import (
-                TorchDFTD3Calculator as D3Calculator,
-            )
-
-            default_device = "cpu"
 
         if not isinstance(calcs, list):
             calcs = [calcs]
 
-        d3_calc = D3Calculator(
+        d3_calc = calc_cls(
             device=self.dispersion_kwargs.get("device", default_device),
             damping=self.dispersion_kwargs.get("damping", "bj"),
             xc=self.dispersion_kwargs.get("xc", "pbe"),

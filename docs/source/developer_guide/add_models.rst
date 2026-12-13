@@ -217,12 +217,8 @@ The common fields are:
    No correction is added when ``trained_on_dispersion`` is ``true``, so setting
    anything but ``label`` alongside it warns.
 
-   Benchmarks can call ``add_d3_calculator(calc, fast=True)`` to build periodic
-   neighbour lists with matscipy rather than torch-dftd, and to run D3 on CUDA when
-   available unless ``device`` is set above. Results are numerically identical, but
-   for partially periodic systems, such as slabs with ``pbc=(True, True, False)``,
-   torch-dftd falls back to ASE's much slower neighbour list, which can dominate
-   the cost of MD. The default is ``fast=False``.
+   ``device`` also applies to the opt-in fast D3 path, which otherwise uses CUDA
+   when available (see :doc:`Adding benchmarks </developer_guide/add_benchmarks>`).
 
 ``overwrite_dtype``
    Optional precision override for model wrappers that support it. Most
