@@ -919,6 +919,11 @@ models:
       model already includes dispersion. Contributed dual-PME liquid-density
       results use a separate calculation protocol.
 
+      Set the total charge in ``atoms.info["charge"]`` and the spin multiplicity
+      in ``atoms.info["spin"]``. An explicit ``atoms.info["multiplicity"]`` takes
+      precedence. Changing the charge or the effective multiplicity triggers a
+      fresh calculation.
+
       The code is MIT licensed. Tauri weights are licensed under CC BY-NC 4.0.
       See the upstream notices for details.
 

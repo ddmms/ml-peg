@@ -351,6 +351,66 @@ def test_so3lr_real_backend_energy_and_forces(name, atoms):
     assert np.isfinite(forces).all()
 
 
+def test_tauri_recalculates_when_only_charge_changes():
+    """Ionising water at fixed coordinates must invalidate the cached prediction."""
+    pytest.importorskip("so3lr")
+    name = "so3lr-tauri-m-2606"
+    model = load_models(name)[name]
+    water = molecule("H2O")
+    water.calc = model.get_calculator(precision="high")
+    neutral = water.get_potential_energy()
+
+    water.info["charge"] = 1
+    expected = water.copy()
+    expected.calc = copy(water.calc)
+    ionised = expected.get_potential_energy()
+    assert abs(ionised - neutral) > 1e-4
+    assert water.get_potential_energy() == pytest.approx(ionised, abs=1e-8, rel=0)
+
+    del water.info["charge"]
+    assert water.get_potential_energy() == pytest.approx(neutral, abs=1e-8, rel=0)
+
+
+@pytest.mark.parametrize("spin_key", ["multiplicity", "spin"])
+def test_tauri_recalculates_when_only_multiplicity_changes(spin_key):
+    """Use one calculator for both O2 spin states and match the native metadata."""
+    pytest.importorskip("so3lr")
+    name = "so3lr-tauri-m-2606"
+    model = load_models(name)[name]
+    oxygen = molecule("O2")
+    oxygen.calc = model.get_calculator(precision="high")
+    oxygen.info[spin_key] = 1
+    singlet = oxygen.get_potential_energy()
+
+    oxygen.info[spin_key] = 3
+    expected = oxygen.copy()
+    expected.info = {"multiplicity": 3}
+    expected.calc = copy(oxygen.calc)
+    triplet = expected.get_potential_energy()
+    assert abs(triplet - singlet) > 1e-4
+    assert oxygen.get_potential_energy() == pytest.approx(triplet, abs=1e-8, rel=0)
+    assert oxygen.info == {spin_key: 3}
+
+
+def test_so3lr_keeps_cache_for_unchanged_electronic_state(backend):
+    """Explicit multiplicity takes precedence over equivalent or conflicting spin."""
+    oxygen = molecule("O2")
+    oxygen.calc = SO3LRCalc().get_calculator(precision="low")
+    oxygen.info["spin"] = 3
+    energy = oxygen.get_potential_energy()
+    assert backend.evaluations[-1][1].atoms.info["multiplicity"] == 3
+    assert oxygen.info == {"spin": 3}
+
+    oxygen.info.update(charge=0, spin=1, multiplicity=3, label="triplet")
+    assert oxygen.get_potential_energy() == energy
+    assert len(backend.evaluations) == 1
+
+    oxygen.info.update(spin=3, multiplicity=1)
+    oxygen.get_potential_energy()
+    assert len(backend.evaluations) == 2
+    assert backend.evaluations[-1][1].atoms.info["multiplicity"] == 1
+
+
 def _cl2(separation: float, cell: float | None = None) -> Atoms:
     """Build a Cl2 pair, optionally inside a cubic periodic cell."""
     atoms = Atoms("Cl2", positions=[[1, 1, 1], [1 + separation, 1, 1]])
