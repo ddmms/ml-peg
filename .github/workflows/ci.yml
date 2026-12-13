@@ -153,7 +153,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install D3 dependencies
-        run: uv sync --extra d3
+        # torch-dftd does not declare torch; the mace extra provides it
+        run: uv sync --extra mace --extra d3
 
       - name: Run D3 tests
         run: uv run --no-sync pytest tests/test_fast_d3.py

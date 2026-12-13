@@ -8,6 +8,7 @@ import pytest
 
 from ml_peg.models.models import SumCalc
 
+pytest.importorskip("torch")
 pytest.importorskip("torch_dftd")
 
 
