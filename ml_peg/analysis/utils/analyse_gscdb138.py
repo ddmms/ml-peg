@@ -188,6 +188,7 @@ def get_gscdb138_metrics(
     }
 
     @build_table(
+        calc_path=calc_path,
         filename=out_path / "gscdb138_metrics_table.json",
         metric_tooltips=metric_tooltips,
         thresholds=thresholds,

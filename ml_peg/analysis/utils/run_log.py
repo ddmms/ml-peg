@@ -8,7 +8,12 @@ from warnings import warn
 
 import pytest
 
-from ml_peg.calcs.utils.run_log import describe_run, has_outputs, read_cases
+from ml_peg.calcs.utils.run_log import (
+    describe_run,
+    has_outputs,
+    read_cases,
+    result_files,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -21,6 +26,7 @@ def completed_models(
     calc_path: Path | str,
     models: Iterable[str],
     models_file: Path | str | None = None,
+    log_path: Path | str | None = None,
 ) -> list[str]:
     """
     Get the models whose calculations finished, so are worth analysing.
@@ -39,13 +45,17 @@ def completed_models(
     models_file
         Path to model definitions YAML file to judge staleness against. Default is
         `None`, using models.yml.
+    log_path
+        Directory holding the models' run logs, if not `calc_path`, as for results
+        grouped into subdirectories by a single calculation. Default is `None`.
 
     Returns
     -------
     list[str]
         Models with results to read.
     """
-    states = model_run_states(calc_path, models, models_file)
+    log_path = calc_path if log_path is None else log_path
+    states = model_run_states(log_path, models, models_file)
     return [
         model
         for model in models
@@ -82,17 +92,14 @@ def models_without_references(
     from ml_peg.models.get_models import get_model_names
 
     calc_path = Path(calc_path)
-    reference = {path.name for path in (calc_path / model).iterdir() if path.is_file()}
+    reference = result_files(calc_path / model)
 
     # Only defined models are compared, as a benchmark may keep directories of
     # its own alongside them, holding files no model was ever meant to produce
     return [
         name
         for name in get_model_names(None, models_file)
-        if name != model
-        and (calc_path / name).is_dir()
-        and {path.name for path in (calc_path / name).iterdir() if path.is_file()}
-        - reference
+        if name != model and result_files(calc_path / name) - reference
     ]
 
 

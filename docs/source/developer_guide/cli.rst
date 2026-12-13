@@ -51,9 +51,14 @@ per benchmark::
     ml_peg status --category supramolecular
 
 Benchmarks are often parametrised over more than the model, so each case is recorded
-separately, keyed by the pytest node id that ran it. Re-running a case replaces its
+separately, keyed by its test function and parameters. Re-running a case replaces its
 own result, and a model is reported by the worst state any of its cases is in, so a
 case that succeeded cannot hide one that failed.
+
+Cases are not pruned, as a run limited by ``-k`` or ``--models`` cannot be told
+apart from a benchmark that no longer has them. After renaming a test or removing
+parameter values, delete the benchmark's ``run_log`` directories, or the old cases
+will keep being reported.
 
 Passing ``--detail`` reports each model separately, with how many cases it ran, the
 time the last finished, how long they took together, how many warnings they raised,
@@ -80,7 +85,10 @@ A calculation is reported as:
 ``stale``
     Completed, but something the results depend on has since changed: the model's
     definition in the models file, or the benchmark's protocol version. The note
-    says which.
+    says which. Editing ``level_of_theory``, ``datasets``,
+    ``additional_supported_elements`` or ``device`` does not count, as they do not
+    change results. A model removed from the models file is reported as no longer
+    defined.
 ``not run``
     Has no log, so was never started.
 
@@ -97,7 +105,7 @@ Resuming a run
 
 A sweep killed part way can be resumed rather than repeated::
 
-    ml_peg calc --test S30L --skip-completed
+    ml_peg calc --test X23 --skip-completed
 
 Each case already logged as completed is skipped, and anything that failed, was
 interrupted, or never ran is attempted again. A case whose model definition or
@@ -109,6 +117,10 @@ whose results have all been deleted is run again, but deleting only some is not
 detected, so delete a model's ``run_log`` directory along with any of its
 results removed by hand.
 
+Benchmarks run through ``mlipx``, such as S30L, are not resumed: each runs every
+model in a single test, so ``--skip-completed`` cannot skip individual models.
+Their run logs are still recorded per model, so ``ml_peg status`` reports them.
+
 A benchmark selecting which calculation to run with its own command line option
 must parametrise that option, or every selection is logged as the same case and
 resuming skips work that was never done. See :ref:`custom-cli-options`.
@@ -118,8 +130,8 @@ Reporting in the app
 --------------------
 
 ``build_table`` records the same states in each table it writes, reading the
-benchmark's ``CALC_PATH`` from the analysis module, so no benchmark has to pass
-anything in.
+benchmark's ``CALC_PATH`` from the analysis module. A table built in a shared
+helper, rather than the analysis module, must pass ``calc_path`` instead.
 
 The app previously hid any model with no result for a benchmark, which made a
 model that was never run indistinguishable from one whose calculations failed. A

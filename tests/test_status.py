@@ -279,7 +279,8 @@ def test_is_stale_models_file(tmp_path):
     unchanged.write_text(yaml.safe_dump({"model_1": config}), encoding="utf8")
     changed = tmp_path / "changed.yml"
     changed.write_text(
-        yaml.safe_dump({"model_1": {**config, "device": "cpu"}}), encoding="utf8"
+        yaml.safe_dump({"model_1": {**config, "kwargs": {"model": "other"}}}),
+        encoding="utf8",
     )
 
     run = {"model": "model_1", "model_config": model_config("model_1", unchanged)}
@@ -431,7 +432,7 @@ def test_status_filters_state(logged_runs):
 
 def test_status_stale(logged_runs):
     """
-    Test reporting results produced by a since-changed model definition.
+    Test reporting results from a model no longer in the models file.
 
     Parameters
     ----------
@@ -445,7 +446,8 @@ def test_status_stale(logged_runs):
 
     output = status("--test", "tmp_status_test", "--detail")
     assert "model_1 stale" in output
-    assert "model definition changed" in output
+    # The fake models are not in models.yml
+    assert "model no longer defined" in output
 
 
 def test_stale_protocol(logged_runs):

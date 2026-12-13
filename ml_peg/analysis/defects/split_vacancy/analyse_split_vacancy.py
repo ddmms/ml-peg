@@ -216,7 +216,7 @@ def build_results(
     mock_dir = functional_path / "mock"
 
     # A model that did not finish would otherwise be scored on the pairs it did
-    ran = completed_models(functional_path, MODELS)
+    ran = completed_models(functional_path, MODELS, log_path=CALC_PATH)
 
     for _, _, _, mock_nv_path, mock_sv_path in tqdm(
         list(iter_mock_pairs(functional_path))

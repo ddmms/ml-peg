@@ -141,6 +141,7 @@ def test_polymer_densities(
             time_prefactor=time_prefactor,
             seed=DEFAULT_SEED,
         )
-    except Exception as err:  # noqa: BLE001 - we want to catch any model failure
+    except Exception as err:
         logging.exception(f"Polymer {poly_id} with {model_name} failed: {err}")
-        pytest.skip(f"{model_name} failed on {poly_id}: {err}")
+        # Raised rather than skipped, so it is logged as failed
+        raise

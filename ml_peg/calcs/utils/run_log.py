@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -59,6 +60,14 @@ CORE_PACKAGES = ("ase", "numpy", "torch")
 #: as benchmarks built on mlipx are run by dvc in a subprocess, which no pytest
 #: option can reach.
 DISABLE_ENV_VAR = "ML_PEG_NO_RUN_LOG"
+
+# Model definition fields that do not change results, so are not hashed
+METADATA_FIELDS = frozenset(
+    ("level_of_theory", "datasets", "additional_supported_elements", "device")
+)
+
+# Default object repr, which changes every run
+MEMORY_ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
 
 #: Name of the constant each calculation declares its protocol version with.
 CALC_VERSION_NAME = "CALC_VERSION"
@@ -358,7 +367,8 @@ def model_config(
     -------
     dict[str, Any]
         Model source and a digest of its configuration, used by analysis to detect
-        results produced by a since-changed model definition.
+        results produced by a since-changed model definition. Fields in
+        `METADATA_FIELDS` are left out of the digest.
     """
     from ml_peg.models.get_models import _load_models_yaml, default_models_file
 
@@ -377,7 +387,15 @@ def model_config(
         "module": config.get("module"),
         "module_version": _module_version(module),
         "config_sha256": sha256(
-            json.dumps(config, sort_keys=True, default=str).encode()
+            json.dumps(
+                {
+                    key: value
+                    for key, value in config.items()
+                    if key not in METADATA_FIELDS
+                },
+                sort_keys=True,
+                default=str,
+            ).encode()
         ).hexdigest(),
     }
 
@@ -525,12 +543,23 @@ def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> st
     -------
     str
         Key identifying the case within its model's log.
+
+    Raises
+    ------
+    ValueError
+        If a parameter's string form includes a memory address, so would differ on
+        every run.
     """
     arguments = (
         ",".join(f"{key}={value}" for key, value in sorted(params.items()))
         if params
         else ""
     )
+    if MEMORY_ADDRESS.search(arguments):
+        raise ValueError(
+            f"Parameters {arguments} would be logged under a different key each run. "
+            "Parametrise over a name or ID instead of the object itself."
+        )
     if case and arguments:
         return f"{case}[{arguments}]"
     return case or arguments or DEFAULT_CASE
@@ -557,12 +586,39 @@ def has_outputs(calc_path: Path | str, model: str) -> bool:
     bool
         Whether the model left any outputs behind.
     """
-    model_path = Path(calc_path) / model
-    return model_path.is_dir() and any(
-        path.relative_to(model_path).parts[0] != RUN_LOG_DIR
-        for path in model_path.rglob("*")
-        if path.is_file()
-    )
+    return bool(result_files(Path(calc_path) / model))
+
+
+def result_files(model_path: Path | str) -> set[str]:
+    """
+    Get the result files a model has written for a benchmark.
+
+    Files are searched for at any depth, as benchmarks may group results into
+    subdirectories. The run logs are left out, as the logging writes them either
+    way, as are hidden files, such as those an operating system leaves behind.
+
+    Parameters
+    ----------
+    model_path
+        Directory holding the model's outputs.
+
+    Returns
+    -------
+    set[str]
+        Paths of the result files, relative to `model_path`.
+    """
+    model_path = Path(model_path)
+    if not model_path.is_dir():
+        return set()
+
+    files = set()
+    for path in model_path.rglob("*"):
+        parts = path.relative_to(model_path).parts
+        if parts[0] == RUN_LOG_DIR or any(part.startswith(".") for part in parts):
+            continue
+        if path.is_file():
+            files.add("/".join(parts))
+    return files
 
 
 def read_cases(out_path: Path | str, model_name: str) -> dict[str, dict[str, Any]]:
@@ -761,10 +817,12 @@ def stale_reasons(
         reasons.append(f"protocol v{logged_version} -> v{current_version}")
 
     logged_config = (run.get("model_config") or {}).get("config_sha256")
-    if logged_config is not None and logged_config != model_config(
-        run["model"], models_file
-    ).get("config_sha256"):
-        reasons.append("model definition changed")
+    if logged_config is not None:
+        current_config = model_config(run["model"], models_file)["config_sha256"]
+        if current_config is None:
+            reasons.append("model no longer defined")
+        elif logged_config != current_config:
+            reasons.append("model definition changed")
 
     return reasons
 
@@ -964,7 +1022,25 @@ def _write_case(path: Path, case: str, run: dict[str, Any]) -> None:
     ) as file:
         json.dump(log, file, indent=2, default=str)
         temporary = Path(file.name)
+    # Temporary files are owner-only by default
+    temporary.chmod(0o666 & ~_umask())
     temporary.replace(path)
+
+
+def _umask() -> int:
+    """
+    Get the process's file creation mask.
+
+    The mask can only be read by setting it, so it is restored immediately.
+
+    Returns
+    -------
+    int
+        Permission bits withheld from newly created files.
+    """
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def start_run(
@@ -1124,32 +1200,23 @@ def log_run(
         return
 
     path, case = start_run(out_path, model_name, benchmark, params, case)
-    counts: Counter[tuple[str, str]] = Counter()
+    failure: BaseException | None = None
+    error = None
 
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")
         try:
             yield
         except BaseException as exc:
-            counts.update(
-                format_warning(warning.category.__name__, warning.message)
-                for warning in recorded
+            failure = exc
+            error = format_error(
+                type(exc).__name__, str(exc), traceback_module.format_exc()
             )
-            end_run(
-                path,
-                case,
-                "failed",
-                format_error(
-                    type(exc).__name__, str(exc), traceback_module.format_exc()
-                ),
-                counts,
-            )
-            raise
-        counts.update(
-            format_warning(warning.category.__name__, warning.message)
-            for warning in recorded
-        )
 
+    counts = Counter(
+        format_warning(warning.category.__name__, warning.message)
+        for warning in recorded
+    )
     # Re-emit, as recording them above suppresses them
     for warning in recorded:
         warnings.warn_explicit(
@@ -1159,4 +1226,10 @@ def log_run(
             warning.lineno,
         )
 
-    end_run(path, case, "completed", warning_counts=counts)
+    if failure is None:
+        end_run(path, case, "completed", warning_counts=counts)
+    elif not isinstance(failure, KeyboardInterrupt):
+        end_run(path, case, "failed", error, counts)
+    # Interrupted runs are left as running, so reported incomplete
+    if failure is not None:
+        raise failure

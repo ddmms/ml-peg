@@ -1997,6 +1997,23 @@ def warn_dropped_models(dropped_models: Iterable[str], filename: str | Path) -> 
     )
 
 
+def _is_missing(value: Any) -> bool:
+    """
+    Check whether a table value is a placeholder for a missing result.
+
+    Parameters
+    ----------
+    value
+        Value to check.
+
+    Returns
+    -------
+    bool
+        Whether the value is `None` or NaN.
+    """
+    return value is None or (isinstance(value, float) and np.isnan(value))
+
+
 def warn_unused_results(
     metrics_data: list[dict[str, Any]],
     run_states: dict[str, dict[str, str]],
@@ -2024,7 +2041,9 @@ def warn_unused_results(
         for row in metrics_data
         if run_states.get(str(row["id"]), {}).get("state") == "completed"
         and all(
-            value is None for key, value in row.items() if key not in ("MLIP", "id")
+            _is_missing(value)
+            for key, value in row.items()
+            if key not in ("MLIP", "id")
         )
     )
     if not unused:
@@ -2467,6 +2486,7 @@ def build_table(
     normalizer: Callable[[float, float, float], float] | None = None,
     weights: dict[str, float] | None = None,
     mlip_name_map: dict[str, str] | None = None,
+    calc_path: Path | str | None = None,
 ) -> Callable:
     """
     Build DataTable, including optional metric normalisation.
@@ -2496,6 +2516,9 @@ def build_table(
         Optional mapping of model identifier -> display name. Use this to annotate
         table rows (e.g. append a suffix) without changing the underlying model
         configuration metadata.
+    calc_path
+        Output directory of the benchmark's calculations, to read run states from.
+        Default is `None`, reading ``CALC_PATH`` from the decorated function's module.
 
     Returns
     -------
@@ -2570,11 +2593,11 @@ def build_table(
             # Get all models (including those without results for this benchmark)
             mlips = tuple(get_model_names())
 
-            # Read from the analysis module, as the pytest plugin reads OUT_PATH,
-            # so no benchmark has to pass its calculation path in
-            calc_path = func.__globals__.get("CALC_PATH")
+            states_path = (
+                func.__globals__.get("CALC_PATH") if calc_path is None else calc_path
+            )
             run_states = (
-                model_run_states(calc_path, mlips) if calc_path is not None else {}
+                model_run_states(states_path, mlips) if states_path is not None else {}
             )
 
             name_map = mlip_name_map if mlip_name_map else {}

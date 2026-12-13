@@ -28,6 +28,8 @@ DATA_PATH = (
     / "split_vacancy"
 )
 OUT_PATH = Path(__file__).parent / "outputs"
+# Results are grouped by functional, rather than in OUT_PATH/<model>
+RESULT_PATHS = [OUT_PATH / "pbe", OUT_PATH / "pbesol"]
 
 # Bumped when a change here would change the results produced
 CALC_VERSION = 1

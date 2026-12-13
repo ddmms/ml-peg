@@ -207,11 +207,17 @@ def already_completed(item: Item) -> bool:
     bool
         Whether the case this test logs is recorded as completed, and nothing it
         depends on has changed since.
+
+    Notes
+    -----
+    Results are looked for in ``OUT_PATH/<model>``, or in each directory listed in
+    the calculation module's ``RESULT_PATHS``, if it writes them elsewhere.
     """
     target = _target(item)
     if target is None:
         return False
     out_path, model_name, _, params = target
+    result_paths = getattr(item.module, "RESULT_PATHS", [out_path])
 
     case = read_cases(out_path, model_name).get(case_id(_case(item), params))
     return (
@@ -219,7 +225,7 @@ def already_completed(item: Item) -> bool:
         and case_state(case) == "completed"
         # Catches results deleted wholesale. Deleting only some is not detected,
         # so delete the run log alongside any results removed by hand
-        and has_outputs(out_path, model_name)
+        and all(has_outputs(path, model_name) for path in result_paths)
     )
 
 
@@ -254,8 +260,7 @@ class RunLogger:
         if target is None:
             return
         out_path, model_name, benchmark, params = target
-        # Logged under the node id, so that each parametrised case, and each test
-        # function in the same benchmark, keeps its own result
+        # Keyed by node id while running; logged per test function and parameters
         self.log_paths[item.nodeid] = start_run(
             out_path, model_name, benchmark, params or None, case=_case(item)
         )
@@ -375,10 +380,12 @@ class RunLogger:
         logged = self.log_paths.pop(nodeid, None)
         warning_counts = self.warnings.pop(nodeid, Counter())
         error = self.errors.pop(nodeid, None)
-        status = self.statuses.pop(nodeid, "failed")
-        if logged is not None:
-            path, case = logged
-            end_run(path, case, status, error, warning_counts)
+        status = self.statuses.pop(nodeid, None)
+        # Interrupted (e.g. Ctrl-C), so left as running
+        if logged is None or status is None:
+            return
+        path, case = logged
+        end_run(path, case, status, error, warning_counts)
 
 
 def pytest_configure(config: Config) -> None:

@@ -13,6 +13,7 @@ from ml_peg.analysis.utils.run_log import (
     completed_models,
     has_outputs,
     model_run_states,
+    models_without_references,
     reference_path,
 )
 from ml_peg.app.utils.load import rebuild_table
@@ -98,6 +99,14 @@ def test_has_outputs_without_log(tmp_path):
     assert not has_outputs(out_path, "empty_model")
     assert not has_outputs(out_path, "never_run")
 
+    # Nested results count, hidden files do not
+    (out_path / "nested_model" / "system").mkdir(parents=True)
+    (out_path / "nested_model" / "system" / "struct.xyz").touch()
+    (out_path / "hidden_model").mkdir()
+    (out_path / "hidden_model" / ".DS_Store").touch()
+    assert has_outputs(out_path, "nested_model")
+    assert not has_outputs(out_path, "hidden_model")
+
 
 def test_completed_models(calc_path):
     """
@@ -118,6 +127,26 @@ def test_completed_models(calc_path):
     # model_2 failed and model_3 was interrupted, so neither can be scored.
     # "legacy" predates logging, and "empty" wrote nothing to read
     assert completed_models(calc_path, models) == ["model_1", "legacy"]
+
+
+def test_completed_models_log_path(calc_path):
+    """
+    Test reading results grouped apart from the run logs.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory the calculations logged to.
+    """
+    group = calc_path / "group"
+    for model in ("model_1", "model_2"):
+        (group / model).mkdir(parents=True)
+        (group / model / "struct.xyz").touch()
+
+    assert completed_models(group, ["model_1", "model_2"]) == ["model_1", "model_2"]
+    assert completed_models(group, ["model_1", "model_2"], log_path=calc_path) == [
+        "model_1"
+    ]
 
 
 def test_reference_path(tmp_path):
@@ -206,7 +235,9 @@ def write_results(calc_path, model, names):
     """
     (calc_path / model).mkdir(parents=True, exist_ok=True)
     for name in names:
-        (calc_path / model / f"{name}.xyz").write_text("", encoding="utf8")
+        path = calc_path / model / f"{name}.xyz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf8")
 
 
 def test_reference_path_partial_references(tmp_path, fake_registry):
@@ -286,6 +317,55 @@ def test_reference_path_partial_without_log(tmp_path, fake_registry):
         reference_path(out_path)
 
 
+def test_reference_path_partial_nested(tmp_path, fake_registry):
+    """
+    Test that missing references are found in benchmarks that nest their results.
+
+    Only the top level of each model's directory was compared, so a benchmark
+    writing one directory per system compared nothing, and always passed.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    fake_registry
+        Fixture defining the fake models in the registry.
+    """
+    out_path = tmp_path / "outputs"
+    for model, names in (
+        ("mock", ["a/crystal1"]),
+        ("model_1", ["a/crystal1", "a/crystal2"]),
+    ):
+        write_results(out_path, model, names)
+
+    with pytest.raises(Skipped, match="missing results that model_1 produced"):
+        reference_path(out_path)
+
+
+def test_reference_path_ignores_hidden_files(tmp_path, fake_registry):
+    """
+    Test that files an operating system leaves behind are not results.
+
+    A stray file such as ``.DS_Store`` in one model's directory was taken as a
+    result the references lacked, skipping the analysis for every model.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    fake_registry
+        Fixture defining the fake models in the registry.
+    """
+    out_path = tmp_path / "outputs"
+    write_results(out_path, "mock", ["sys00"])
+    write_results(out_path, "model_1", ["sys00"])
+    (out_path / "model_1" / ".DS_Store").write_text("", encoding="utf8")
+
+    # reference_path skips rather than fails, so check directly
+    assert models_without_references(out_path, "mock") == []
+    assert reference_path(out_path) == out_path / "mock"
+
+
 def test_build_table_records_states(tmp_path, calc_path, monkeypatch):
     """
     Test that a built table records how each model's calculations went.
@@ -322,6 +402,36 @@ def test_build_table_records_states(tmp_path, calc_path, monkeypatch):
     assert states["model_2"]["state"] == "failed"
 
 
+def test_build_table_explicit_calc_path(tmp_path, calc_path):
+    """
+    Test passing the calculation path, as a table built in a shared helper must.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    calc_path
+        Output directory the calculations logged to.
+    """
+    filename = tmp_path / "table.json"
+
+    @build_table(thresholds=THRESHOLDS, filename=filename, calc_path=calc_path)
+    def metrics():
+        """
+        Get metrics.
+
+        Returns
+        -------
+        dict
+            Metric values for each model.
+        """
+        return {"MAE": {"model_1": 1.0}}
+
+    metrics()
+    states = json.loads(filename.read_text())["model_run_states"]
+    assert states["model_2"]["state"] == "failed"
+
+
 def test_build_table_without_calc_path(tmp_path):
     """
     Test that a benchmark not naming its calculations still builds a table.
@@ -349,7 +459,8 @@ def test_build_table_without_calc_path(tmp_path):
     assert json.loads(filename.read_text())["model_run_states"] == {}
 
 
-def test_warns_when_completed_results_unused(tmp_path, calc_path, monkeypatch):
+@pytest.mark.parametrize("values", [{}, {"model_1": float("nan")}])
+def test_warns_when_completed_results_unused(tmp_path, calc_path, monkeypatch, values):
     """
     Test warning when a model completed but contributed nothing to a table.
 
@@ -361,6 +472,8 @@ def test_warns_when_completed_results_unused(tmp_path, calc_path, monkeypatch):
         Output directory the calculations logged to.
     monkeypatch
         Pytest monkeypatch fixture.
+    values
+        Metric values, either missing or NaN.
     """
     filename = tmp_path / "table.json"
 
@@ -374,7 +487,7 @@ def test_warns_when_completed_results_unused(tmp_path, calc_path, monkeypatch):
         dict
             Metric values for each model.
         """
-        return {"MAE": {}}
+        return {"MAE": values}
 
     monkeypatch.setitem(metrics.__wrapped__.__globals__, "CALC_PATH", calc_path)
 

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 from warnings import catch_warnings, simplefilter, warn
 
 import pytest
+import yaml
 
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
@@ -25,11 +28,14 @@ from ml_peg.calcs.utils.run_log import (
     calc_protocol,
     calc_script,
     case_id,
+    describe_run,
     end_run,
     log_path,
     log_run,
     logging_disabled,
+    model_config,
     read_cases,
+    stale_reasons,
     start_run,
     summarise_cases,
     summarise_warnings,
@@ -48,6 +54,7 @@ from pathlib import Path
 from warnings import warn
 
 import pytest
+import yaml
 
 OUT_PATH = Path(r"{out_path}")
 
@@ -304,6 +311,10 @@ def test_case_id():
     # Named, so the key does not depend on the order parameters were declared in
     assert case_id("test_x", {"b": 2, "a": 1}) == case_id("test_x", {"a": 1, "b": 2})
 
+    # An object's default repr changes every run, so could never be resumed
+    with pytest.raises(ValueError, match="different key each run"):
+        case_id("test_x", {"a": object()})
+
 
 def test_rerun_replaces_case(tmp_path):
     """
@@ -482,15 +493,64 @@ def test_log_run_failed(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
+    # Warnings are still shown, as well as logged
     with pytest.raises(ValueError, match="bad structure"):
-        with log_run(tmp_path, "model"):
-            raise ValueError("bad structure")
+        with pytest.warns(UserWarning, match="before failing"):
+            with log_run(tmp_path, "model"):
+                warn("before failing", stacklevel=2)
+                raise ValueError("bad structure")
 
     run = read_run(tmp_path, "model")
     assert run["status"] == "failed"
+    assert run["warnings"]["total"] == 1
     assert run["error"]["type"] == "ValueError"
     assert run["error"]["message"] == "bad structure"
     assert "ValueError" in run["error"]["traceback"]
+
+
+def test_log_run_interrupted(tmp_path):
+    """
+    Test that an interrupted calculation is reported incomplete, not failed.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    with pytest.raises(KeyboardInterrupt):
+        with log_run(tmp_path, "model"):
+            raise KeyboardInterrupt
+
+    cases = read_cases(tmp_path, "model")
+    assert read_run(tmp_path, "model")["status"] == "running"
+    assert describe_run(cases)[0] == "incomplete"
+
+
+@pytest.mark.parametrize("umask", [0o022, 0o002, 0o077])
+def test_log_permissions_follow_umask(tmp_path, umask):
+    """
+    Test that logs are as readable as any other file written alongside them.
+
+    Logs were readable by their owner alone, so anyone else sharing a group
+    directory saw every calculation as never run.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    umask
+        File creation mask to write under.
+    """
+    previous = os.umask(umask)
+    try:
+        path, case = start_run(tmp_path, "model")
+        end_run(path, case, "completed")
+        ordinary = tmp_path / "ordinary.txt"
+        ordinary.write_text("", encoding="utf8")
+    finally:
+        os.umask(previous)
+
+    assert stat.S_IMODE(path.stat().st_mode) == stat.S_IMODE(ordinary.stat().st_mode)
 
 
 def test_plugin_logs_outcomes(benchmark):
@@ -520,6 +580,64 @@ def test_plugin_logs_outcomes(benchmark):
 
     # A calculation that never ran has no log, rather than a logged outcome
     assert not log_path(benchmark, "not_run").exists()
+
+
+#: Benchmark interrupted part way, as by Ctrl-C.
+INTERRUPTED_SCRIPT = '''
+"""Temporary benchmark that is interrupted."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+OUT_PATH = Path(r"{out_path}")
+
+CALC_VERSION = 1
+
+
+@pytest.mark.parametrize("model_name", ["model"])
+def test_tmp_interrupted(model_name):
+    """
+    Run a fake calculation that is interrupted.
+
+    Parameters
+    ----------
+    model_name
+        Name of model to use.
+    """
+    raise KeyboardInterrupt
+'''
+
+
+def test_plugin_interrupted(tmp_path):
+    """
+    Test that a calculation interrupted under pytest is reported incomplete.
+
+    No phase reports an outcome when a run is interrupted, which was taken to
+    mean it failed, recording a failure with no error to explain it.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    out_path = tmp_path / "outputs"
+    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    TEMPORARY_SCRIPT.write_text(
+        INTERRUPTED_SCRIPT.format(out_path=out_path), encoding="utf8"
+    )
+    try:
+        run_benchmark(TEMPORARY_SCRIPT)
+        cases = read_cases(out_path, "model")
+    finally:
+        shutil.rmtree(TEMPORARY_BENCHMARK.parent)
+
+    assert cases["test_tmp_interrupted"]["status"] == "running"
+    assert "error" not in cases["test_tmp_interrupted"]
+    assert describe_run(cases)[0] == "incomplete"
 
 
 def test_plugin_records_environment(benchmark):
@@ -568,6 +686,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 OUT_PATH = Path(r"{out_path}")
 
@@ -672,6 +791,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from ml_peg.models import run_mock
 
@@ -920,3 +1040,141 @@ def test_log_run_disabled_by_environment(tmp_path, monkeypatch):
 
     monkeypatch.setenv(DISABLE_ENV_VAR, "0")
     assert not logging_disabled()
+
+
+def test_skip_completed_result_paths(benchmark):
+    """
+    Test resuming a benchmark that groups results outside ``OUT_PATH/<model>``.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    """
+    TEMPORARY_SCRIPT.write_text(
+        BENCHMARK_SCRIPT.format(out_path=benchmark)
+        .replace(
+            "CALC_VERSION = 3",
+            'CALC_VERSION = 3\nRESULT_PATHS = [OUT_PATH / "group"]',
+        )
+        .replace(
+            "write_dir = OUT_PATH / model_name",
+            'write_dir = OUT_PATH / "group" / model_name',
+        ),
+        encoding="utf8",
+    )
+    run_benchmark(TEMPORARY_SCRIPT)
+    assert (benchmark / "group" / "passes" / "result.xyz").is_file()
+
+    resumed = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+    assert "SKIPPED [2] " in resumed.stdout
+
+    (benchmark / "group" / "passes" / "result.xyz").unlink()
+    resumed = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+    assert "SKIPPED [1] " in resumed.stdout
+
+
+#: Benchmark logging itself from a subprocess, as dvc runs mlipx benchmarks.
+SUBPROCESS_SCRIPT = '''
+"""Temporary benchmark logging itself from a subprocess."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+CALC_VERSION = 3
+
+CODE = """
+from ml_peg.calcs.utils.run_log import log_run
+with log_run(r"{out_path}", "node", "tmp_run_log_category/tmp_run_log_test"):
+    pass
+"""
+
+
+def test_tmp_subprocess(tmp_path):
+    """
+    Run a fake calculation that logs itself from another directory.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    subprocess.run([sys.executable, "-c", CODE], check=True, cwd=tmp_path)
+'''
+
+
+def test_models_file_reaches_subprocess(tmp_path):
+    """
+    Test that a subprocess judges its model against the file passed in.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    out_path = tmp_path / "outputs"
+    models_file = tmp_path / "custom.yml"
+    models_file.write_text("node:\n  module: custom\n", encoding="utf8")
+    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    TEMPORARY_SCRIPT.write_text(
+        SUBPROCESS_SCRIPT.format(out_path=out_path), encoding="utf8"
+    )
+    try:
+        # Relative, so it only resolves from where pytest runs
+        relative = os.path.relpath(models_file, CALCS_ROOT.parents[1])
+        result = run_benchmark(TEMPORARY_SCRIPT, "--models-file", relative)
+        assert result.returncode == 0, result.stdout
+    finally:
+        shutil.rmtree(TEMPORARY_BENCHMARK.parent)
+
+    model = read_run(out_path, "node")["model_config"]
+    assert model["models_file"] == str(models_file.resolve())
+    assert model["module"] == "custom"
+
+
+def test_model_config_ignores_metadata(tmp_path):
+    """
+    Test that only fields affecting results mark a model's results stale.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+
+    def define(name: str, **fields) -> Path:
+        """
+        Write a models file defining one model.
+
+        Parameters
+        ----------
+        name
+            Name of the file, as files are cached once read.
+        **fields
+            Fields to define the model with.
+
+        Returns
+        -------
+        Path
+            Path to the models file.
+        """
+        path = tmp_path / f"{name}.yml"
+        path.write_text(yaml.safe_dump({"model": fields}), encoding="utf8")
+        return path
+
+    original = define("original", module="mace", kwargs={"a": 1}, device="cpu")
+    run = {"model": "model", "model_config": model_config("model", original)}
+
+    metadata = define(
+        "metadata", module="mace", kwargs={"a": 1}, device="cuda", datasets=["x"]
+    )
+    assert stale_reasons(run, metadata) == []
+
+    changed = define("changed", module="mace", kwargs={"a": 2}, device="cpu")
+    assert stale_reasons(run, changed) == ["model definition changed"]
+
+    removed = tmp_path / "removed.yml"
+    removed.write_text(yaml.safe_dump({"other": {"module": "mace"}}), encoding="utf8")
+    assert stale_reasons(run, removed) == ["model no longer defined"]
