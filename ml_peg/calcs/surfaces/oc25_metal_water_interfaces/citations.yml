@@ -1,0 +1,13 @@
+implementers:
+  - name: "Cheuk Hin Ho"
+    github: "CheukHinHoJerry"
+
+contributors: []
+
+citations:
+  - bibtex_key: sahoo2025insights
+    role: benchmark_method
+    detail: metal/water density profiles
+  - bibtex_key: dominguezflores2024metal
+    role: reference_data
+    detail: RPBE-D3 AIMD
