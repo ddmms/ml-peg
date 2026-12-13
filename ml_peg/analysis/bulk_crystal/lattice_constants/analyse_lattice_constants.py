@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from functools import cache
 import json
 from pathlib import Path
 
@@ -51,6 +52,19 @@ with (OUT_PATH / "info.json").open("w", encoding="utf8") as f:
     json.dump(INFO, f, indent=1)
 
 
+@cache
+def reference_dir() -> Path:
+    """
+    Get the reference outputs, checked once for both sources.
+
+    Returns
+    -------
+    Path
+        Directory holding the reference outputs.
+    """
+    return reference_path(CALC_PATH)
+
+
 def references(source: str) -> list[float]:
     """
     Get reference lattice constants, ordered as the predictions are.
@@ -65,7 +79,7 @@ def references(source: str) -> list[float]:
     list[float]
         Reference lattice constants, with SiC contributing both a and c.
     """
-    ref_dir = reference_path(CALC_PATH)
+    ref_dir = reference_dir()
     refs = []
     for filename, name in zip(INFO["filenames"], FORMULAE, strict=True):
         structs = read(ref_dir / f"{filename}.extxyz", index=":")

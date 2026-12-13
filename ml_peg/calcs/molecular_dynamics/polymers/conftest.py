@@ -46,8 +46,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     Read as a fixture, the polymer would not reach the run log, and every
     polymer would be recorded as the same calculation. ``--time-prefactor``
     stays a fixture, as it tunes how long the calculation runs rather than
-    selecting which calculation runs, and has no set of valid values to
-    enumerate.
+    selecting which calculation runs, and is recorded through ``LOGGED_OPTIONS``.
 
     Parameters
     ----------

@@ -303,6 +303,18 @@ the same calculation is run for each model name-model pair:
     Bump it whenever a change would alter the results produced, so existing
     results are reported as needing to be re-run. See :ref:`calc-version`.
 
+.. note::
+
+    Runs are logged per model, found from a parameter named ``mlip`` (a
+    ``(name, model)`` pair, as above) or ``model_name``. A test parametrised over
+    models under any other name is not logged.
+
+    Results are expected in ``OUT_PATH/<model>``. A benchmark writing them
+    elsewhere, such as grouped by functional, should list the directories holding
+    each model's results in ``RESULT_PATHS``, so ``--skip-completed`` can check
+    they exist, and its analysis should pass the directory holding the logs to
+    ``completed_models`` as ``log_path``.
+
 
 .. _custom-cli-options:
 
@@ -358,9 +370,16 @@ means it has a known, enumerable set of valid values: a system index, a polymer
 identifier, a temperature. An option that only **tunes** how a calculation runs,
 such as a debugging knob shortening a trajectory, has no such set and should be
 left as a fixture. Parametrising one would make every change to it look like a
-different calculation; recording results from different values under one
-identifier would be worse still, so prefer bumping ``CALC_VERSION`` if a tuning
-option ever becomes part of the protocol.
+different calculation. Instead, name it in ``LOGGED_OPTIONS`` in the calculation
+module, so its value is recorded in the run log, and ``--skip-completed`` only
+skips a run made with the same value:
+
+.. code-block:: python3
+
+    LOGGED_OPTIONS = ("--time-prefactor",)
+
+Prefer bumping ``CALC_VERSION`` if a tuning option ever becomes part of the
+protocol.
 
 .. note::
 
@@ -388,6 +407,10 @@ which ``mlipx`` automatically sets via the zntrack.deps().
 
 ``mlipx`` also sets ``model_name`` via ``zntrack.params()``, which
 we use to differentiate the output files.
+
+dvc runs each node in a subprocess, which the pytest plugin is not loaded into,
+so ``run`` logs itself by wrapping the calculation in ``log_run`` from
+``ml_peg.calcs.utils.run_log``.
 
 We also define ``test_new_benchmark``, which enables this benchmark to be automatically
 run identified and run using ``pytest``.
@@ -417,27 +440,29 @@ run identified and run using ``pytest``.
 
         def run(self):
             """Run new benchmark."""
-            # Read in data and attach calculator
-            calc = self.model.get_calculator(precision="high")
-            data_path = (
-                download_s3_data(key=S3_KEY, filename=S3_FILENAME)
-                / "[benchmark_name]"
-            )
-            struct = read(data_path / "struct.xyz")
-            struct.info["charge"] = 0
-            struct.info["spin"] = 1
-            struct.calc = calc
+            # Logged here, as dvc runs nodes in a subprocess pytest cannot see
+            with log_run(OUT_PATH, self.model_name):
+                # Read in data and attach calculator
+                calc = self.model.get_calculator(precision="high")
+                data_path = (
+                    download_s3_data(key=S3_KEY, filename=S3_FILENAME)
+                    / "[benchmark_name]"
+                )
+                struct = read(data_path / "struct.xyz")
+                struct.info["charge"] = 0
+                struct.info["spin"] = 1
+                struct.calc = calc
 
-            # Run calculation
-            try:
-                struct.info["pred_energy"] = struct.get_potential_energy()
-            except Exception as exc:
-                warn(f"Error calculating {self.model_name}: {exc}", stacklevel=2)
-                struct.info["pred_energy"] = np.nan
+                # Run calculation
+                try:
+                    struct.info["pred_energy"] = struct.get_potential_energy()
+                except Exception as exc:
+                    warn(f"Error calculating {self.model_name}: {exc}", stacklevel=2)
+                    struct.info["pred_energy"] = np.nan
 
-            write_dir = OUT_PATH / self.model_name
-            write_dir.mkdir(parents=True, exist_ok=True)
-            write(write_dir / "struct.extxyz", struct)
+                write_dir = OUT_PATH / self.model_name
+                write_dir.mkdir(parents=True, exist_ok=True)
+                write(write_dir / "struct.extxyz", struct)
 
 
     def build_project(repro: bool = False) -> None:

@@ -193,6 +193,24 @@ def _target(item: Item) -> tuple[Path, str, str, dict[str, Any]] | None:
     return out_path, model_name, benchmark, extra
 
 
+def logged_options(item: Item) -> dict[str, Any]:
+    """
+    Get the values of options a benchmark records without parametrising them.
+
+    Parameters
+    ----------
+    item
+        Test being run.
+
+    Returns
+    -------
+    dict[str, Any]
+        Value of each option named in the module's ``LOGGED_OPTIONS``.
+    """
+    names = getattr(item.module, "LOGGED_OPTIONS", ())
+    return {name: item.config.getoption(name) for name in names}
+
+
 def already_completed(item: Item) -> bool:
     """
     Check whether a calculation has already been run to completion.
@@ -223,6 +241,7 @@ def already_completed(item: Item) -> bool:
     return (
         case is not None
         and case_state(case) == "completed"
+        and case.get("options", {}) == logged_options(item)
         # Catches results deleted wholesale. Deleting only some is not detected,
         # so delete the run log alongside any results removed by hand
         and all(has_outputs(path, model_name) for path in result_paths)
@@ -262,7 +281,12 @@ class RunLogger:
         out_path, model_name, benchmark, params = target
         # Keyed by node id while running; logged per test function and parameters
         self.log_paths[item.nodeid] = start_run(
-            out_path, model_name, benchmark, params or None, case=_case(item)
+            out_path,
+            model_name,
+            benchmark,
+            params or None,
+            case=_case(item),
+            options=logged_options(item),
         )
 
     def pytest_warning_recorded(
@@ -307,8 +331,12 @@ class RunLogger:
         """
         if call.excinfo is None or node.nodeid not in self.log_paths:
             return
-        self.errors[node.nodeid] = format_error(
-            call.excinfo.typename, str(call.excinfo.value), report.longreprtext
+        # The first error is kept, as later ones, such as in teardown, may follow
+        self.errors.setdefault(
+            node.nodeid,
+            format_error(
+                call.excinfo.typename, str(call.excinfo.value), report.longreprtext
+            ),
         )
 
     def pytest_runtest_logreport(self, report: TestReport) -> None:

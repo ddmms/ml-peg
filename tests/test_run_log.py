@@ -98,6 +98,12 @@ def test_tmp_run_log_slow(mlip):
 '''
 
 
+def new_temporary_benchmark() -> None:
+    """Create the temporary benchmark directory, clearing any left by a crash."""
+    shutil.rmtree(TEMPORARY_BENCHMARK.parent, ignore_errors=True)
+    TEMPORARY_BENCHMARK.mkdir(parents=True)
+
+
 def read_run(out_path: Path, model_name: str) -> dict:
     """
     Read the most recent logged run for a model.
@@ -162,7 +168,7 @@ def benchmark(tmp_path):
         Output directory the temporary benchmark writes its logs to.
     """
     out_path = tmp_path / "outputs"
-    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    new_temporary_benchmark()
     TEMPORARY_SCRIPT.write_text(
         BENCHMARK_SCRIPT.format(out_path=out_path), encoding="utf8"
     )
@@ -334,6 +340,28 @@ def test_rerun_replaces_case(tmp_path):
     assert cases[DEFAULT_CASE]["status"] == "completed"
 
 
+def test_skipped_rerun_keeps_completed(tmp_path):
+    """
+    Test that a re-run skipping at runtime does not erase a completed result.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    end_run(*start_run(tmp_path, "model"), "completed")
+    completed = read_run(tmp_path, "model")
+
+    end_run(*start_run(tmp_path, "model"), "skipped")
+    assert read_run(tmp_path, "model") == completed
+
+    # Any other outcome replaces it, without keeping the earlier run
+    end_run(*start_run(tmp_path, "model"), "failed")
+    run = read_run(tmp_path, "model")
+    assert run["status"] == "failed"
+    assert "previous" not in run
+
+
 def test_cases_kept_separate(tmp_path):
     """
     Test that each case keeps its own result, rather than the last one winning.
@@ -389,8 +417,17 @@ from pathlib import Path
 
 from ml_peg.calcs.utils.run_log import end_run, start_run
 
-path, case = start_run(Path(sys.argv[1]), "model", "category/test", case=sys.argv[2])
-time.sleep(1)
+out_path, case = Path(sys.argv[1]), sys.argv[2]
+path, case = start_run(out_path, "model", "category/test", case=case)
+
+# Both start before either finishes, as two scheduler jobs would
+(out_path.parent / f"started_{case}").touch()
+deadline = time.monotonic() + 60
+while len(list(out_path.parent.glob("started_*"))) < 2:
+    if time.monotonic() > deadline:
+        sys.exit("other job never started")
+    time.sleep(0.05)
+
 end_run(path, case, "completed")
 """
 
@@ -411,7 +448,6 @@ def test_concurrent_cases_kept(tmp_path):
     worker.write_text(CONCURRENT_WORKER, encoding="utf8")
     out_path = tmp_path / "outputs"
 
-    # Both start before either finishes, as two scheduler jobs would
     jobs = [
         subprocess.Popen(
             [sys.executable, str(worker), str(out_path), f"case_{index}"],
@@ -527,7 +563,7 @@ def test_log_run_interrupted(tmp_path):
 
 
 @pytest.mark.parametrize("umask", [0o022, 0o002, 0o077])
-def test_log_permissions_follow_umask(tmp_path, umask):
+def test_log_permissions_follow_umask(tmp_path, monkeypatch, umask):
     """
     Test that logs are as readable as any other file written alongside them.
 
@@ -538,9 +574,15 @@ def test_log_permissions_follow_umask(tmp_path, umask):
     ----------
     tmp_path
         Pytest temporary directory fixture.
+    monkeypatch
+        Pytest monkeypatch fixture.
     umask
         File creation mask to write under.
     """
+    from ml_peg.calcs.utils import run_log
+
+    # Read once on import, so set to match
+    monkeypatch.setattr(run_log, "UMASK", umask)
     previous = os.umask(umask)
     try:
         path, case = start_run(tmp_path, "model")
@@ -625,7 +667,7 @@ def test_plugin_interrupted(tmp_path):
         Pytest temporary directory fixture.
     """
     out_path = tmp_path / "outputs"
-    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    new_temporary_benchmark()
     TEMPORARY_SCRIPT.write_text(
         INTERRUPTED_SCRIPT.format(out_path=out_path), encoding="utf8"
     )
@@ -638,6 +680,56 @@ def test_plugin_interrupted(tmp_path):
     assert cases["test_tmp_interrupted"]["status"] == "running"
     assert "error" not in cases["test_tmp_interrupted"]
     assert describe_run(cases)[0] == "incomplete"
+
+
+TEARDOWN_SCRIPT = '''
+"""Temporary benchmark that fails, then fails again in teardown."""
+
+from __future__ import annotations
+
+import pytest
+
+CALC_VERSION = 1
+
+
+@pytest.fixture
+def cleanup():
+    """Fail while tearing down."""
+    yield
+    raise OSError("teardown failed")
+
+
+@pytest.mark.parametrize("model_name", ["model"])
+def test_tmp_teardown(model_name, cleanup):
+    """
+    Run a fake calculation that fails.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model.
+    cleanup
+        Fixture failing in teardown.
+    """
+    raise RuntimeError("calculation failed")
+'''
+
+
+def test_plugin_keeps_first_error(benchmark):
+    """
+    Test that a teardown error does not replace the error that caused a failure.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    """
+    TEMPORARY_SCRIPT.write_text(TEARDOWN_SCRIPT, encoding="utf8")
+    run_benchmark(TEMPORARY_SCRIPT)
+
+    run = read_run(TEMPORARY_BENCHMARK / "outputs", "model")
+    assert run["status"] == "failed"
+    assert run["error"]["message"] == "calculation failed"
 
 
 def test_plugin_records_environment(benchmark):
@@ -739,7 +831,7 @@ def multi_case_benchmark(tmp_path):
         Output directory the temporary benchmark writes its logs to.
     """
     out_path = tmp_path / "outputs"
-    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    new_temporary_benchmark()
     TEMPORARY_SCRIPT.write_text(
         MULTI_CASE_SCRIPT.format(out_path=out_path), encoding="utf8"
     )
@@ -831,7 +923,7 @@ def positional_benchmark(tmp_path):
         Output directory the temporary benchmark writes its logs to.
     """
     out_path = tmp_path / "outputs"
-    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    new_temporary_benchmark()
     TEMPORARY_SCRIPT.write_text(
         POSITIONAL_SCRIPT.format(out_path=out_path), encoding="utf8"
     )
@@ -982,7 +1074,7 @@ def log_run_benchmark(tmp_path):
         Output directory the temporary benchmark writes its logs to.
     """
     out_path = tmp_path / "outputs"
-    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    new_temporary_benchmark()
     TEMPORARY_SCRIPT.write_text(
         LOG_RUN_SCRIPT.format(out_path=out_path), encoding="utf8"
     )
@@ -1117,7 +1209,7 @@ def test_models_file_reaches_subprocess(tmp_path):
     out_path = tmp_path / "outputs"
     models_file = tmp_path / "custom.yml"
     models_file.write_text("node:\n  module: custom\n", encoding="utf8")
-    TEMPORARY_BENCHMARK.mkdir(parents=True)
+    new_temporary_benchmark()
     TEMPORARY_SCRIPT.write_text(
         SUBPROCESS_SCRIPT.format(out_path=out_path), encoding="utf8"
     )
@@ -1178,3 +1270,82 @@ def test_model_config_ignores_metadata(tmp_path):
     removed = tmp_path / "removed.yml"
     removed.write_text(yaml.safe_dump({"other": {"module": "mace"}}), encoding="utf8")
     assert stale_reasons(run, removed) == ["model no longer defined"]
+
+
+def test_default_models_file_change_seen(tmp_path, monkeypatch):
+    """
+    Test that changing the default models file is not hidden by the cache.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    from ml_peg import models
+    from ml_peg.models.get_models import _load_models_yaml
+
+    first, second = tmp_path / "first.yml", tmp_path / "second.yml"
+    first.write_text(yaml.safe_dump({"a": {}}), encoding="utf8")
+    second.write_text(yaml.safe_dump({"b": {}}), encoding="utf8")
+
+    monkeypatch.setattr(models, "models_file", first)
+    assert list(_load_models_yaml()) == ["a"]
+    monkeypatch.setattr(models, "models_file", second)
+    assert list(_load_models_yaml()) == ["b"]
+
+
+def test_unwritable_log_warns(tmp_path):
+    """
+    Test that failing to write a log warns rather than stopping the calculation.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    # A file where the log directory should be, so it cannot be created
+    (tmp_path / "model").mkdir()
+    (tmp_path / "model" / RUN_LOG_DIR).write_text("", encoding="utf8")
+
+    with pytest.warns(UserWarning, match="Could not write run log"):
+        with log_run(tmp_path, "model"):
+            pass
+
+
+#: Option a benchmark records rather than parametrising.
+OPTION_CONFTEST = """
+def pytest_addoption(parser):
+    parser.addoption("--tmp-factor", action="store", default=1.0, type=float)
+"""
+
+
+def test_logged_options(benchmark):
+    """
+    Test that options named in ``LOGGED_OPTIONS`` are recorded and resumed by.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    """
+    (TEMPORARY_BENCHMARK / "conftest.py").write_text(OPTION_CONFTEST, encoding="utf8")
+    TEMPORARY_SCRIPT.write_text(
+        BENCHMARK_SCRIPT.format(out_path=benchmark).replace(
+            "CALC_VERSION = 3", 'CALC_VERSION = 3\nLOGGED_OPTIONS = ("--tmp-factor",)'
+        ),
+        encoding="utf8",
+    )
+    run_benchmark(TEMPORARY_SCRIPT, "--tmp-factor", "0.5")
+    assert read_run(benchmark, "passes")["options"] == {"--tmp-factor": 0.5}
+
+    same = run_benchmark(
+        TEMPORARY_SCRIPT, "--tmp-factor", "0.5", "--skip-completed", "-rs"
+    )
+    assert "SKIPPED [2] " in same.stdout
+    assert "already completed" in same.stdout
+
+    # A run made with another value is not what is being asked for
+    default = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+    assert "already completed" not in default.stdout

@@ -57,15 +57,16 @@ case that succeeded cannot hide one that failed.
 
 Cases are not pruned, as a run limited by ``-k`` or ``--models`` cannot be told
 apart from a benchmark that no longer has them. After renaming a test or removing
-parameter values, delete the benchmark's ``run_log`` directories, or the old cases
-will keep being reported.
+parameter values, delete the benchmark's ``run_log`` directories. Otherwise the
+old cases keep being reported, and an old case that failed or was interrupted keeps
+the model out of analysis.
 
 Passing ``--detail`` reports each model separately, with how many cases it ran, the
 time the last finished, how long they took together, how many warnings they raised,
 and why the model is in the state it is. To look only at calculations that need
 attention::
 
-    ml_peg status --state failed,incomplete
+    ml_peg status --state failed --state incomplete
 
 Models that have never been run are left out of ``--detail``, as they would
 otherwise be most of the table. To list them::
@@ -89,6 +90,9 @@ A calculation is reported as:
     ``additional_supported_elements`` or ``device`` does not count, as they do not
     change results. A model removed from the models file is reported as no longer
     defined.
+``skipped``
+    Every case that is not completed was skipped while running, such as when an
+    optional package is missing. Results from an earlier completed run are kept.
 ``not run``
     Has no log, so was never started.
 
@@ -135,12 +139,14 @@ helper, rather than the analysis module, must pass ``calc_path`` instead.
 
 The app previously hid any model with no result for a benchmark, which made a
 model that was never run indistinguishable from one whose calculations failed. A
-model is now only hidden when it was never run; one that failed, was interrupted,
-or produced results under a superseded protocol is shown, with the reason in its
-tooltip beside the model overview.
+model with no results is now shown if it failed, was interrupted, or produced
+results under a superseded protocol, with the reason in its tooltip beside the
+model overview. It is still hidden if it was never run, skipped, or completed
+without producing results, which analysis warns about.
 
 So a blank row means "this ran and something went wrong, see the tooltip", and an
-absent row means "this was never run" — neither means "the model cannot do this".
+absent row usually means "this was never run". Neither means "the model cannot do
+this".
 
 
 .. _calc-version:

@@ -72,6 +72,7 @@ def models_without_references(
 
     A model cannot have computed a structure the references do not cover, so this
     means the reference calculation is missing outputs, whatever its run log says.
+    Models whose results are failed, incomplete or stale are not compared.
     Comparing the files themselves catches this for results logged before logging
     existed, and for results deleted since they were logged.
 
@@ -99,7 +100,11 @@ def models_without_references(
     return [
         name
         for name in get_model_names(None, models_file)
-        if name != model and result_files(calc_path / name) - reference
+        if name != model
+        and result_files(calc_path / name) - reference
+        # Results from an older protocol may cover structures since dropped
+        and describe_run(read_cases(calc_path, name), models_file)[0]
+        not in (*UNUSABLE_STATES, "stale")
     ]
 
 

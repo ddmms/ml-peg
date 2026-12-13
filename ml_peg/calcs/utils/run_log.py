@@ -795,7 +795,7 @@ def stale_reasons(
         Logged run to check.
     models_file
         Path to model definitions YAML file to compare against. Default is `None`,
-        using models.yml.
+        using the file the run recorded, or models.yml if that no longer exists.
 
     Returns
     -------
@@ -817,6 +817,9 @@ def stale_reasons(
         reasons.append(f"protocol v{logged_version} -> v{current_version}")
 
     logged_config = (run.get("model_config") or {}).get("config_sha256")
+    recorded_file = (run.get("model_config") or {}).get("models_file")
+    if models_file is None and recorded_file and Path(recorded_file).is_file():
+        models_file = recorded_file
     if logged_config is not None:
         current_config = model_config(run["model"], models_file)["config_sha256"]
         if current_config is None:
@@ -1013,18 +1016,30 @@ def _write_case(path: Path, case: str, run: dict[str, Any]) -> None:
         Key of the case.
     run
         Most recent run of the case.
+
+    Warns
+    -----
+    UserWarning
+        If the log cannot be written, so a logging failure never stops a
+        calculation.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
     log = {"schema_version": SCHEMA_VERSION, "case": case, "run": run}
-    # Suffixed so a reader globbing for logs never sees one half written
-    with NamedTemporaryFile(
-        "w", encoding="utf8", dir=path.parent, suffix=".tmp", delete=False
-    ) as file:
-        json.dump(log, file, indent=2, default=str)
-        temporary = Path(file.name)
-    # Temporary files are owner-only by default
-    temporary.chmod(0o666 & ~_umask())
-    temporary.replace(path)
+    temporary = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Suffixed so a reader globbing for logs never sees one half written
+        with NamedTemporaryFile(
+            "w", encoding="utf8", dir=path.parent, suffix=".tmp", delete=False
+        ) as file:
+            temporary = Path(file.name)
+            json.dump(log, file, indent=2, default=str)
+        # Temporary files are owner-only by default
+        temporary.chmod(0o666 & ~UMASK)
+        temporary.replace(path)
+    except OSError as exc:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+        warnings.warn(f"Could not write run log {path}: {exc}", stacklevel=3)
 
 
 def _umask() -> int:
@@ -1043,12 +1058,17 @@ def _umask() -> int:
     return mask
 
 
+# Read once, as reading briefly changes it for the whole process
+UMASK = _umask()
+
+
 def start_run(
     out_path: Path | str,
     model_name: str,
     benchmark: str | None = None,
     params: dict[str, Any] | None = None,
     case: str | None = None,
+    options: dict[str, Any] | None = None,
 ) -> tuple[Path, str]:
     """
     Record the start of a calculation.
@@ -1059,7 +1079,8 @@ def start_run(
 
     Each case is logged to its own file, replacing whatever was recorded for it
     before, so a re-run updates its own result rather than appending to a history,
-    and nothing recorded for any other case is read or written.
+    and nothing recorded for any other case is read or written. A re-run that only
+    skips leaves a completed result in place.
 
     Parameters
     ----------
@@ -1073,8 +1094,11 @@ def start_run(
         Parameters distinguishing this run from others of the same benchmark and
         model, such as a pressure index. Default is `None`.
     case
-        Identifier of the case, such as a pytest node id. Default is `None`,
+        Identifier of the case, such as the test function. Default is `None`,
         deriving one from `params`.
+    options
+        Values of options that tune the run without identifying it. Default is
+        `None`.
 
     Returns
     -------
@@ -1094,6 +1118,7 @@ def start_run(
         "benchmark": benchmark,
         "model": model_name,
         "params": params or {},
+        "options": options or {},
         "protocol": dict(calc_protocol(script)) if script else {"version": None},
         "status": "running",
         "started": _timestamp(),
@@ -1102,6 +1127,10 @@ def start_run(
         "environment": _static_environment(),
         "model_config": model_config(model_name),
     }
+    # Kept so a re-run that only skips does not erase a completed result
+    previous = _read_case(path)
+    if previous and previous[0] == case and previous[1]["status"] == "completed":
+        run["previous"] = previous[1]
     _write_case(path, case, run)
     return path, case
 
@@ -1139,6 +1168,10 @@ def end_run(
         warnings.warn(f"No run to finalise for '{case}' in {path}", stacklevel=2)
         return
     run = logged[1]
+    previous = run.pop("previous", None)
+    if status == "skipped" and previous is not None:
+        _write_case(path, case, previous)
+        return
 
     finished = datetime.now(timezone.utc)
     run["status"] = status

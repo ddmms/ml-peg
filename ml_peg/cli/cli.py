@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
@@ -532,6 +533,13 @@ def format_duration(seconds: float | None) -> str:
 #: States a calculation is reported in, in the order they are reported.
 STATES = ("completed", "stale", "failed", "incomplete", "skipped", "not run")
 
+# Choices for --state, hyphenated as spaces are awkward to type
+StateChoice = Enum(
+    "StateChoice",
+    {state.replace(" ", "_"): state.replace(" ", "-") for state in STATES},
+    type=str,
+)
+
 #: Colour used to report each state of a run. States needing no attention are left
 #: uncoloured, rather than dimmed, so their counts are as readable as any other.
 STATE_COLOURS = {
@@ -581,11 +589,11 @@ def run_status(
         Option(help="Whether to report every model separately, rather than totals."),
     ] = False,
     state: Annotated[
-        str | None,
+        list[StateChoice] | None,
         Option(
             help=(
-                "Comma-separated states to report, such as failed,incomplete. "
-                "Default is every state but not-run."
+                "State to report, repeated for several. Default is every state but "
+                "not-run."
             )
         ),
     ] = None,
@@ -608,7 +616,7 @@ def run_status(
         Whether to report each model separately, rather than totals per benchmark.
         Default is `False`.
     state
-        States to report, in comma-separated list. Implies `detail`. Default is
+        States to report. Implies `detail`. Default is
         `None`, reporting every state but "not run", which would otherwise be most
         of the table.
     """
@@ -623,9 +631,8 @@ def run_status(
             f"No tests were found matching {category}/{test}/calc_*.py in {CALCS_ROOT}"
         )
 
-    # Hyphens and underscores are easier to type than the space in "not run"
     wanted = (
-        {name.strip().replace("-", " ").replace("_", " ") for name in state.split(",")}
+        {choice.value.replace("-", " ") for choice in state}
         if state
         else set(STATES) - {"not run"}
     )

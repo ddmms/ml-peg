@@ -24,6 +24,9 @@ OUT_PATH = pathlib.Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
 CALC_VERSION = 1
+
+# Recorded in the run log, as it shortens runs without identifying them
+LOGGED_OPTIONS = ("--time-prefactor",)
 REFERENCE_PATH = OUT_PATH / "reference"
 
 REFERENCE_TEMP_K: ty.Final[float] = 300.0

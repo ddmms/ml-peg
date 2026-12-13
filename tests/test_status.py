@@ -88,6 +88,8 @@ def logged_runs(fake_model_names):
     Path
         Output directory the temporary benchmark logged its runs to.
     """
+    # Cleared first, in case a crashed run left it behind
+    shutil.rmtree(TEMPORARY_BENCHMARK.parent, ignore_errors=True)
     TEMPORARY_BENCHMARK.mkdir(parents=True)
     write_script(version=1)
     out_path = TEMPORARY_BENCHMARK / "outputs"
@@ -286,7 +288,10 @@ def test_is_stale_models_file(tmp_path):
     run = {"model": "model_1", "model_config": model_config("model_1", unchanged)}
     assert not is_stale(run, unchanged)
     assert is_stale(run, changed)
-    # Without the file it was logged from, the model appears undefined, so changed
+    # Judged against the file it was logged from, if none is passed
+    assert not is_stale(run)
+    # Falling back to models.yml once that file is gone, which does not define it
+    unchanged.unlink()
     assert is_stale(run)
 
 
@@ -428,6 +433,16 @@ def test_status_filters_state(logged_runs):
     assert "model_2 failed" in output
     assert "model_1" not in output
     assert "removed_model" not in output
+
+    both = status(
+        "--test", "tmp_status_test", "--state", "failed", "--state", "completed"
+    )
+    assert "model_2 failed" in both
+    assert "model_1 completed" in both
+
+    # A misspelt state is rejected, rather than silently matching nothing
+    result = runner.invoke(app, ["status", "--state", "faild"])
+    assert result.exit_code != 0
 
 
 def test_status_stale(logged_runs):

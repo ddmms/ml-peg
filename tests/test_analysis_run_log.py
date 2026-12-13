@@ -269,6 +269,30 @@ def test_reference_path_partial_references(tmp_path, fake_registry):
         reference_path(out_path)
 
 
+def test_reference_path_ignores_unusable_models(tmp_path, fake_registry):
+    """
+    Test that results which will not be scored cannot fail the reference check.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    fake_registry
+        Fixture defining the fake models in the registry.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(
+        *start_run(out_path, "mock", "category/test"),
+        "completed",
+        warning_counts=Counter(),
+    )
+    write_results(out_path, "mock", ["sys00"])
+    end_run(*start_run(out_path, "model_1", "category/test"), "failed")
+    write_results(out_path, "model_1", ["sys00", "sys01"])
+
+    assert models_without_references(out_path, "mock") == []
+
+
 def test_reference_path_complete_references(tmp_path, fake_registry):
     """
     Test that references covering everything a model produced are scored.

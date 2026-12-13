@@ -191,12 +191,11 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
         )
 
 
-@lru_cache(maxsize=1)
 def _load_models_yaml(
     filepath: Path | str | None = None,
 ) -> dict[str, Any]:
     """
-    Load and cache models.yml to prevent repeated expensive YAML parsing.
+    Load models.yml, caching it to prevent repeated expensive YAML parsing.
 
     Parameters
     ----------
@@ -208,7 +207,25 @@ def _load_models_yaml(
     dict[str, Any]
         Parsed models.yml registry.
     """
-    filepath = filepath if filepath else default_models_file()
+    # Resolved before caching, so a change to the default is not hidden
+    return _read_models_yaml(Path(filepath or default_models_file()).resolve())
+
+
+@lru_cache(maxsize=8)
+def _read_models_yaml(filepath: Path) -> dict[str, Any]:
+    """
+    Parse a models file, cached by its resolved path.
+
+    Parameters
+    ----------
+    filepath
+        Absolute path to YAML file with models.
+
+    Returns
+    -------
+    dict[str, Any]
+        Parsed models registry.
+    """
     with open(filepath, encoding="utf8") as file:
         return yaml.safe_load(file) or {}
 
