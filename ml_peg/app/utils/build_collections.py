@@ -62,6 +62,11 @@ COLLECTION_TABLE_ID = "collection-table"
 #: Group key used when registering the benchmark-to-collection score callback.
 COLLECTION_GROUP = "collection"
 
+#: Never-clicked button the shared weight editor resets on, so the visible reset
+#: button is handled by the collection's own callback alone. The editor can
+#: only reset to fixed defaults, which cannot follow membership.
+WEIGHT_RESET_SINK_ID = "collection-weight-reset-sink"
+
 #: Store holding the names of the benchmarks in the active collection.
 COLLECTION_STORE_ID = "collection-store"
 
@@ -456,6 +461,7 @@ def build_collection_page_layout(
             # Names of the benchmark cards on the page, so membership changes
             # add and remove cards instead of rebuilding (and collapsing) them.
             Store(id="collection-rendered", storage_type="memory", data=[]),
+            Button(id=WEIGHT_RESET_SINK_ID, n_clicks=0, hidden=True),
             Div(
                 Div(
                     Div(
@@ -922,8 +928,8 @@ def register_collection_callbacks(
         """
         Reset members to full weight, keeping everything else out.
 
-        The shared reset restores the table's build-time weights, which are all
-        zero here, so on its own it would empty the score.
+        The only writer on reset: the shared weight editor resets on a hidden
+        button instead, as its fixed defaults cannot follow membership.
 
         Parameters
         ----------
@@ -1051,5 +1057,6 @@ def build_collection(
             table=table,
             include_download_controls=False,
             column_widths=table.column_widths,
+            reset_id=WEIGHT_RESET_SINK_ID,
         ),
     )

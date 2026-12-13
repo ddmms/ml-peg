@@ -671,6 +671,7 @@ def build_weight_components(
     include_download_controls: bool = True,
     column_widths: dict[str, int] | None = None,
     thresholds: Thresholds | None = None,
+    reset_id: str | None = None,
 ) -> Div:
     """
     Build weight sliders, text boxes and reset button.
@@ -692,6 +693,10 @@ def build_weight_components(
         inputs with the rendered table.
     thresholds
         Threshold metadata used when ``use_thresholds`` is ``True``.
+    reset_id
+        Button the clientside editor resets on, instead of the visible reset
+        button, for tables whose reset is handled by their own callback.
+        Default is None, the visible reset button.
 
     Returns
     -------
@@ -884,7 +889,7 @@ def build_weight_components(
         )
 
     register_weight_callbacks(
-        table.id, columns, input_ids, getattr(table, "weights", None)
+        table.id, columns, input_ids, getattr(table, "weights", None), reset_id
     )
 
     register_download_callbacks(table.id)

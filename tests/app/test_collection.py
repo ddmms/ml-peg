@@ -213,10 +213,26 @@ def test_reset_keeps_non_members_out(ready_page: Page) -> None:
     box.fill("3")
     box.press("Enter")
     expect(box).to_have_value("3", timeout=TIMEOUT)
+    ready_page.evaluate(
+        """() => {
+            window.weightWrites = [];
+            const original = sessionStorage.setItem.bind(sessionStorage);
+            sessionStorage.setItem = (key, value) => {
+                if (key === 'collection-table-weight-store') {
+                    window.weightWrites.push(JSON.parse(value));
+                }
+                return original(key, value);
+            };
+        }"""
+    )
 
     ready_page.locator("#collection-table-reset-button").click()
 
     expect(box).to_have_value("1", timeout=TIMEOUT)
+    # One writer: the members never pass through zero on the way
+    writes = ready_page.evaluate("() => window.weightWrites")
+    assert writes
+    assert all(write[f"{OXIDATION} Score"] for write in writes), writes
     weights = ready_page.evaluate(
         "() => JSON.parse(sessionStorage.getItem('collection-table-weight-store'))"
     )
