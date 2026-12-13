@@ -23,6 +23,7 @@ OUT_PATH = Path(__file__).parent / "outputs"
 REF_PATH = Path(__file__).with_name("reference.yml")
 
 
+@pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_elemental_cohesive_energy(mlip: tuple[str, Any]) -> None:
     """
@@ -43,6 +44,10 @@ def test_elemental_cohesive_energy(mlip: tuple[str, Any]) -> None:
     write_dir.mkdir(parents=True, exist_ok=True)
 
     for symbol, ref in reference.items():
+        out_file = write_dir / f"{symbol}.xyz"
+        # Remove output of any previous run, so a failure is not read as a result
+        out_file.unlink(missing_ok=True)
+
         crystal = bulk(symbol, ref["structure"], a=ref.get("a"))
         # Isolated atom in a large periodic box
         atom = Atoms(symbol, cell=[30.0, 30.0, 30.0], pbc=True)
@@ -63,4 +68,4 @@ def test_elemental_cohesive_energy(mlip: tuple[str, Any]) -> None:
             warn(f"Error calculating {symbol}: {exc}", stacklevel=2)
             continue
 
-        write(write_dir / f"{symbol}.xyz", [crystal, atom])
+        write(out_file, [crystal, atom])

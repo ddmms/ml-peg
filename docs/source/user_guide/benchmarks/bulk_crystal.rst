@@ -1267,7 +1267,7 @@ Score thresholds:
   Sci. Adv. 2, e1600225 (2016). https://doi.org/10.1126/sciadv.1600225
 
 
-Elemental Cohesive Energy
+Elemental cohesive energy
 =========================
 
 Summary
@@ -1281,20 +1281,20 @@ Metrics
 
 1. MAE (PBE)
 
-Mean absolute error (MAE) between predicted and reference (PBE) cohesive energies.
+   Mean absolute error (MAE) between predicted and reference (PBE) cohesive energies.
 
-For each element, the bulk cell is relaxed while keeping its cubic symmetry, and a
-single atom is evaluated in a 30 Å periodic box. The cohesive energy is the energy of
-the isolated atom minus the bulk energy per atom.
+   For each element, the bulk cell is relaxed while keeping its cubic symmetry, and a
+   single atom is evaluated in a 30 Å periodic box. The cohesive energy is the energy
+   of the isolated atom minus the bulk energy per atom.
 
 2. MAE (Experimental)
 
-Mean absolute error (MAE) between predicted and experimental cohesive energies.
+   Mean absolute error (MAE) between predicted and experimental cohesive energies.
 
-Computational cost
-------------------
+Benchmark speed
+---------------
 
-Low: tests are likely to take less than a minute to run on CPU.
+Fast: tests are likely to take less than a minute to run on CPU.
 
 Data availability
 -----------------

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ase import Atoms
 from ase.io import read, write
 import numpy as np
 import pytest
@@ -40,9 +41,42 @@ INFO = get_struct_info(
 
 
 @pytest.fixture
-def cohesive_energies() -> dict[str, list]:
+def structures() -> dict[str, dict[str, list[Atoms]]]:
+    """
+    Read relaxed crystal and isolated atom for all elements.
+
+    Returns
+    -------
+    dict[str, dict[str, list[Atoms]]]
+        Crystal and isolated atom for each element with outputs, for all models.
+    """
+    results = {mlip: {} for mlip in MODELS}
+
+    for model_name in MODELS:
+        for name in INFO["name"]:
+            struct_file = CALC_PATH / model_name / f"{name}.xyz"
+            if not struct_file.is_file():
+                continue
+
+            results[model_name][name] = read(struct_file, index=":")
+
+            # Copy individual structure files to app data directory
+            structs_dir = OUT_PATH / model_name
+            structs_dir.mkdir(parents=True, exist_ok=True)
+            write(structs_dir / f"{name}.xyz", results[model_name][name])
+
+    return results
+
+
+@pytest.fixture
+def cohesive_energies(structures: dict[str, dict[str, list[Atoms]]]) -> dict[str, list]:
     """
     Get predicted cohesive energies for all elements.
+
+    Parameters
+    ----------
+    structures
+        Crystal and isolated atom for each element with outputs, for all models.
 
     Returns
     -------
@@ -53,31 +87,58 @@ def cohesive_energies() -> dict[str, list]:
 
     for model_name in MODELS:
         for name in INFO["name"]:
-            struct_file = CALC_PATH / model_name / f"{name}.xyz"
-            if not struct_file.is_file():
+            if name not in structures[model_name]:
                 results[model_name].append(np.nan)
                 continue
 
-            crystal, atom = read(struct_file, index=":")
+            crystal, atom = structures[model_name][name]
             results[model_name].append(
                 atom.get_potential_energy()
                 - crystal.get_potential_energy() / len(crystal)
             )
 
-            # Copy individual structure files to app data directory
-            structs_dir = OUT_PATH / model_name
-            structs_dir.mkdir(parents=True, exist_ok=True)
-            write(structs_dir / f"{name}.xyz", [crystal, atom])
-
     return results
+
+
+@pytest.fixture
+def unconverged_relaxations(
+    structures: dict[str, dict[str, list[Atoms]]],
+) -> dict[str, float]:
+    """
+    Count bulk relaxations that did not converge.
+
+    Unconverged energies are kept in the MAEs, as a crystal above its minimum
+    underestimates the cohesive energy.
+
+    Parameters
+    ----------
+    structures
+        Crystal and isolated atom for each element with outputs, for all models.
+
+    Returns
+    -------
+    dict[str, float]
+        Number of unconverged relaxations for all models, or NaN without outputs.
+    """
+    return {
+        mlip: (
+            sum(
+                not crystal.info["converged"]
+                for crystal, _ in structures[mlip].values()
+            )
+            if structures[mlip]
+            else np.nan
+        )
+        for mlip in MODELS
+    }
 
 
 @pytest.fixture
 @plot_parity(
     filename=OUT_PATH / "figure_cohesive_energies_pbe.json",
     title="Cohesive energies",
-    x_label="Predicted cohesive energy / eV/atom",
-    y_label="PBE cohesive energy / eV/atom",
+    x_label="PBE cohesive energy / eV/atom",
+    y_label="Predicted cohesive energy / eV/atom",
     hoverdata={"Element": INFO["name"]},
 )
 def cohesive_energies_pbe(cohesive_energies: dict[str, list]) -> dict[str, list]:
@@ -103,8 +164,8 @@ def cohesive_energies_pbe(cohesive_energies: dict[str, list]) -> dict[str, list]
 @plot_parity(
     filename=OUT_PATH / "figure_cohesive_energies_exp.json",
     title="Cohesive energies",
-    x_label="Predicted cohesive energy / eV/atom",
-    y_label="Experimental cohesive energy / eV/atom",
+    x_label="Experimental cohesive energy / eV/atom",
+    y_label="Predicted cohesive energy / eV/atom",
     hoverdata={"Element": INFO["name"]},
 )
 def cohesive_energies_exp(cohesive_energies: dict[str, list]) -> dict[str, list]:
@@ -131,9 +192,12 @@ def cohesive_energies_exp(cohesive_energies: dict[str, list]) -> dict[str, list]
     filename=OUT_PATH / "elemental_cohesive_energy_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
+    weights=DEFAULT_WEIGHTS,
 )
 def metrics(
-    cohesive_energies_pbe: dict[str, list], cohesive_energies_exp: dict[str, list]
+    cohesive_energies_pbe: dict[str, list],
+    cohesive_energies_exp: dict[str, list],
+    unconverged_relaxations: dict[str, float],
 ) -> dict[str, dict]:
     """
     Get all elemental cohesive energy metrics.
@@ -144,6 +208,8 @@ def metrics(
         Dictionary of PBE and predicted cohesive energies.
     cohesive_energies_exp
         Dictionary of experimental and predicted cohesive energies.
+    unconverged_relaxations
+        Number of unconverged relaxations for all models.
 
     Returns
     -------
@@ -159,6 +225,7 @@ def metrics(
             mlip: mae(cohesive_energies_exp["ref"], cohesive_energies_exp[mlip])
             for mlip in MODELS
         },
+        "Unconverged relaxations": unconverged_relaxations,
     }
 
 
