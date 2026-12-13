@@ -1291,6 +1291,13 @@ Metrics
 
    Mean absolute error (MAE) between predicted and experimental cohesive energies.
 
+3. Unconverged relaxations
+
+   Number of bulk relaxations that did not reach the force threshold. These elements
+   are still included in metrics 1 and 2: a crystal above its minimum underestimates
+   the cohesive energy, so the error already counts against the model. Not included in
+   the score.
+
 Benchmark speed
 ---------------
 
