@@ -89,7 +89,7 @@ def get_app() -> OC25MetalWaterInterfacesApp:
         name=BENCHMARK_NAME,
         description=(
             "Water density profiles and RDFs at Ag, Au, Pd, Pt and Rh (111) "
-            "surfaces compared to RPBE-D3 AIMD."
+            "surfaces compared to RPBE-D3(0) AIMD."
         ),
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "oc25_metal_water_interfaces_metrics_table.json",

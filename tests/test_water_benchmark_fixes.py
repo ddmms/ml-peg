@@ -131,6 +131,8 @@ def test_molecular_dipole_profile_with_periodic_bond():
         "ml_peg.app.aqueous_solutions.bulk_water.app_bulk_water",
         "ml_peg.app.aqueous_solutions.ice_ih.app_ice_ih",
         "ml_peg.app.surfaces.copper_water_interface.app_copper_water_interface",
+        "ml_peg.app.surfaces.oc25_metal_water_interfaces."
+        "app_oc25_metal_water_interfaces",
     ],
 )
 def test_restored_comparison_renderers(module_name):
@@ -153,29 +155,39 @@ def test_restored_comparison_renderers(module_name):
 
 
 @pytest.mark.parametrize(
-    ("module_name", "benchmark"),
+    ("module_name", "benchmark", "system"),
     [
-        ("aqueous_solutions.bulk_water.calc_bulk_water", "bulk_water"),
-        ("aqueous_solutions.ice_ih.calc_ice_ih", "ice_ih"),
+        ("aqueous_solutions.bulk_water.calc_bulk_water", "bulk_water", ()),
+        ("aqueous_solutions.ice_ih.calc_ice_ih", "ice_ih", ()),
         (
             "surfaces.copper_water_interface.calc_copper_water_interface",
             "copper_water_interface",
+            (),
+        ),
+        (
+            "surfaces.oc25_metal_water_interfaces.calc_oc25_metal_water_interfaces",
+            "oc25_metal_water_interfaces",
+            ("Pt111",),
         ),
     ],
 )
-def test_failed_md_then_successful_retry(module_name, benchmark, tmp_path, monkeypatch):
+def test_failed_md_then_successful_retry(
+    module_name, benchmark, system, tmp_path, monkeypatch
+):
     """Keep the failure marker during each attempt and clear it after success."""
     from importlib import import_module
     from unittest.mock import Mock
 
     calc = import_module(f"ml_peg.calcs.{module_name}")
-    marker = tmp_path / "model" / "md-failed"
-    atoms = Atoms("CuOH", info={"fix_indices": [0]})
+    marker = tmp_path.joinpath(*system, "model", "md-failed")
+    atoms = Atoms(
+        "CuOH", cell=[10, 10, 10], info={"fix_indices": [0], "ref_h_mass": 2.0}
+    )
     monkeypatch.setattr(calc, "OUT_PATH", tmp_path)
     monkeypatch.setattr(calc, "download_s3_data", lambda **kwargs: tmp_path)
     monkeypatch.setattr(calc, "stage_reference_data", lambda *args, **kwargs: None)
     monkeypatch.setattr(calc, "read", lambda path: atoms.copy())
-    dynamics = Mock()
+    dynamics = Mock(struct=atoms)
     monkeypatch.setattr(calc, "NVT", lambda **kwargs: dynamics)
     outcomes = iter([RuntimeError("interrupted MD"), None])
 
@@ -188,9 +200,9 @@ def test_failed_md_then_successful_retry(module_name, benchmark, tmp_path, monke
     calculate = getattr(calc, f"test_{benchmark}")
     mlip = ("model", Mock())
     with pytest.warns(UserWarning, match="interrupted MD"):
-        calculate(mlip)
+        calculate(mlip, *system)
     assert marker.exists()
-    calculate(mlip)
+    calculate(mlip, *system)
     assert not marker.exists()
 
 

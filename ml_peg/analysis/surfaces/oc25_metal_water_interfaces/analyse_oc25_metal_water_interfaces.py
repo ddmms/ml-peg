@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import pickle
+from warnings import warn
 
 from ase.io import read
 import pytest
@@ -65,6 +66,8 @@ def merge_systems(per_system: dict[str, dict]) -> dict[str, dict]:
     merged = {}
     for system, created in per_system.items():
         for name, curves in created.items():
+            if curves == md.FAILED:
+                warn(f"{name} failed on {system}", stacklevel=2)
             if curves == md.FAILED or merged.get(name) == md.FAILED:
                 merged[name] = md.FAILED
             else:

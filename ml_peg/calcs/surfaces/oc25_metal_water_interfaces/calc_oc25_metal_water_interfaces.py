@@ -118,6 +118,13 @@ def test_oc25_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None
 
     try:
         md.run()
+        # Langevin keeps stepping through an explosion, so check the final frame:
+        # NaN persists, and atoms that crossed the vacuum keep moving away.
+        positions = md.struct.positions
+        if not np.isfinite(positions).all() or (
+            np.ptp(positions[:, 2]) > md.struct.cell[2, 2]
+        ):
+            raise RuntimeError("non-finite positions or atoms left the cell along z")
     except Exception as exc:
         warn(f"Error running MD for {model_name} on {system}: {exc}", stacklevel=2)
     else:

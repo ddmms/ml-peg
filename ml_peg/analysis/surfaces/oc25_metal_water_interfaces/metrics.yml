@@ -5,11 +5,11 @@ metrics:
     good: 100.0
     bad: 80.0
     unit: null
-    tooltip: "Water O and H density profile similarity to RPBE-D3 AIMD, mean over the Ag, Au, Pd, Pt and Rh (111) surfaces (100 = identical curves)"
+    tooltip: "Water O and H density profile similarity to RPBE-D3(0) AIMD, mean over the Ag, Au, Pd, Pt and Rh (111) surfaces (100 = identical curves)"
     level_of_theory: RPBE+D3
   rdf_score:
     good: 100.0
     bad: 80.0
     unit: null
-    tooltip: "RDF similarity to RPBE-D3 AIMD over all element pairs, mean over the five surfaces (100 = identical curves). An ML-PEG extension, not reported in the OC25 paper"
+    tooltip: "RDF similarity to RPBE-D3(0) AIMD over all element pairs, mean over the five surfaces (100 = identical curves). An ML-PEG extension, not reported in the OC25 paper"
     level_of_theory: RPBE+D3

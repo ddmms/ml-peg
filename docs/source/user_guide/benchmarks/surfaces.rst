@@ -515,8 +515,8 @@ total), with 15 Å of vacuum above the water, periodic in the surface plane only
 Metrics
 -------
 
-For each system, each model is used to run Langevin NVT molecular dynamics at 298 K
-with a 1 fs timestep and a friction of 5 ps⁻¹, as in the reference. Hydrogen atoms are
+For each system, each model is used to run Langevin NVT molecular dynamics with a 1 fs
+timestep, at the reference temperature (298 K) and friction (5 ps⁻¹). Hydrogen atoms are
 given the mass used in the reference AIMD and the bottom two metal layers are held
 fixed. The first 10 ps are discarded as equilibration, and the following 40 ps are used
 for analysis, with frames stored every 10 fs.
@@ -526,6 +526,8 @@ curve ``f``, the model curve is interpolated onto the reference grid and the sco
 ``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100 corresponds to
 perfect agreement. Each metric is the mean score over all curves of that type and all
 five systems. A model whose MD fails, or does not complete, for any system scores NaN.
+A run also counts as failed if its final positions are not finite, or if its atoms
+spread over more than the cell height along z (atoms escaping across the vacuum).
 
 1. Density score
 
@@ -567,7 +569,7 @@ Reference data:
   * [1] S. J. Sahoo, M. Maraschin, J. B. Varley, D. S. Levine, Z. Ulissi, C. L. Zitnick,
     W. Takemura, J. A. Gauthier, N. Govindarajan, and M. Shuaibi, "Insights into CO
     dimerization at electrified Cu interfaces from large-scale machine learning
-    simulations," arXiv preprint arXiv:2509.17862v2, 2026.
+    simulations," arXiv preprint arXiv:2509.17862, 2025 (v2, 2026).
     https://doi.org/10.48550/arXiv.2509.17862
   * [2] F. Domínguez-Flores, T. Kiljunen, A. Groß, S. Sakong, and M. M. Melander,
     "Metal–water interface formation: Thermodynamics from ab initio molecular dynamics
