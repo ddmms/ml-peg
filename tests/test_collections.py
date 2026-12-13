@@ -1,0 +1,166 @@
+"""Tests for user-defined benchmark collections."""
+
+from __future__ import annotations
+
+from dash.dash_table import DataTable
+import pytest
+
+from ml_peg.app.utils.build_collections import (
+    benchmark_columns,
+    build_benchmark_index,
+    collection_weights,
+    resolve_query,
+    update_members,
+)
+from ml_peg.app.utils.search import build_search_entries
+
+
+def _table(name: str) -> DataTable:
+    """
+    Build a stand-in benchmark table.
+
+    Parameters
+    ----------
+    name
+        Benchmark name the table belongs to.
+
+    Returns
+    -------
+    DataTable
+        Table with only the id the collection code reads.
+    """
+    return DataTable(id=f"{name}-table")
+
+
+def _views(categories: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+    """
+    Build category views covering the given benchmarks.
+
+    Parameters
+    ----------
+    categories
+        Benchmark names, keyed by category title.
+
+    Returns
+    -------
+    dict[str, dict[str, object]]
+        Category views in the shape ``build_benchmark_index`` expects.
+    """
+    return {
+        title: {
+            "title": title,
+            "tests": [
+                {"name": name, "layout": None, "speed": "fast"} for name in names
+            ],
+        }
+        for title, names in categories.items()
+    }
+
+
+def _tables(categories: dict[str, list[str]]) -> dict[str, dict[str, DataTable]]:
+    """
+    Build the benchmark tables matching ``_views``.
+
+    Parameters
+    ----------
+    categories
+        Benchmark names, keyed by category title.
+
+    Returns
+    -------
+    dict[str, dict[str, DataTable]]
+        Tables keyed by category then benchmark name.
+    """
+    return {
+        title: {name: _table(name) for name in names}
+        for title, names in categories.items()
+    }
+
+
+def test_build_benchmark_index_orders_by_category() -> None:
+    """Benchmarks are indexed by name, in category then benchmark order."""
+    categories = {"Physicality": ["Extensivity"], "Bulk": ["Iron Properties"]}
+
+    index = build_benchmark_index(_views(categories), _tables(categories))
+
+    assert list(index) == ["Iron Properties", "Extensivity"]
+    assert index["Extensivity"]["category"] == "Physicality"
+    assert index["Extensivity"]["table"].id == "Extensivity-table"
+
+
+def test_build_benchmark_index_rejects_duplicate_names() -> None:
+    """A name in two categories would make membership ambiguous."""
+    categories = {"Physicality": ["Extensivity"], "Bulk": ["Extensivity"]}
+
+    with pytest.raises(ValueError, match="appears in both"):
+        build_benchmark_index(_views(categories), _tables(categories))
+
+
+def test_build_benchmark_index_skips_benchmarks_without_a_table() -> None:
+    """A benchmark that failed to build is left out rather than crashing."""
+    categories = {"Physicality": ["Extensivity", "Missing"]}
+    tables = {"Physicality": {"Extensivity": _table("Extensivity")}}
+
+    assert list(build_benchmark_index(_views(categories), tables)) == ["Extensivity"]
+
+
+def test_collection_weights_zero_everything_outside_the_collection() -> None:
+    """Only members carry weight, so only they count towards the score."""
+    columns = ["A Score", "B Score", "C Score"]
+
+    weights = collection_weights(["A", "C"], columns, None)
+
+    assert weights == {"A Score": 1.0, "B Score": 0.0, "C Score": 1.0}
+
+
+def test_collection_weights_keep_tuned_weights() -> None:
+    """Adding a benchmark does not reset weights someone has already set."""
+    columns = ["A Score", "B Score"]
+
+    weights = collection_weights(["A", "B"], columns, {"A Score": 3.0, "B Score": 0.0})
+
+    assert weights == {"A Score": 3.0, "B Score": 1.0}
+
+
+def test_benchmark_columns_excludes_reserved_columns() -> None:
+    """MLIP, Score and friends are not benchmarks to collect."""
+    table = DataTable(
+        id="collection-table",
+        columns=[{"id": "MLIP"}, {"id": "Score"}, {"id": "A Score"}],
+    )
+
+    assert benchmark_columns(table) == ["A Score"]
+
+
+def test_resolve_query_returns_matching_benchmarks_only() -> None:
+    """Categories and test suites match the query but cannot be collected."""
+    categories = {"Physicality": ["Extensivity"]}
+    entries = build_search_entries(
+        {"Physicality": "/category/physicality"},
+        {"suite": "/test-suite/suite"},
+        {"suite": "Physicality suite"},
+        _views(categories),
+    )
+
+    assert resolve_query(entries, "physicality") == ["Extensivity"]
+    assert resolve_query(entries, "extensivity") == ["Extensivity"]
+    assert resolve_query(entries, "nothing-matches-this") == []
+
+
+@pytest.mark.parametrize(
+    "selected, trigger, expected",
+    [
+        (["A"], "collection-clear", []),
+        (["A"], "collection-add", ["A", "B", "C"]),
+        (["A"], {"type": "collection-result", "index": "B"}, ["A", "B"]),
+        # A result toggle removes what is already collected
+        (["A", "B"], {"type": "collection-result", "index": "A"}, ["B"]),
+        (["A", "B"], {"type": "collection-remove", "index": "B"}, ["A"]),
+        (None, {"type": "collection-result", "index": "B"}, ["B"]),
+    ],
+)
+def test_update_members(
+    selected: list[str] | None, trigger: str | dict, expected: list[str]
+) -> None:
+    """Each control adds, removes or clears as its label says."""
+    assert update_members(selected, trigger, ["A", "B", "C"]) == expected

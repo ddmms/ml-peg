@@ -1660,6 +1660,153 @@ input[type="number"] {
   ~ .mlpeg-search-hint {
   display: block;
 }
+/* Collection page builder controls */
+.mlpeg-collection-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0;
+}
+.mlpeg-collection-field label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mlpeg-muted);
+}
+.mlpeg-collection-row {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.mlpeg-collection-row .mlpeg-search-input {
+  flex: 1;
+}
+.mlpeg-collection-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--mlpeg-muted);
+  font-size: 12px;
+}
+.mlpeg-collection-btn {
+  flex: none;
+  cursor: pointer;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--mlpeg-border-strong);
+  background: var(--mlpeg-surface);
+  color: var(--mlpeg-ink-2);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  padding: 7px 16px;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.mlpeg-collection-btn:hover:not(:disabled) {
+  background: var(--mlpeg-surface-2);
+  border-color: var(--mlpeg-ink-3);
+  color: var(--mlpeg-ink);
+}
+.mlpeg-collection-btn--primary {
+  border-color: var(--mlpeg-accent);
+  background: var(--mlpeg-accent);
+  color: #fff;
+}
+.mlpeg-collection-btn--primary:hover:not(:disabled) {
+  border-color: var(--mlpeg-accent);
+  background: var(--mlpeg-accent);
+  color: #fff;
+  filter: brightness(1.08);
+}
+.mlpeg-collection-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+/* Membership decides the columns, so the table's own column toggle is off */
+#collection-summary .show-hide {
+  display: none;
+}
+/* The "Weight:" label sits in the first input cell, which may be hidden; the
+   panel's "Weights" heading already says what the boxes are. */
+#collection-table-weight-grid label {
+  display: none;
+}
+.mlpeg-collection-results {
+  max-width: 720px;
+}
+/* Sidebar-style results, as buttons that toggle membership */
+.mlpeg-collection-result {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.mlpeg-collection-result .mlpeg-search-kind {
+  margin-left: auto;
+}
+.mlpeg-collection-status {
+  flex: none;
+  min-width: 56px;
+  padding: 1px 8px;
+  border: 1px solid var(--mlpeg-border);
+  border-radius: var(--radius-pill);
+  color: var(--mlpeg-ink-2);
+  font-size: 11px;
+  text-align: center;
+}
+.mlpeg-collection-result:hover .mlpeg-collection-status {
+  border-color: var(--mlpeg-accent);
+  color: var(--mlpeg-accent);
+}
+.mlpeg-collection-status--added {
+  border-color: var(--mlpeg-accent);
+  background: var(--mlpeg-accent-soft);
+  color: var(--mlpeg-accent);
+}
+.mlpeg-collection-result:hover .mlpeg-collection-status--added {
+  font-size: 0;
+}
+.mlpeg-collection-result:hover .mlpeg-collection-status--added::after {
+  content: "Remove";
+  font-size: 11px;
+}
+/* Card remove button, laid over the header beside the chevron */
+.mlpeg-bench-card--action {
+  position: relative;
+}
+/* Room for the button between the title and the chevron */
+.mlpeg-bench-card--action .mlpeg-bench-title {
+  margin-right: calc(28px + var(--sp-3));
+}
+.mlpeg-bench-remove {
+  position: absolute;
+  top: var(--sp-5);
+  right: calc(var(--sp-6) + 28px + var(--sp-3));
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--mlpeg-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mlpeg-bench-remove:hover {
+  background: var(--mlpeg-surface-3);
+  color: var(--mlpeg-ink);
+}
+.mlpeg-collection-empty-title {
+  margin: var(--sp-4) 0 2px;
+  font-size: 15px;
+  color: var(--mlpeg-muted);
+}
+
 .mlpeg-search-results {
   display: flex;
   flex-direction: column;
