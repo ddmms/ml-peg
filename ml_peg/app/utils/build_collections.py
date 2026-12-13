@@ -1053,7 +1053,7 @@ class Collection:
     @property
     def stores(self) -> list[Store]:
         """
-        Stores the page needs mounted app-wide.
+        Store the page needs mounted app-wide.
 
         Session rather than local storage: a collection is cheap to rebuild
         and is meant to be a scratch view, not a saved preference.
