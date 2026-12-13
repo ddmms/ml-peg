@@ -239,6 +239,19 @@ The common fields are:
    in ``kwargs`` is rejected, since it would override both ``precision`` and
    ``overwrite_dtype``.
 
+.. note::
+
+    Each calculation records a digest of the model's entry, and editing the entry
+    afterwards marks that model's results as stale (see
+    :ref:`calculation-status`). Every field counts except ``level_of_theory``,
+    ``datasets``, ``additional_supported_elements`` and ``device``, which do not
+    change results. Edits that change nothing, such as writing out a default in
+    ``kwargs``, still count.
+
+    When adding a new field that does not change results, add it to
+    ``METADATA_FIELDS`` in ``ml_peg/calcs/utils/run_log.py``, or adding it to
+    existing entries will mark their results stale.
+
 Examples
 --------
 

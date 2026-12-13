@@ -38,6 +38,8 @@ which list the available tests and categories that may be run for ``ml_peg calc`
 ``ml_peg analyse`` and ``ml_peg app``, and the MLIPs that these can be run for.
 
 
+.. _calculation-status:
+
 Calculation status
 ==================
 
