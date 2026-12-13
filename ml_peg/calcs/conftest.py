@@ -22,6 +22,7 @@ from ml_peg.calcs.utils.run_log import (
     end_run,
     format_error,
     format_warning,
+    has_outputs,
     logging_disabled,
     read_cases,
     start_run,
@@ -213,7 +214,13 @@ def already_completed(item: Item) -> bool:
     out_path, model_name, _, params = target
 
     case = read_cases(out_path, model_name).get(case_id(_case(item), params))
-    return case is not None and case_state(case) == "completed"
+    return (
+        case is not None
+        and case_state(case) == "completed"
+        # Catches results deleted wholesale. Deleting only some is not detected,
+        # so delete the run log alongside any results removed by hand
+        and has_outputs(out_path, model_name)
+    )
 
 
 class RunLogger:

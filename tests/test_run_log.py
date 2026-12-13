@@ -18,6 +18,7 @@ from ml_peg.calcs.utils.run_log import (
     DEFAULT_CASE,
     DISABLE_ENV_VAR,
     MAX_UNIQUE_WARNINGS,
+    RUN_LOG_NAME,
     SCHEMA_VERSION,
     _module_version,
     benchmark_id,
@@ -69,6 +70,11 @@ def test_tmp_run_log(mlip):
             warn(f"structure {{index % 2}} failed", stacklevel=2)
     if model_name == "fails":
         raise RuntimeError("CUDA out of memory")
+
+    # Results are written, as by a real calculation
+    write_dir = OUT_PATH / model_name
+    write_dir.mkdir(parents=True, exist_ok=True)
+    (write_dir / "result.xyz").write_text("result", encoding="utf8")
 
 
 @pytest.mark.slow
@@ -701,6 +707,29 @@ def test_skip_completed(benchmark):
     assert "1 failed" in resumed.stdout
 
 
+def test_skip_completed_reruns_deleted_outputs(benchmark):
+    """
+    Test that a calculation whose results were all deleted is run again.
+
+    A log records that a calculation ran, not that its results survived.
+    Deleting only some results is not detected, so the run log should be
+    deleted alongside any results removed by hand.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    """
+    run_benchmark(TEMPORARY_SCRIPT)
+    (benchmark / "passes" / "result.xyz").unlink()
+
+    resumed = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+    # Only the model whose results survived is skipped
+    assert "SKIPPED [1] " in resumed.stdout
+    assert "already completed" in resumed.stdout
+    assert (benchmark / "passes" / "result.xyz").is_file()
+
+
 def test_skip_completed_reruns_superseded_protocol(benchmark):
     """
     Test that a protocol bump re-runs calculations that had completed.
@@ -735,7 +764,9 @@ def test_plugin_disabled(benchmark):
         Output directory of the temporary benchmark.
     """
     run_benchmark(TEMPORARY_SCRIPT, "--no-run-log")
-    assert not benchmark.exists()
+    # Results are still written, but nothing is logged
+    assert (benchmark / "passes" / "result.xyz").is_file()
+    assert not list(benchmark.rglob(RUN_LOG_NAME))
 
 
 #: Benchmark logging itself via log_run, as mlipx benchmarks do from a dvc subprocess.

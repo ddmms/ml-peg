@@ -8,36 +8,13 @@ from warnings import warn
 
 import pytest
 
-from ml_peg.calcs.utils.run_log import describe_run, read_cases
+from ml_peg.calcs.utils.run_log import describe_run, has_outputs, read_cases
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
 # Results from these runs are partial, so cannot be scored
 UNUSABLE_STATES = ("failed", "incomplete")
-
-
-def has_outputs(calc_path: Path | str, model: str) -> bool:
-    """
-    Check whether a model has anything worth reading for a benchmark.
-
-    Files are the evidence, not the run log, so results from before logging are
-    still read, and a model killed before writing anything is still skipped.
-
-    Parameters
-    ----------
-    calc_path
-        Output directory of the benchmark's calculations.
-    model
-        Name of the model.
-
-    Returns
-    -------
-    bool
-        Whether the model left any outputs behind.
-    """
-    model_path = Path(calc_path) / model
-    return model_path.is_dir() and any(model_path.iterdir())
 
 
 def completed_models(

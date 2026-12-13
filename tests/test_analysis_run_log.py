@@ -135,7 +135,11 @@ def test_reference_path(tmp_path):
         "completed",
         warning_counts=Counter(),
     )
+    # A log alone is not a result, as the logging writes it either way
+    with pytest.raises(Skipped, match="Please run mock calculation"):
+        reference_path(out_path)
 
+    write_results(out_path, "mock", ["sys00"])
     assert reference_path(out_path) == out_path / "mock"
 
 
@@ -161,6 +165,7 @@ def test_reference_path_incomplete(calc_path):
     calc_path
         Output directory the calculations logged to.
     """
+    write_results(calc_path, "model_2", ["sys00"])
     with pytest.warns(UserWarning, match="calculations are failed"):
         assert reference_path(calc_path, model="model_2") == calc_path / "model_2"
 

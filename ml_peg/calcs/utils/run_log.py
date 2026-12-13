@@ -507,6 +507,33 @@ def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> st
     return case or arguments or DEFAULT_CASE
 
 
+def has_outputs(calc_path: Path | str, model: str) -> bool:
+    """
+    Check whether a model has anything worth reading for a benchmark.
+
+    Files are the evidence, not the run log, so results from before logging are
+    still read, and a model killed before writing anything is still skipped. The
+    log is written into the same directory, so it is not itself evidence that
+    the calculation produced anything.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory of the benchmark's calculations.
+    model
+        Name of the model.
+
+    Returns
+    -------
+    bool
+        Whether the model left any outputs behind.
+    """
+    model_path = Path(calc_path) / model
+    return model_path.is_dir() and any(
+        path.name != RUN_LOG_NAME for path in model_path.rglob("*") if path.is_file()
+    )
+
+
 def read_cases(out_path: Path | str, model_name: str) -> dict[str, dict[str, Any]]:
     """
     Read the most recent run of each case logged for a model.
