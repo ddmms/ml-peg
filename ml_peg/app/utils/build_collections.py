@@ -70,6 +70,11 @@ WEIGHT_RESET_SINK_ID = "collection-weight-reset-sink"
 #: Store holding the names of the benchmarks in the active collection.
 COLLECTION_STORE_ID = "collection-store"
 
+#: Store remembering the weight given to each member, by score column. Kept
+#: apart from the table's weight store, where a non-member's zero and a
+#: deliberate zero look the same.
+REMEMBERED_WEIGHTS_ID = "collection-remembered-weights"
+
 #: Most query matches listed at once; "Add all" still takes every match.
 MAX_QUERY_RESULTS = 12
 
@@ -189,14 +194,14 @@ def collection_weights(
     members: list[str],
     columns: list[str],
     current: dict[str, float] | None,
-    previous: list[str] | None = None,
+    remembered: dict[str, float] | None,
 ) -> dict[str, float]:
     """
     Express membership as weights over the collection table's columns.
 
-    A benchmark that was already a member keeps its weight, even a deliberate
-    zero; one just added starts at full weight; everything else is zeroed,
-    which is what keeps it out of the score.
+    A member gets the weight remembered for it, even a deliberate zero, or full
+    weight if it has none yet; everything else is zeroed, which is what keeps
+    it out of the score.
 
     Parameters
     ----------
@@ -206,9 +211,8 @@ def collection_weights(
         All benchmark score columns of the collection table.
     current
         Weights currently in the store, or None before anything is stored.
-    previous
-        Members before this change. Default is None, treating every member
-        as newly added.
+    remembered
+        Weights remembered for members, by score column.
 
     Returns
     -------
@@ -216,20 +220,46 @@ def collection_weights(
         Weight for every column of the table, plus a zero for any stored
         column the table no longer has, which would otherwise count fully.
     """
-    current = current or {}
-    kept = {f"{name} Score" for name in previous or []}
+    remembered = remembered or {}
     wanted = {f"{name} Score" for name in members}
 
-    weights = dict.fromkeys(current, 0.0)
+    weights = dict.fromkeys(current or {}, 0.0)
     for column in columns:
-        if column not in wanted:
-            weights[column] = 0.0
-        elif column in kept and current.get(column) is not None:
-            weights[column] = float(current[column])
-        else:
-            weights[column] = 1.0
+        weights[column] = (
+            float(remembered.get(column, 1.0)) if column in wanted else 0.0
+        )
 
     return weights
+
+
+def changed_keys(current: dict | None, new: dict) -> Patch | object:
+    """
+    Patch a stored dict to new values, touching only the keys that differ.
+
+    Writing only what changed leaves any key edited in the meantime (e.g. a
+    weight typed while a membership change was in flight) as the user set it.
+
+    Parameters
+    ----------
+    current
+        Stored dict.
+    new
+        Values to store.
+
+    Returns
+    -------
+    Patch | object
+        Patch assigning the changed keys, or ``no_update`` if none changed.
+    """
+    current = current or {}
+    patch = Patch()
+    changed = False
+    for key, value in new.items():
+        if current.get(key) != value:
+            patch[key] = value
+            changed = True
+
+    return patch if changed else no_update
 
 
 def resolve_query(entries: list[dict[str, object]], query: str) -> list[str]:
@@ -734,13 +764,22 @@ def register_collection_callbacks(
             New selection.
         """
         # Results and cards remount with zero clicks whenever they re-render,
-        # which fires this too; only a real click counts.
-        if not ctx.triggered or not ctx.triggered[0]["value"]:
+        # which fires this too; only a real click counts, wherever it falls
+        # among the triggers batched into this call.
+        clicked = next(
+            (
+                ctx.triggered_prop_ids[trigger["prop_id"]]
+                for trigger in ctx.triggered
+                if trigger["value"] and trigger["prop_id"] in ctx.triggered_prop_ids
+            ),
+            None,
+        )
+        if clicked is None:
             return no_update
 
         matched = resolve_query(benchmark_entries, query) if query else []
 
-        return update_members(selected, ctx.triggered_id, matched)
+        return update_members(selected, clicked, matched)
 
     @callback(
         Output(COLLECTION_STORE_ID, "data"),
@@ -822,6 +861,7 @@ def register_collection_callbacks(
     @callback(
         Output(table.id, "columns"),
         Output(f"{table.id}-weight-store", "data", allow_duplicate=True),
+        Output(REMEMBERED_WEIGHTS_ID, "data", allow_duplicate=True),
         Output(f"{table.id}-computed-store", "data", allow_duplicate=True),
         Output("collection-benchmarks", "children"),
         Output("collection-rendered", "data"),
@@ -834,9 +874,7 @@ def register_collection_callbacks(
         # the whole app and so does not change when this page is opened, while
         # the picker remounts on every visit and always reports its value.
         Input("collection-picker", "value"),
-        # Read before store_members saves this change, so it is the membership
-        # the weights were set for.
-        State(COLLECTION_STORE_ID, "data"),
+        State(REMEMBERED_WEIGHTS_ID, "data"),
         State(f"{table.id}-weight-store", "data"),
         State(f"{table.id}-computed-store", "data"),
         State("collection-rendered", "data"),
@@ -846,7 +884,7 @@ def register_collection_callbacks(
     )
     def show_collection(
         members: list[str] | None,
-        previous: list[str] | None,
+        remembered: dict[str, float] | None,
         weights: dict[str, float] | None,
         rows: list[dict] | None,
         rendered: list[str] | None,
@@ -859,8 +897,8 @@ def register_collection_callbacks(
         ----------
         members
             Names of the benchmarks in the collection.
-        previous
-            Members the stored weights were set for.
+        remembered
+            Weights remembered for members, by score column.
         weights
             Weights currently stored for the collection table.
         rows
@@ -873,17 +911,29 @@ def register_collection_callbacks(
         Returns
         -------
         tuple
-            Table columns, membership weights, rescored rows, a patch to the
-            benchmark cards
-            and their names, the empty-state note, the summary card's style,
-            and the widths of the table and its weight inputs.
+            Table columns, membership weights, remembered weights with
+            removed members forgotten, rescored rows, a patch to the benchmark
+            cards and their names, the empty-state note, the summary card's
+            style, and the widths of the table and its weight inputs.
         """
         # Index order, not the order they happened to be picked in
         picked = set(members or [])
         members = [name for name in index if name in picked]
         wanted = {f"{name} Score" for name in members}
         rendered = [name for name in rendered or [] if name in index]
-        weights = collection_weights(members, columns, weights, previous)
+        new_weights = collection_weights(members, columns, weights, remembered)
+
+        # A benchmark taken off the page starts afresh if added back. Only
+        # cards actually on the page count: the picker reports no members for
+        # a moment while it mounts, which must not wipe what is remembered.
+        forget = Patch()
+        removed = [
+            f"{name} Score"
+            for name in rendered
+            if name not in picked and f"{name} Score" in (remembered or {})
+        ]
+        for key in removed:
+            del forget[key]
 
         cards = Patch()
         kept = [name for name in rendered if name in picked]
@@ -909,8 +959,9 @@ def register_collection_callbacks(
                 for column in table.columns
                 if column["id"] not in columns or column["id"] in wanted
             ],
-            weights,
-            rescore_rows(rows, weights),
+            changed_keys(weights, new_weights),
+            forget if removed else no_update,
+            rescore_rows(rows, new_weights),
             cards if members != rendered else no_update,
             members,
             [] if members else _empty_state(),
@@ -946,7 +997,49 @@ def register_collection_callbacks(
         if not clicks:
             return no_update
 
-        return collection_weights(members or [], columns, None)
+        return collection_weights(members or [], columns, None, None)
+
+    @callback(
+        Output(REMEMBERED_WEIGHTS_ID, "data", allow_duplicate=True),
+        Input(f"{table.id}-weight-store", "data"),
+        State("collection-rendered", "data"),
+        State(REMEMBERED_WEIGHTS_ID, "data"),
+        prevent_initial_call=True,
+    )
+    def remember_weights(
+        weights: dict[str, float] | None,
+        rendered: list[str] | None,
+        remembered: dict[str, float] | None,
+    ) -> Patch | object:
+        """
+        Remember the weights of the members on the page.
+
+        Only cards on the page count, and they are set in the same response as
+        their weights, so a weight store zeroed while the page mounts is never
+        mistaken for the user's choice.
+
+        Parameters
+        ----------
+        weights
+            Weights in the collection table's store.
+        rendered
+            Names of the benchmark cards on the page.
+        remembered
+            Weights remembered so far.
+
+        Returns
+        -------
+        Patch | object
+            Patch with the members' current weights, or ``no_update``.
+        """
+        weights = weights or {}
+        on_page = {
+            f"{name} Score": weights[f"{name} Score"]
+            for name in rendered or []
+            if f"{name} Score" in weights
+        }
+
+        return changed_keys(remembered, on_page)
 
 
 @dataclass
@@ -973,6 +1066,7 @@ class Collection:
         """
         return [
             Store(id=COLLECTION_STORE_ID, storage_type="session", data=[]),
+            Store(id=REMEMBERED_WEIGHTS_ID, storage_type="session", data={}),
             Store(
                 id=f"{self.table.id}-computed-store",
                 storage_type="session",

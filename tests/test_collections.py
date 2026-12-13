@@ -9,6 +9,7 @@ import pytest
 from ml_peg.app.utils.build_collections import (
     benchmark_columns,
     build_benchmark_index,
+    changed_keys,
     collection_weights,
     rescore_rows,
     resolve_query,
@@ -102,34 +103,42 @@ def test_collection_weights_zero_everything_outside_the_collection() -> None:
     """Only members carry weight, so only they count towards the score."""
     columns = ["A Score", "B Score", "C Score"]
 
-    weights = collection_weights(["A", "C"], columns, None)
+    weights = collection_weights(["A", "C"], columns, None, None)
 
     assert weights == {"A Score": 1.0, "B Score": 0.0, "C Score": 1.0}
 
 
-def test_collection_weights_keep_tuned_weights() -> None:
-    """Existing members keep their weight, even a deliberate zero."""
+def test_collection_weights_use_remembered_weights() -> None:
+    """Members keep the weight remembered for them, even a deliberate zero."""
     columns = ["A Score", "B Score", "C Score"]
-    current = {"A Score": 3.0, "B Score": 0.0, "C Score": 0.0}
+    remembered = {"A Score": 3.0, "B Score": 0.0}
 
-    weights = collection_weights(["A", "B", "C"], columns, current, ["A", "B"])
+    weights = collection_weights(["A", "B", "C"], columns, None, remembered)
 
-    # C has just been added, so starts counting fully
+    # C has nothing remembered, so starts counting fully
     assert weights == {"A Score": 3.0, "B Score": 0.0, "C Score": 1.0}
 
 
-def test_collection_weights_readded_benchmark_starts_at_full_weight() -> None:
-    """A benchmark removed then added back is not stuck at its removal zero."""
-    weights = collection_weights(["A"], ["A Score"], {"A Score": 0.0}, [])
+def test_collection_weights_ignore_remembered_non_members() -> None:
+    """A remembered weight does not bring a benchmark back into the score."""
+    weights = collection_weights([], ["A Score"], None, {"A Score": 2.0})
 
-    assert weights == {"A Score": 1.0}
+    assert weights == {"A Score": 0.0}
 
 
 def test_collection_weights_zero_columns_the_table_no_longer_has() -> None:
     """A stored column from an older build cannot count towards the score."""
-    weights = collection_weights(["A"], ["A Score"], {"Gone Score": 1.0}, ["A"])
+    weights = collection_weights(["A"], ["A Score"], {"Gone Score": 1.0}, None)
 
     assert weights == {"A Score": 1.0, "Gone Score": 0.0}
+
+
+def test_changed_keys_patches_only_differences() -> None:
+    """Unchanged keys are left alone, so concurrent edits to them survive."""
+    patch = changed_keys({"A": 1.0, "B": 2.0}, {"A": 1.0, "B": 3.0})
+
+    assert [op["location"] for op in patch.to_plotly_json()["operations"]] == [["B"]]
+    assert changed_keys({"A": 1.0}, {"A": 1.0}) is no_update
 
 
 def test_benchmark_columns_excludes_reserved_columns() -> None:

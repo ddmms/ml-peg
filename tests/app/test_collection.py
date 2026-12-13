@@ -388,3 +388,32 @@ def test_open_card_stays_open_when_adding(ready_page: Page) -> None:
     expect(toggle).to_have_attribute("aria-expanded", "true")
     ionpi = ready_page.locator('[id*="bench-toggle"]', has_text="IONPI19")
     expect(ionpi).to_have_attribute("aria-expanded", "false")
+
+
+def test_weights_survive_navigation_and_reload(ready_page: Page, app_url: str) -> None:
+    """Tuned weights, including a deliberate zero, are kept between visits."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    add_by_result(ready_page, "ionpi", "IONPI19")
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    set_weight(ready_page, OXIDATION, "3")
+    set_weight(ready_page, "IONPI19", "0")
+    oxidation = ready_page.locator(f'[id="collection-table-{OXIDATION} Score-input"]')
+    ionpi = ready_page.locator('[id="collection-table-IONPI19 Score-input"]')
+
+    ready_page.get_by_role("link", name="Physicality", exact=True).click()
+    expect(ready_page.get_by_role("heading", name="Physicality")).to_be_visible(
+        timeout=TIMEOUT
+    )
+    open_collection(ready_page)
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    ready_page.wait_for_timeout(1000)
+    expect(oxidation).to_have_value("3")
+    expect(ionpi).to_have_value("0")
+
+    ready_page.goto(f"{app_url}/custom-suite")
+    wait_for_app_ready(ready_page)
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    ready_page.wait_for_timeout(1000)
+    expect(oxidation).to_have_value("3")
+    expect(ionpi).to_have_value("0")
