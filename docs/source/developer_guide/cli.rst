@@ -41,9 +41,12 @@ which list the available tests and categories that may be run for ``ml_peg calc`
 Calculation status
 ==================
 
-Each calculation records when it ran, and whether it completed, in a ``run_log.json``
-written alongside its outputs. The ``ml_peg status`` command reports these logs,
-totalling the state of each model per benchmark::
+Each calculation records when it ran, and whether it completed, in a ``run_log``
+directory alongside its outputs, holding one file per case. Each case writes only
+its own file, so jobs running different cases of the same model at the same time,
+such as one scheduler job per system, cannot overwrite each other's records. The
+``ml_peg status`` command reports these logs, totalling the state of each model
+per benchmark::
 
     ml_peg status --category supramolecular
 
@@ -103,8 +106,8 @@ longer reflect the current benchmark.
 
 The log records that a calculation ran, not that its results survived. A model
 whose results have all been deleted is run again, but deleting only some is not
-detected, so delete a model's ``run_log.json`` along with any of its results
-removed by hand.
+detected, so delete a model's ``run_log`` directory along with any of its
+results removed by hand.
 
 A benchmark selecting which calculation to run with its own command line option
 must parametrise that option, or every selection is logged as the same case and

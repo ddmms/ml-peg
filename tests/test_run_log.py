@@ -18,7 +18,7 @@ from ml_peg.calcs.utils.run_log import (
     DEFAULT_CASE,
     DISABLE_ENV_VAR,
     MAX_UNIQUE_WARNINGS,
-    RUN_LOG_NAME,
+    RUN_LOG_DIR,
     SCHEMA_VERSION,
     _module_version,
     benchmark_id,
@@ -114,7 +114,7 @@ def read_run(out_path: Path, model_name: str) -> dict:
 
 def read_cases_json(out_path: Path, model_name: str) -> dict:
     """
-    Read every case logged for a model, straight from its log file.
+    Read every case logged for a model, straight from its log files.
 
     Parameters
     ----------
@@ -128,9 +128,12 @@ def read_cases_json(out_path: Path, model_name: str) -> dict:
     dict
         Most recent run of each case, keyed by case.
     """
-    log = json.loads(log_path(out_path, model_name).read_text(encoding="utf8"))
-    assert log["schema_version"] == SCHEMA_VERSION
-    return log["cases"]
+    cases = {}
+    for path in log_path(out_path, model_name).glob("*.json"):
+        log = json.loads(path.read_text(encoding="utf8"))
+        assert log["schema_version"] == SCHEMA_VERSION
+        cases[log["case"]] = log["run"]
+    return cases
 
 
 @pytest.fixture
@@ -228,8 +231,8 @@ def test_newer_schema_ignored(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
-    end_run(*start_run(tmp_path, "model"), "completed")
-    path = log_path(tmp_path, "model")
+    path, case = start_run(tmp_path, "model")
+    end_run(path, case, "completed")
 
     log = json.loads(path.read_text(encoding="utf8"))
     log["schema_version"] = SCHEMA_VERSION + 1
@@ -365,6 +368,58 @@ def test_end_run_finalises_its_own_case(tmp_path):
     cases = read_cases(tmp_path, "model")
     assert cases[case_a]["status"] == "failed"
     assert cases[case_b]["status"] == "completed"
+
+
+#: Logs one case, holding it open long enough for another process to overlap.
+CONCURRENT_WORKER = """
+import sys
+import time
+from pathlib import Path
+
+from ml_peg.calcs.utils.run_log import end_run, start_run
+
+path, case = start_run(Path(sys.argv[1]), "model", "category/test", case=sys.argv[2])
+time.sleep(1)
+end_run(path, case, "completed")
+"""
+
+
+def test_concurrent_cases_kept(tmp_path):
+    """
+    Test that jobs logging different cases of one model at once keep both.
+
+    Each job read the model's whole log, changed its own case, and wrote it all
+    back, so whichever finished last erased the other's record.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    worker = tmp_path / "worker.py"
+    worker.write_text(CONCURRENT_WORKER, encoding="utf8")
+    out_path = tmp_path / "outputs"
+
+    # Both start before either finishes, as two scheduler jobs would
+    jobs = [
+        subprocess.Popen(
+            [sys.executable, str(worker), str(out_path), f"case_{index}"],
+            cwd=CALCS_ROOT.parents[1],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for index in range(2)
+    ]
+    outputs = [job.communicate(timeout=120) for job in jobs]
+
+    for job, (_, stderr) in zip(jobs, outputs, strict=True):
+        assert job.returncode == 0, stderr
+        assert "No run to finalise" not in stderr
+
+    cases = read_cases(out_path, "model")
+    assert sorted(cases) == ["case_0", "case_1"]
+    assert all(run["status"] == "completed" for run in cases.values())
 
 
 def test_end_run_unknown_case(tmp_path):
@@ -766,7 +821,7 @@ def test_plugin_disabled(benchmark):
     run_benchmark(TEMPORARY_SCRIPT, "--no-run-log")
     # Results are still written, but nothing is logged
     assert (benchmark / "passes" / "result.xyz").is_file()
-    assert not list(benchmark.rglob(RUN_LOG_NAME))
+    assert not list(benchmark.rglob(RUN_LOG_DIR))
 
 
 #: Benchmark logging itself via log_run, as mlipx benchmarks do from a dvc subprocess.

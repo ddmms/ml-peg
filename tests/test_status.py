@@ -15,11 +15,11 @@ from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import (
     DEFAULT_CASE,
     calc_protocol,
+    case_path,
     collect_runs,
     end_run,
     format_error,
     is_stale,
-    log_path,
     model_config,
     read_cases,
     stale_reasons,
@@ -438,9 +438,9 @@ def test_status_stale(logged_runs):
     logged_runs
         Output directory of the temporary benchmark.
     """
-    path = log_path(logged_runs, "model_1")
+    path = case_path(logged_runs, "model_1", DEFAULT_CASE)
     log = json.loads(path.read_text(encoding="utf8"))
-    log["cases"][DEFAULT_CASE]["model_config"]["config_sha256"] = "0" * 64
+    log["run"]["model_config"]["config_sha256"] = "0" * 64
     path.write_text(json.dumps(log), encoding="utf8")
 
     output = status("--test", "tmp_status_test", "--detail")

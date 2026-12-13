@@ -25,8 +25,11 @@ from ml_peg.calcs import CALCS_ROOT
 #: Version of the run log format, to allow analysis to reject logs it cannot read.
 SCHEMA_VERSION = 1
 
-#: Name of the log file written within each model's output directory.
-RUN_LOG_NAME = "run_log.json"
+#: Name of the directory, within each model's output directory, holding one log
+#: file per case. Each case writes only its own file, so jobs running different
+#: cases of the same model at once cannot overwrite each other's records, on any
+#: filesystem, without relying on file locks.
+RUN_LOG_DIR = "run_log"
 
 #: Key used for a benchmark that runs a model only once, so has no parameters to
 #: distinguish its cases by.
@@ -458,7 +461,7 @@ def format_error(
 
 def log_path(out_path: Path | str, model_name: str) -> Path:
     """
-    Get the path to a model's run log.
+    Get the directory holding a model's run logs.
 
     Parameters
     ----------
@@ -470,9 +473,35 @@ def log_path(out_path: Path | str, model_name: str) -> Path:
     Returns
     -------
     Path
-        Path to the model's run log.
+        Directory holding one log file per case the model has run.
     """
-    return Path(out_path) / model_name / RUN_LOG_NAME
+    return Path(out_path) / model_name / RUN_LOG_DIR
+
+
+def case_path(out_path: Path | str, model_name: str, case: str) -> Path:
+    """
+    Get the path to the log file of one case.
+
+    Case keys hold characters unsafe in filenames, such as brackets and
+    parameter values, so the file is named by a digest of the key, and the key
+    itself is stored inside.
+
+    Parameters
+    ----------
+    out_path
+        Output directory of the benchmark, containing one directory per model.
+    model_name
+        Name of the model.
+    case
+        Key of the case, from `case_id`.
+
+    Returns
+    -------
+    Path
+        Path to the case's log file.
+    """
+    digest = sha256(case.encode()).hexdigest()[:16]
+    return log_path(out_path, model_name) / f"{digest}.json"
 
 
 def case_id(case: str | None = None, params: dict[str, Any] | None = None) -> str:
@@ -513,7 +542,7 @@ def has_outputs(calc_path: Path | str, model: str) -> bool:
 
     Files are the evidence, not the run log, so results from before logging are
     still read, and a model killed before writing anything is still skipped. The
-    log is written into the same directory, so it is not itself evidence that
+    logs are written into the same directory, so are not themselves evidence that
     the calculation produced anything.
 
     Parameters
@@ -530,7 +559,9 @@ def has_outputs(calc_path: Path | str, model: str) -> bool:
     """
     model_path = Path(calc_path) / model
     return model_path.is_dir() and any(
-        path.name != RUN_LOG_NAME for path in model_path.rglob("*") if path.is_file()
+        path.relative_to(model_path).parts[0] != RUN_LOG_DIR
+        for path in model_path.rglob("*")
+        if path.is_file()
     )
 
 
@@ -548,10 +579,15 @@ def read_cases(out_path: Path | str, model_name: str) -> dict[str, dict[str, Any
     Returns
     -------
     dict[str, dict[str, Any]]
-        Most recent run of each case, keyed by case. Empty if the model has never
-        been run.
+        Most recent run of each case, keyed by case, in order of key. Empty if the
+        model has never been run.
     """
-    return _read_cases(log_path(out_path, model_name))
+    cases: dict[str, dict[str, Any]] = {}
+    for path in sorted(log_path(out_path, model_name).glob("*.json")):
+        if (logged := _read_case(path)) is not None:
+            key, run = logged
+            cases[key] = run
+    return dict(sorted(cases.items()))
 
 
 def collect_runs(
@@ -611,7 +647,9 @@ def collect_runs(
             continue
 
         out_path = script.parent / "outputs"
-        logged = sorted(path.parent.name for path in out_path.glob(f"*/{RUN_LOG_NAME}"))
+        logged = sorted(
+            {path.parents[1].name for path in out_path.glob(f"*/{RUN_LOG_DIR}/*.json")}
+        )
         if selected is not None:
             logged = [name for name in logged if name in selected]
         matched.update(logged)
@@ -864,27 +902,27 @@ def state_note(
     return prefix.rstrip(", ")
 
 
-def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
+def _read_case(path: Path) -> tuple[str, dict[str, Any]] | None:
     """
-    Read previously logged cases.
+    Read the log of one case.
 
     Parameters
     ----------
     path
-        Path to the run log.
+        Path to the case's log file.
 
     Returns
     -------
-    dict[str, dict[str, Any]]
-        Most recent run of each case, keyed by case. Empty if the log is missing
-        or unreadable.
+    tuple[str, dict[str, Any]] | None
+        Key of the case and its most recent run, or `None` if the file is
+        missing, unreadable, or written in a newer schema.
     """
     try:
         log = json.loads(path.read_text(encoding="utf8"))
     except (OSError, json.JSONDecodeError):
-        return {}
+        return None
     if not isinstance(log, dict):
-        return {}
+        return None
 
     # Written by a newer ml_peg, so its cases may not mean what is expected here
     schema = log.get("schema_version", SCHEMA_VERSION)
@@ -894,15 +932,17 @@ def _read_cases(path: Path) -> dict[str, dict[str, Any]]:
             f"v{SCHEMA_VERSION} this version of ml_peg reads",
             stacklevel=2,
         )
-        return {}
+        return None
 
-    cases = log.get("cases", {})
-    return cases if isinstance(cases, dict) else {}
+    key, run = log.get("case"), log.get("run")
+    if not isinstance(key, str) or not isinstance(run, dict):
+        return None
+    return key, run
 
 
-def _write_cases(path: Path, cases: dict[str, dict[str, Any]]) -> None:
+def _write_case(path: Path, case: str, run: dict[str, Any]) -> None:
     """
-    Write cases to a log, replacing it atomically.
+    Write the log of one case, replacing it atomically.
 
     A partially written log would be unreadable by analysis, so the replacement is
     staged in the same directory and moved into place.
@@ -910,14 +950,17 @@ def _write_cases(path: Path, cases: dict[str, dict[str, Any]]) -> None:
     Parameters
     ----------
     path
-        Path to the run log.
-    cases
-        Most recent run of each case, keyed by case.
+        Path to the case's log file.
+    case
+        Key of the case.
+    run
+        Most recent run of the case.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    log = {"schema_version": SCHEMA_VERSION, "cases": cases}
+    log = {"schema_version": SCHEMA_VERSION, "case": case, "run": run}
+    # Suffixed so a reader globbing for logs never sees one half written
     with NamedTemporaryFile(
-        "w", encoding="utf8", dir=path.parent, delete=False
+        "w", encoding="utf8", dir=path.parent, suffix=".tmp", delete=False
     ) as file:
         json.dump(log, file, indent=2, default=str)
         temporary = Path(file.name)
@@ -938,8 +981,9 @@ def start_run(
     without warning, such as by a scheduler timeout, is still distinguishable from
     one that was never started.
 
-    Each case is logged under its own key, replacing whatever was recorded for it
-    before, so a re-run updates its own result rather than appending to a history.
+    Each case is logged to its own file, replacing whatever was recorded for it
+    before, so a re-run updates its own result rather than appending to a history,
+    and nothing recorded for any other case is read or written.
 
     Parameters
     ----------
@@ -959,18 +1003,18 @@ def start_run(
     Returns
     -------
     tuple[Path, str]
-        Path to the run log and the case logged, to be passed to `end_run`.
+        Path to the case's log file and the case logged, to be passed to
+        `end_run`.
     """
     out_path = Path(out_path)
-    path = log_path(out_path, model_name)
     case = case_id(case, params)
+    path = case_path(out_path, model_name, case)
     benchmark = benchmark if benchmark else benchmark_id(out_path.parent)
     # Found through the benchmark, as a benchmark need not write below its own
     # directory, and the protocol belongs to the script rather than the outputs
     script = calc_script(CALCS_ROOT / benchmark) if benchmark else None
 
-    cases = _read_cases(path)
-    cases[case] = {
+    run = {
         "benchmark": benchmark,
         "model": model_name,
         "params": params or {},
@@ -982,7 +1026,7 @@ def start_run(
         "environment": _static_environment(),
         "model_config": model_config(model_name),
     }
-    _write_cases(path, cases)
+    _write_case(path, case, run)
     return path, case
 
 
@@ -996,13 +1040,13 @@ def end_run(
     """
     Record the end of a calculation.
 
-    Updates the case started by `start_run`, rather than whichever was logged last,
-    so overlapping runs of the same model do not finalise each other.
+    Updates only the file of the case started by `start_run`, so jobs running
+    other cases of the same model at the same time are unaffected.
 
     Parameters
     ----------
     path
-        Path to the run log, as returned by `start_run`.
+        Path to the case's log file, as returned by `start_run`.
     case
         Case to finalise, as returned by `start_run`.
     status
@@ -1013,11 +1057,12 @@ def end_run(
     warning_counts
         Number of times each (category, message) pair was warned. Default is `None`.
     """
-    cases = _read_cases(path)
-    run = cases.get(case)
-    if run is None:
+    logged = _read_case(path)
+    # Checked against the stored key, so two keys sharing a digest are noticed
+    if logged is None or logged[0] != case:
         warnings.warn(f"No run to finalise for '{case}' in {path}", stacklevel=2)
         return
+    run = logged[1]
 
     finished = datetime.now(timezone.utc)
     run["status"] = status
@@ -1034,7 +1079,7 @@ def end_run(
     if device := _device():
         run["environment"]["device"] = device
 
-    _write_cases(path, cases)
+    _write_case(path, case, run)
 
 
 @contextmanager
