@@ -1365,7 +1365,19 @@ class _SO3LRCalculator(Calculator):
 
     @staticmethod
     def _multiplicity(atoms: Atoms) -> int:
-        """Read the native SO3LR field or its ML-PEG alias."""
+        """
+        Read the native SO3LR field or its ML-PEG alias.
+
+        Parameters
+        ----------
+        atoms
+            Structure carrying the spin metadata.
+
+        Returns
+        -------
+        int
+            Spin multiplicity, defaulting to one.
+        """
         multiplicity = atoms.info.get("multiplicity", atoms.info.get("spin"))
         return 1 if multiplicity is None else multiplicity
 
