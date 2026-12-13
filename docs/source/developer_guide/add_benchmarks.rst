@@ -299,21 +299,8 @@ the same calculation is run for each model name-model pair:
 
 .. note::
 
-    Every benchmark must declare ``CALC_VERSION``, recorded each time it runs.
-    Bump it whenever a change would alter the results produced, so existing
-    results are reported as needing to be re-run. See :ref:`calc-version`.
-
-.. note::
-
-    Runs are logged per model, found from a parameter named ``mlip`` (a
-    ``(name, model)`` pair, as above) or ``model_name``. A test parametrised over
-    models under any other name is not logged.
-
-    Results are expected in ``OUT_PATH/<model>``. A benchmark writing them
-    elsewhere, such as grouped by functional, should list the directories holding
-    each model's results in ``RESULT_PATHS``, so ``--skip-completed`` can check
-    they exist, and its analysis should pass the directory holding the logs to
-    ``completed_models`` as ``log_path``.
+    Every benchmark must declare ``CALC_VERSION``. Following this template, nothing
+    else is needed for the calculation to be logged. See :ref:`run-logging`.
 
 
 .. _custom-cli-options:
@@ -408,9 +395,8 @@ which ``mlipx`` automatically sets via the zntrack.deps().
 ``mlipx`` also sets ``model_name`` via ``zntrack.params()``, which
 we use to differentiate the output files.
 
-dvc runs each node in a subprocess, which the pytest plugin is not loaded into,
-so ``run`` logs itself by wrapping the calculation in ``log_run`` from
-``ml_peg.calcs.utils.run_log``.
+dvc runs each node in a subprocess, so ``run`` must log itself with ``log_run``
+(see :ref:`run-logging`).
 
 We also define ``test_new_benchmark``, which enables this benchmark to be automatically
 run identified and run using ``pytest``.
@@ -495,6 +481,59 @@ run identified and run using ``pytest``.
     def test_new_benchmark():
         """Run new benchmark via pytest."""
         build_project(repro=True)
+
+
+.. _run-logging:
+
+Run logging
++++++++++++
+
+Each calculation is logged per model, recording whether it completed, failed, or
+was interrupted. ``ml_peg status``, ``--skip-completed``, analysis and the app all
+read these logs (see :doc:`cli`). Logging is automatic, with nothing to call, for
+a calculation that:
+
+* is a ``test_`` function in ``ml_peg/calcs/[category]/[benchmark_name]/calc_[benchmark_name].py``;
+* declares ``CALC_VERSION`` at module level;
+* is parametrised over models as ``mlip`` (a ``(name, model)`` pair) or ``model_name``;
+* writes each model's results under ``OUT_PATH/[model]``, where ``OUT_PATH`` is a
+  module-level variable defaulting to ``outputs`` beside the script.
+
+Each test function and set of parameters is logged as a separate case. A test that
+raises is logged as failed, and its model is left out of analysis, so let a failure
+affecting the whole model raise. Failures of individual structures should be caught
+and warned about, as described above. They are counted in the log, and the model
+is still scored. Do not call ``pytest.skip`` to report a failure, as it is logged as
+skipped.
+
+A calculation can differ from this. Each difference only needs the change listed
+below:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 40 60
+
+    * - If the calculation...
+      - then...
+    * - loops over models within one test, including via ``mlipx``
+      - wrap each model's calculation in ``with log_run(OUT_PATH, model_name):``,
+        from ``ml_peg.calcs.utils.run_log``. ``--skip-completed`` cannot skip these.
+    * - names its model parameter something else
+      - rename it to ``mlip`` or ``model_name``, or it is not logged.
+    * - writes results somewhere other than ``OUT_PATH/[model]``
+      - list the directories holding each model's results in ``RESULT_PATHS``, and
+        pass the directory holding the logs to ``completed_models`` as
+        ``log_path`` in the analysis.
+    * - takes a command line option selecting which part to run
+      - parametrise it (see :ref:`custom-cli-options`).
+    * - takes a command line option tuning how it runs
+      - name it in ``LOGGED_OPTIONS`` (see :ref:`custom-cli-options`).
+    * - does per-model work in a shared, e.g. module-scoped, fixture
+      - expect its warnings and failures to be logged against whichever case first
+        uses it. Prefer doing per-model work within the test.
+
+In the analysis, ``build_table`` reads the logs from the module's ``CALC_PATH``. A
+table built in a shared helper must pass ``calc_path`` instead.
 
 
 .. _analysis:
