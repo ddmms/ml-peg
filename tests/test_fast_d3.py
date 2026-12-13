@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from ase.build import bulk, fcc111, molecule
 from ase.io import read
 import numpy as np
@@ -102,10 +104,12 @@ def test_fast_d3_matches_default(make_atoms, matscipy_calls):
 
 
 def _download(key: str, filename: str):
-    """Download benchmark inputs as the calcs do, skipping the test when offline."""
+    """Download benchmark inputs as the calcs do; skip offline, but fail in CI."""
     try:
         return download_s3_data(key=key, filename=filename)
     except Exception as exc:
+        if os.environ.get("CI"):
+            raise
         pytest.skip(f"Cannot download {key}: {exc}")
 
 
