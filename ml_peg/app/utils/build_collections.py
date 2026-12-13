@@ -29,6 +29,7 @@ from dash.dcc import Dropdown, Store
 from dash.dcc import Input as TextInput
 from dash.html import H1, H3, Br, Button, Div, Label, Span
 
+from ml_peg.analysis.utils.utils import update_score_style
 from ml_peg.app.utils.build_components import (
     build_benchmark_card,
     build_collapse_controls,
@@ -48,7 +49,10 @@ from ml_peg.app.utils.utils import (
 )
 
 #: Route the collection page is served on.
-COLLECTION_PATH = "/collection"
+COLLECTION_PATH = "/custom-suite"
+
+#: Name the page goes by in the sidebar and its heading.
+COLLECTION_TITLE = "Custom suite"
 
 #: Id of the collection summary table. Deliberately not ending in
 #: "-summary-table": that suffix is what makes a group table write its score
@@ -154,7 +158,7 @@ def build_collection_table(index: dict[str, BenchmarkEntry]) -> DataTable:
     return build_summary_table(
         {name: entry["table"] for name, entry in index.items()},
         table_id=COLLECTION_TABLE_ID,
-        description="Benchmarks you have collected",
+        description="Benchmarks you have picked",
     )
 
 
@@ -300,7 +304,7 @@ def build_collection_controls(index: dict[str, BenchmarkEntry]) -> Div:
             ),
             Div(
                 [
-                    Label("In this collection", htmlFor="collection-picker"),
+                    Label("In this suite", htmlFor="collection-picker"),
                     Div(
                         [
                             Dropdown(
@@ -392,7 +396,7 @@ def _empty_state() -> list[Div | H3 | Span]:
         Heading and prompt for an empty collection.
     """
     return [
-        H3("Nothing collected yet", className="mlpeg-collection-empty-title"),
+        H3("No benchmarks picked yet", className="mlpeg-collection-empty-title"),
         Span(
             "Search above and click a benchmark to add it.",
             className="mlpeg-collection-hint",
@@ -428,14 +432,14 @@ def build_collection_page_layout(
     """
     return Div(
         [
-            H1("Collection"),
+            H1(COLLECTION_TITLE),
             Div(
                 (
-                    "Group benchmarks from any category into one scored view. "
+                    "Build your own test suite from benchmarks in any category. "
                     "The score is weighted across the benchmarks you pick and "
                     "is kept out of the overall summary. Weights set here are "
-                    "the collection's own; thresholds and model filters are "
-                    "shared with every other page."
+                    "the suite's own; thresholds and model filters are shared "
+                    "with every other page."
                 ),
                 className="mlpeg-chip",
             ),
@@ -505,6 +509,41 @@ def update_members(
         return [member for member in selected if member != name]
 
     return [*selected, name]
+
+
+def rescore_rows(
+    rows: list[dict] | None, weights: dict[str, float]
+) -> list[dict] | object:
+    """
+    Recompute saved collection scores against the given weights.
+
+    The shared group callback only rescores when a weight or benchmark score
+    changes, so scores saved under other weights (an earlier session, or an
+    older build) would otherwise be shown until the next edit.
+
+    Parameters
+    ----------
+    rows
+        Saved collection rows.
+    weights
+        Membership weights to score with.
+
+    Returns
+    -------
+    list[dict] | object
+        Rescored rows, or ``no_update`` when every score already matches.
+    """
+    if not rows:
+        return no_update
+
+    rescored, _ = update_score_style([dict(row) for row in rows], weights)
+    if all(
+        old.get("Score") == new.get("Score")
+        for old, new in zip(rows, rescored, strict=True)
+    ):
+        return no_update
+
+    return rescored
 
 
 def build_narrower(table: DataTable, weight_components: Div):  # noqa: ANN201
@@ -740,6 +779,7 @@ def register_collection_callbacks(
     @callback(
         Output(table.id, "hidden_columns"),
         Output(f"{table.id}-weight-store", "data", allow_duplicate=True),
+        Output(f"{table.id}-computed-store", "data", allow_duplicate=True),
         Output("collection-benchmarks", "children"),
         Output("collection-empty", "children"),
         Output("collection-summary", "style"),
@@ -751,12 +791,15 @@ def register_collection_callbacks(
         # the picker remounts on every visit and always reports its value.
         Input("collection-picker", "value"),
         State(f"{table.id}-weight-store", "data"),
+        State(f"{table.id}-computed-store", "data"),
         State("bench-expand-store", "data"),
         prevent_initial_call="initial_duplicate",
+        compress_payload=True,
     )
     def show_collection(
         members: list[str] | None,
         weights: dict[str, float] | None,
+        rows: list[dict] | None,
         expand_pref: str | None,
     ) -> tuple:
         """
@@ -768,25 +811,30 @@ def register_collection_callbacks(
             Names of the benchmarks in the collection.
         weights
             Weights currently stored for the collection table.
+        rows
+            Saved collection rows, rescored against the membership weights.
         expand_pref
             Persisted benchmark expansion preference.
 
         Returns
         -------
         tuple
-            Hidden columns, membership weights, benchmark cards, the
-            empty-state note, the summary card's style, and the widths of the
+            Hidden columns, membership weights, rescored rows, benchmark
+            cards, the empty-state note, the summary card's style, and the widths of the
             table and its weight inputs, narrowed to the members.
         """
         # Index order, not the order they happened to be picked in
         picked = set(members or [])
         members = [name for name in index if name in picked]
         wanted = {f"{name} Score" for name in members}
+        new_weights = collection_weights(members, columns, weights)
+        rescored = rescore_rows(rows, new_weights)
 
         if not members:
             return (
                 columns,
-                collection_weights([], columns, weights),
+                new_weights,
+                rescored,
                 [],
                 _empty_state(),
                 HIDDEN_SUMMARY_STYLE,
@@ -803,7 +851,7 @@ def register_collection_callbacks(
                     "×",
                     id={"type": "collection-remove", "index": name},
                     n_clicks=0,
-                    title=f"Remove {name} from the collection",
+                    title=f"Remove {name} from the suite",
                     className="mlpeg-bench-remove",
                     **{"aria-label": f"Remove {name}"},
                 ),
@@ -813,12 +861,43 @@ def register_collection_callbacks(
 
         return (
             [column for column in columns if column not in wanted],
-            collection_weights(members, columns, weights),
+            new_weights,
+            rescored,
             cards,
             [],
             {},
             *narrow(members),
         )
+
+    @callback(
+        Output(f"{table.id}-weight-store", "data", allow_duplicate=True),
+        Input(f"{table.id}-reset-button", "n_clicks"),
+        State("collection-picker", "value"),
+        prevent_initial_call=True,
+    )
+    def reset_weights(clicks: int, members: list[str] | None) -> dict[str, float]:
+        """
+        Reset members to full weight, keeping everything else out.
+
+        The shared reset restores the table's build-time weights, which are all
+        zero here, so on its own it would empty the score.
+
+        Parameters
+        ----------
+        clicks
+            Clicks on the weights reset button.
+        members
+            Benchmarks in the collection.
+
+        Returns
+        -------
+        dict[str, float]
+            Default weights for the current membership.
+        """
+        if not clicks:
+            return no_update
+
+        return collection_weights(members or [], columns, None)
 
 
 @dataclass
@@ -911,6 +990,9 @@ def build_collection(
     """
     index = build_benchmark_index(category_views, all_tables)
     table = build_collection_table(index)
+    # Scored fully weighted above, so its rows carry every benchmark's score;
+    # the controls default to zero, as membership decides what counts.
+    table.weights = dict.fromkeys(benchmark_columns(table), 0.0)
 
     register_benchmark_to_group_callback(
         {COLLECTION_GROUP: {name: entry["table"] for name, entry in index.items()}},

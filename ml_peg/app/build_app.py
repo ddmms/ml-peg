@@ -32,6 +32,7 @@ from ml_peg.app.utils.bug_report import register_bug_report_callbacks
 from ml_peg.app.utils.build_bibtex import build_bibtex_controls
 from ml_peg.app.utils.build_collections import (
     COLLECTION_PATH,
+    COLLECTION_TITLE,
     Collection,
     build_collection,
 )
@@ -267,7 +268,7 @@ def build_sidebar(
                             className="sidebar-link",
                         ),
                         Link(
-                            "Collection",
+                            COLLECTION_TITLE,
                             href=COLLECTION_PATH,
                             style=_nav_link_style(current_path == COLLECTION_PATH),
                             className="sidebar-link",

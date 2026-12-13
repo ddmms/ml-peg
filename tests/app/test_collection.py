@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from conftest import wait_for_app_ready
 from playwright.sync_api import Locator, Page, expect
 
 TIMEOUT = 60_000
@@ -17,8 +18,8 @@ def open_collection(page: Page) -> None:
     page
         Loaded, hydrated page.
     """
-    page.get_by_role("link", name="Collection", exact=True).click()
-    expect(page.get_by_role("heading", name="Collection")).to_be_visible(
+    page.get_by_role("link", name="Custom suite", exact=True).click()
+    expect(page.get_by_role("heading", name="Custom suite")).to_be_visible(
         timeout=TIMEOUT
     )
 
@@ -62,7 +63,7 @@ def test_empty_collection_shows_no_table(ready_page: Page) -> None:
 
     empty = ready_page.locator("#collection-empty")
     expect(empty).to_be_visible()
-    expect(empty).to_contain_text("Nothing collected yet")
+    expect(empty).to_contain_text("No benchmarks picked yet")
     expect(ready_page.locator("#collection-summary")).to_be_hidden()
     expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(0)
     expect(ready_page.locator("#collection-add")).to_be_disabled()
@@ -138,7 +139,7 @@ def test_clearing_empties_the_collection(ready_page: Page) -> None:
     expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(0, timeout=TIMEOUT)
     expect(ready_page.locator("#collection-summary")).to_be_hidden()
     expect(ready_page.locator("#collection-empty")).to_contain_text(
-        "Nothing collected yet"
+        "No benchmarks picked yet"
     )
 
 
@@ -174,3 +175,50 @@ def test_weights_follow_membership(ready_page: Page) -> None:
     wrapper = ready_page.locator("#collection-table-wrapper").bounding_box()
     table = ready_page.locator("#collection-table table").first.bounding_box()
     assert wrapper["width"] <= table["width"] + 2
+
+
+def test_stale_saved_scores_are_rescored(ready_page: Page, app_url: str) -> None:
+    """Scores saved by an older session are recomputed on arrival, not shown."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    scored = ready_page.locator("#collection-table tbody tr", has_text="mace-mh-1-omat")
+    expect(scored.first).to_contain_text("0.224", timeout=TIMEOUT)
+
+    # As left by a build that scored with different weights
+    ready_page.evaluate(
+        """() => {
+            const key = 'collection-table-computed-store';
+            const rows = JSON.parse(sessionStorage.getItem(key));
+            rows.forEach(row => { row.Score = null; });
+            sessionStorage.setItem(key, JSON.stringify(rows));
+        }"""
+    )
+    ready_page.goto(f"{app_url}/custom-suite")
+    wait_for_app_ready(ready_page)
+
+    scored = ready_page.locator("#collection-table tbody tr", has_text="mace-mh-1-omat")
+    expect(scored.first.locator('td[data-dash-column="Score"]')).to_have_text(
+        "0.224", timeout=TIMEOUT
+    )
+
+
+def test_reset_keeps_non_members_out(ready_page: Page) -> None:
+    """Reset restores members to full weight without scoring everything else."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    box = ready_page.locator(f'[id="collection-table-{OXIDATION} Score-input"]')
+    box.fill("3")
+    box.press("Enter")
+    expect(box).to_have_value("3", timeout=TIMEOUT)
+
+    ready_page.locator("#collection-table-reset-button").click()
+
+    expect(box).to_have_value("1", timeout=TIMEOUT)
+    weights = ready_page.evaluate(
+        "() => JSON.parse(sessionStorage.getItem('collection-table-weight-store'))"
+    )
+    assert {key for key, value in weights.items() if value} == {f"{OXIDATION} Score"}
+    scored = ready_page.locator("#collection-table tbody tr", has_text="mace-mh-1-omat")
+    expect(scored.first.locator('td[data-dash-column="Score"]')).to_have_text(
+        "0.224", timeout=TIMEOUT
+    )

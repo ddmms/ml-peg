@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dash import no_update
 from dash.dash_table import DataTable
 import pytest
 
@@ -9,6 +10,7 @@ from ml_peg.app.utils.build_collections import (
     benchmark_columns,
     build_benchmark_index,
     collection_weights,
+    rescore_rows,
     resolve_query,
     update_members,
 )
@@ -164,3 +166,22 @@ def test_update_members(
 ) -> None:
     """Each control adds, removes or clears as its label says."""
     assert update_members(selected, trigger, ["A", "B", "C"]) == expected
+
+
+def test_rescore_rows_fixes_stale_scores() -> None:
+    """Scores saved under other weights are recomputed from the members."""
+    rows = [{"MLIP": "m", "A Score": 0.2, "B Score": 0.8, "Score": None}]
+
+    rescored = rescore_rows(rows, {"A Score": 1.0, "B Score": 0.0})
+
+    assert rescored[0]["Score"] == pytest.approx(0.2)
+    # The saved rows are left as they were
+    assert rows[0]["Score"] is None
+
+
+def test_rescore_rows_skips_up_to_date_scores() -> None:
+    """Nothing is sent back when the saved scores already match."""
+    rows = [{"MLIP": "m", "A Score": 0.2, "B Score": 0.8, "Score": 0.2}]
+
+    assert rescore_rows(rows, {"A Score": 1.0, "B Score": 0.0}) is no_update
+    assert rescore_rows(None, {"A Score": 1.0}) is no_update
