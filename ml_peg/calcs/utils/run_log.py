@@ -873,7 +873,9 @@ def format_timestamp(timestamp: str | None) -> str:
 
 
 def describe_run(
-    cases: dict[str, dict] | None, models_file: Path | str | None = None
+    cases: dict[str, dict] | None,
+    models_file: Path | str | None = None,
+    has_results: bool = False,
 ) -> tuple[str, str]:
     """
     Describe the state of every case a model ran, and why it is in that state.
@@ -890,6 +892,9 @@ def describe_run(
     models_file
         Path to model definitions YAML file to judge staleness against. Default is
         `None`, using models.yml.
+    has_results
+        Whether the model has results, telling results from before logging apart
+        from a model never run. Default is `False`.
 
     Returns
     -------
@@ -897,6 +902,8 @@ def describe_run(
         State to report, and a note explaining it.
     """
     if not cases:
+        if has_results:
+            return "unlogged", "results predate logging"
         return "not run", ""
 
     states, example = summarise_cases(cases, models_file)

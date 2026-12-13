@@ -531,7 +531,15 @@ def format_duration(seconds: float | None) -> str:
 
 
 #: States a calculation is reported in, in the order they are reported.
-STATES = ("completed", "stale", "failed", "incomplete", "skipped", "not run")
+STATES = (
+    "completed",
+    "stale",
+    "failed",
+    "incomplete",
+    "skipped",
+    "unlogged",
+    "not run",
+)
 
 # Choices for --state, hyphenated as spaces are awkward to type
 StateChoice = Enum(
@@ -653,6 +661,39 @@ def run_status(
     console.print(table)
 
 
+def _describe(
+    benchmark: str,
+    model_name: str,
+    cases: dict[str, dict],
+    models_file: Path | str | None,
+) -> tuple[str, str]:
+    """
+    Describe a model's calculations for a benchmark, noting results with no log.
+
+    Parameters
+    ----------
+    benchmark
+        Identifier of the benchmark.
+    model_name
+        Name of the model.
+    cases
+        Most recent run of each case the model logged.
+    models_file
+        Path to model definitions YAML file to judge staleness against.
+
+    Returns
+    -------
+    tuple[str, str]
+        State to report, and a note explaining it.
+    """
+    from ml_peg.calcs.utils.run_log import has_outputs
+
+    has_results = not cases and has_outputs(
+        CALCS_ROOT / benchmark / "outputs", model_name
+    )
+    return describe_run(cases, models_file, has_results)
+
+
 def _add_detail_rows(
     table: Table,
     runs: dict[str, dict[str, dict[str, dict]]],
@@ -694,7 +735,7 @@ def _add_detail_rows(
     for benchmark, models in runs.items():
         category, _, test = benchmark.partition("/")
         for model_name, cases in models.items():
-            run_state, note = describe_run(cases, models_file)
+            run_state, note = _describe(benchmark, model_name, cases, models_file)
             if run_state not in wanted:
                 hidden += 1
                 continue
@@ -826,7 +867,8 @@ def _add_summary_rows(
     for benchmark, models in runs.items():
         # Each model counts once, in the worst state any of its cases is in
         counts = Counter(
-            describe_run(cases, models_file)[0] for cases in models.values()
+            _describe(benchmark, model_name, cases, models_file)[0]
+            for model_name, cases in models.items()
         )
         totals.update(counts)
 

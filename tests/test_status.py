@@ -377,9 +377,29 @@ def test_status_summary(logged_runs):
         Output directory of the temporary benchmark.
     """
     output = status("--test", "tmp_status_test")
-    assert "Category Test Completed Stale Failed Incomplete Skipped Not Run" in output
-    # One completed, none stale, one failed, one incomplete, none skipped, one not run
-    assert "tmp_status_category tmp_status_test 1 0 1 1 0 1" in output
+    assert (
+        "Category Test Completed Stale Failed Incomplete Skipped Unlogged Not Run"
+        in output
+    )
+    # One completed, failed, incomplete and not run, none in any other state
+    assert "tmp_status_category tmp_status_test 1 0 1 1 0 0 1" in output
+
+
+def test_status_unlogged(logged_runs):
+    """
+    Test that results from before logging are not reported as never run.
+
+    Parameters
+    ----------
+    logged_runs
+        Output directory of the temporary benchmark.
+    """
+    (logged_runs / "model_3").mkdir()
+    (logged_runs / "model_3" / "struct.xyz").touch()
+
+    output = status("--test", "tmp_status_test", "--state", "unlogged")
+    assert "model_3 unlogged" in output
+    assert "results predate logging" in output
 
 
 def test_status_detail(logged_runs):

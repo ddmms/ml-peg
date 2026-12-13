@@ -147,8 +147,8 @@ def reference_path(
             allow_module_level=True,
         )
 
-    state, note = describe_run(read_cases(calc_path, model), models_file)
-    if state not in ("completed", "not run"):
+    state, note = describe_run(read_cases(calc_path, model), models_file, True)
+    if state not in ("completed", "unlogged"):
         warn(
             f"References are read from {model}, whose calculations are {state}"
             f"{f' ({note})' if note else ''}, so some may be missing.",
@@ -198,6 +198,8 @@ def model_run_states(
     calc_path = Path(calc_path)
     states = {}
     for model in models:
-        state, note = describe_run(read_cases(calc_path, model), models_file)
+        state, note = describe_run(
+            read_cases(calc_path, model), models_file, has_outputs(calc_path, model)
+        )
         states[model] = {"state": state, "note": note}
     return states

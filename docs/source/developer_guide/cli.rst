@@ -93,8 +93,12 @@ A calculation is reported as:
 ``skipped``
     Every case that is not completed was skipped while running, such as when an
     optional package is missing. Results from an earlier completed run are kept.
+``unlogged``
+    Has results but no log, so ran before logging was added. These results are
+    still analysed, but cannot be judged stale, and ``--skip-completed`` runs
+    them again.
 ``not run``
-    Has no log, so was never started.
+    Has no log or results, so was never started.
 
 Where only some cases are in the reported state, the note says how many, such as
 ``2/12 cases``.

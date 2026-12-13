@@ -80,6 +80,12 @@ def test_model_run_states(calc_path):
     # A model with no log is reported as never run, rather than as having failed
     assert states["never_run"] == {"state": "not run", "note": ""}
 
+    # Results with no log predate logging
+    (calc_path / "legacy").mkdir()
+    (calc_path / "legacy" / "struct.xyz").touch()
+    legacy = model_run_states(calc_path, ["legacy"])["legacy"]
+    assert legacy == {"state": "unlogged", "note": "results predate logging"}
+
 
 def test_has_outputs_without_log(tmp_path):
     """
