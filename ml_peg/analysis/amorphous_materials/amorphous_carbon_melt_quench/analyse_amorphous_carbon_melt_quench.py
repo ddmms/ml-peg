@@ -27,7 +27,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-CALC_PATH = CALCS_ROOT / "amorphous_materials" / "amorphous_carbon_melt_quench"
+CALC_PATH = (
+    CALCS_ROOT / "amorphous_materials" / "amorphous_carbon_melt_quench" / "outputs"
+)
 OUT_PATH = APP_ROOT / "data" / "amorphous_materials" / "amorphous_carbon_melt_quench"
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
@@ -40,7 +42,7 @@ STRUCTURES_DIR = OUT_PATH / "structures"
 
 # Write element info (info.json) for the app's element filter.
 get_struct_info(
-    calc_path=CALC_PATH / "outputs",
+    calc_path=CALC_PATH,
     glob_pattern="density_*/final_density_*.xyz",
     write_info=True,
     write_structs=False,
@@ -58,7 +60,7 @@ def _load_reference() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
         DFT densities, DFT sp3, Expt densities, Expt sp3.
     """
-    for path in sorted((CALC_PATH / "outputs").glob("*/density_*/final_density_*.xyz")):
+    for path in sorted(CALC_PATH.glob("*/density_*/final_density_*.xyz")):
         info = read(path).info
         if "ref_dft_density" in info:
             return (
@@ -170,7 +172,7 @@ def _load_model_summary(model_name: str) -> dict[float, float]:
         Mapping density -> sp3 fraction (%).
     """
     results: dict[float, float] = {}
-    model_dir = CALC_PATH / "outputs" / model_name
+    model_dir = CALC_PATH / model_name
     if not model_dir.exists():
         return results
 

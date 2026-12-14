@@ -192,6 +192,28 @@ The common fields are:
    misnamed option raises rather than being quietly dropped — see
    `Checking a new entry`_.
 
+``performance_kwargs``
+   Optional list of names in ``kwargs`` that select *how* a result is computed
+   rather than *what* is computed, such as an accelerated kernel. They are
+   recorded with the run like any other setting, but are left out of the digest,
+   so changing one does not mark existing results as stale:
+
+   .. code-block:: yaml
+
+      kwargs:
+        model: medium
+        enable_cueq: true
+      performance_kwargs: [enable_cueq]
+
+   Declare a kwarg here only when it leaves results unchanged to within the
+   noise you are willing to ignore; an accelerated kernel is rarely bit-for-bit
+   identical. A name that is not set in ``kwargs`` is rejected, as a typo would
+   otherwise leave the kwarg hashed.
+
+   The declaration is applied retrospectively: runs logged before a kwarg was
+   declared stop being judged by it, so adding a name here clears results it had
+   already marked stale, rather than requiring them to be rerun.
+
 ``dispersion_kwargs``
    Optional settings used by ``add_d3_calculator`` when a benchmark adds a
    separate dispersion correction, i.e. when ``trained_on_dispersion`` is
@@ -242,6 +264,26 @@ The common fields are:
    Set the precision through this field rather than ``kwargs``: a dtype argument
    in ``kwargs`` is rejected, since it would override both ``precision`` and
    ``overwrite_dtype``.
+
+.. note::
+
+    Each calculation records the model's entry in full, along with a digest of
+    the fields that change its results, and editing one of those fields
+    afterwards marks that model's results as stale (see
+    :ref:`calculation-status`). Every field counts except ``level_of_theory``,
+    ``datasets``, ``additional_supported_elements``, ``device`` and anything
+    named in ``performance_kwargs``, which do not change results. Edits that
+    change nothing, such as writing out a default in ``kwargs``, still count.
+
+    Because the entry is recorded whole, the settings that do not change results
+    can still be checked afterwards — which device a run used, say — and
+    ``ml_peg status`` names the field responsible when a model is stale, rather
+    than only reporting that something changed.
+
+    When adding a new field that does not change results for *any* model, add it
+    to ``METADATA_FIELDS`` in ``ml_peg/calcs/utils/run_log.py``, or adding it to
+    existing entries will mark their results stale. Use ``performance_kwargs``
+    instead when it only holds for the model setting it.
 
 Examples
 --------

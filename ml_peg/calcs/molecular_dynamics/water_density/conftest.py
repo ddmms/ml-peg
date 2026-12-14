@@ -17,19 +17,19 @@ def pytest_addoption(parser):
     parser.addoption("--temperature-idx", action="store", default=0, type=int)
 
 
-@pytest.fixture
-def temperature_idx(request):
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """
-    Get temperature index argument.
+    Parametrise over the selection requested, so each is logged separately.
+
+    Read as a fixture, the selection would not reach the run log, and every
+    selection would be recorded as the same calculation.
 
     Parameters
     ----------
-    request
-        Request.
-
-    Returns
-    -------
-    option
-        Requested command line argument.
+    metafunc
+        Test being collected.
     """
-    return request.config.getoption("--temperature-idx")
+    if "temperature_idx" in metafunc.fixturenames:
+        metafunc.parametrize(
+            "temperature_idx", [metafunc.config.getoption("--temperature-idx")]
+        )

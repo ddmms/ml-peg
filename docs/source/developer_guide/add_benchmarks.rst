@@ -257,6 +257,9 @@ the same calculation is run for each model name-model pair:
     MODELS = load_models(current_models)
     OUT_PATH = Path(__file__).parent / "outputs"
 
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
+
 
     @pytest.mark.parametrize("mlip", MODELS.items())
     def test_benchmark(mlip: tuple[str, Any]) -> None:
@@ -294,6 +297,83 @@ the same calculation is run for each model name-model pair:
         write(write_dir / "struct.extxyz", struct)
 
 
+.. note::
+
+    Every benchmark must declare ``CALC_VERSION``. Following this template, nothing
+    else is needed for the calculation to be logged. See :ref:`run-logging`.
+
+
+.. _custom-cli-options:
+
+Custom command line options
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A benchmark too large to run in one go may take a command line option selecting
+which part to run, such as ``--system-id`` for a single system of many. Register
+it with ``pytest_addoption`` in a ``conftest.py`` beside the calculation.
+
+**An option that selects which calculation runs must be parametrised, not read
+through a fixture.** Each calculation is logged under the test that ran it, so an
+option reaching the test as a fixture value is invisible to the log: every system
+is recorded as the same calculation, the last to run overwrites the rest, and
+``--skip-completed`` skips systems that were never attempted.
+
+Use ``pytest_generate_tests`` to turn the option into a parameter, which is
+recorded with the run and appears in the test's id:
+
+.. code-block:: python3
+
+    def pytest_addoption(parser: pytest.Parser) -> None:
+        """
+        Register the benchmark's CLI options.
+
+        Parameters
+        ----------
+        parser
+            Pytest argument parser.
+        """
+        parser.addoption("--system-id", action="store", default=0, type=int)
+
+
+    def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+        """
+        Parametrise over the system requested, so each is logged separately.
+
+        Parameters
+        ----------
+        metafunc
+            Test being collected.
+        """
+        if "system_id" in metafunc.fixturenames:
+            metafunc.parametrize(
+                "system_id", [metafunc.config.getoption("--system-id")]
+            )
+
+The test then takes ``system_id`` as an ordinary parameter, and no fixture is
+needed.
+
+Parametrise an option only if it **selects** a calculation, which in practice
+means it has a known, enumerable set of valid values: a system index, a polymer
+identifier, a temperature. An option that only **tunes** how a calculation runs,
+such as a debugging knob shortening a trajectory, has no such set and should be
+left as a fixture. Parametrising one would make every change to it look like a
+different calculation. Instead, name it in ``LOGGED_OPTIONS`` in the calculation
+module, so its value is recorded in the run log, and ``--skip-completed`` only
+skips a run made with the same value:
+
+.. code-block:: python3
+
+    LOGGED_OPTIONS = ("--time-prefactor",)
+
+Prefer bumping ``CALC_VERSION`` if a tuning option ever becomes part of the
+protocol.
+
+.. note::
+
+    Options are registered globally by ``pytest``, so two benchmarks sharing an
+    option name share its registration. Guard ``addoption`` with
+    ``try``/``except ValueError`` where a name is already used elsewhere.
+
 
 b. Defining a ``ZnTrack`` node to run via ``mlipx``
 +++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -315,6 +395,9 @@ which ``mlipx`` automatically sets via the zntrack.deps().
 ``mlipx`` also sets ``model_name`` via ``zntrack.params()``, which
 we use to differentiate the output files.
 
+dvc runs each node in a subprocess, so ``run`` must log itself with ``log_run``
+(see :ref:`run-logging`).
+
 We also define ``test_new_benchmark``, which enables this benchmark to be automatically
 run identified and run using ``pytest``.
 
@@ -331,6 +414,9 @@ run identified and run using ``pytest``.
     # Local directory to store output data
     OUT_PATH = Path(__file__).parent / "outputs"
 
+    # Bumped when a change here would change the results produced
+    CALC_VERSION = 1
+
     # New benchmark node
     class NewBenchmark(zntrack.Node):
         """New benchmark."""
@@ -340,27 +426,29 @@ run identified and run using ``pytest``.
 
         def run(self):
             """Run new benchmark."""
-            # Read in data and attach calculator
-            calc = self.model.get_calculator(precision="high")
-            data_path = (
-                download_s3_data(key=S3_KEY, filename=S3_FILENAME)
-                / "[benchmark_name]"
-            )
-            struct = read(data_path / "struct.xyz")
-            struct.info["charge"] = 0
-            struct.info["spin"] = 1
-            struct.calc = calc
+            # Logged here, as dvc runs nodes in a subprocess pytest cannot see
+            with log_run(OUT_PATH, self.model_name):
+                # Read in data and attach calculator
+                calc = self.model.get_calculator(precision="high")
+                data_path = (
+                    download_s3_data(key=S3_KEY, filename=S3_FILENAME)
+                    / "[benchmark_name]"
+                )
+                struct = read(data_path / "struct.xyz")
+                struct.info["charge"] = 0
+                struct.info["spin"] = 1
+                struct.calc = calc
 
-            # Run calculation
-            try:
-                struct.info["pred_energy"] = struct.get_potential_energy()
-            except Exception as exc:
-                warn(f"Error calculating {self.model_name}: {exc}", stacklevel=2)
-                struct.info["pred_energy"] = np.nan
+                # Run calculation
+                try:
+                    struct.info["pred_energy"] = struct.get_potential_energy()
+                except Exception as exc:
+                    warn(f"Error calculating {self.model_name}: {exc}", stacklevel=2)
+                    struct.info["pred_energy"] = np.nan
 
-            write_dir = OUT_PATH / self.model_name
-            write_dir.mkdir(parents=True, exist_ok=True)
-            write(write_dir / "struct.extxyz", struct)
+                write_dir = OUT_PATH / self.model_name
+                write_dir.mkdir(parents=True, exist_ok=True)
+                write(write_dir / "struct.extxyz", struct)
 
 
     def build_project(repro: bool = False) -> None:
@@ -395,6 +483,59 @@ run identified and run using ``pytest``.
         build_project(repro=True)
 
 
+.. _run-logging:
+
+Run logging
++++++++++++
+
+Each calculation is logged per model, recording whether it completed, failed, or
+was interrupted. ``ml_peg status``, ``--skip-completed``, analysis and the app all
+read these logs (see :doc:`cli`). Logging is automatic, with nothing to call, for
+a calculation that:
+
+* is a ``test_`` function in ``ml_peg/calcs/[category]/[benchmark_name]/calc_[benchmark_name].py``;
+* declares ``CALC_VERSION`` at module level;
+* is parametrised over models as ``mlip`` (a ``(name, model)`` pair) or ``model_name``;
+* writes each model's results under ``OUT_PATH/[model]``, where ``OUT_PATH`` is a
+  module-level variable defaulting to ``outputs`` beside the script.
+
+Each test function and set of parameters is logged as a separate case. A test that
+raises is logged as failed, and its model is left out of analysis, so let a failure
+affecting the whole model raise. Failures of individual structures should be caught
+and warned about, as described above. They are counted in the log, and the model
+is still scored. Do not call ``pytest.skip`` to report a failure, as it is logged as
+skipped.
+
+A calculation can differ from this. Each difference only needs the change listed
+below:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 40 60
+
+    * - If the calculation...
+      - then...
+    * - loops over models within one test, including via ``mlipx``
+      - wrap each model's calculation in ``with log_run(OUT_PATH, model_name):``,
+        from ``ml_peg.calcs.utils.run_log``. ``--skip-completed`` cannot skip these.
+    * - names its model parameter something else
+      - rename it to ``mlip`` or ``model_name``, or it is not logged.
+    * - writes results somewhere other than ``OUT_PATH/[model]``
+      - list the directories holding each model's results in ``RESULT_PATHS``, and
+        pass the directory holding the logs to ``completed_models`` as
+        ``log_path`` in the analysis.
+    * - takes a command line option selecting which part to run
+      - parametrise it (see :ref:`custom-cli-options`).
+    * - takes a command line option tuning how it runs
+      - name it in ``LOGGED_OPTIONS`` (see :ref:`custom-cli-options`).
+    * - does per-model work in a shared, e.g. module-scoped, fixture
+      - expect its warnings and failures to be logged against whichever case first
+        uses it. Prefer doing per-model work within the test.
+
+In the analysis, ``build_table`` reads the logs from the module's ``CALC_PATH``. A
+table built in a shared helper must pass ``calc_path`` instead.
+
+
 .. _analysis:
 
 Analysing Calculations
@@ -408,6 +549,49 @@ required result should normally propagate to the aggregate metric as ``NaN``. Do
 failed values with zero or silently remove them and score only the successful subset, as this
 rewards a model for failing difficult systems. Reference data should be loaded once and
 independently of which model happens to have an output directory.
+
+Two helpers in ``ml_peg.analysis.utils.run_log`` implement this, using the run log described in
+:ref:`calc-version`:
+
+.. code-block:: python3
+
+    from ml_peg.analysis.utils.run_log import completed_models, reference_path
+
+    # References come from the same calculation as the system names
+    ref_dir = reference_path(CALC_PATH)
+    for system in SYSTEMS:
+        results["ref"].append(read(ref_dir / f"{system}.xyz").info["ref_energy"])
+
+    for model_name in completed_models(CALC_PATH, MODELS):
+        for system in SYSTEMS:
+            struct_path = CALC_PATH / model_name / f"{system}.xyz"
+
+            # Placeholders keep predictions aligned with their references
+            if not struct_path.exists():
+                results[model_name].append(float("nan"))
+                continue
+            ...
+
+``reference_path`` returns the directory holding the reference values, taken from the ``mock``
+calculation, which evaluates every structure. If it was never run the analysis skips, as it does
+when ``get_struct_info`` finds no structures, and it skips too if ``mock`` ran but did not
+complete, or its results are stale. Do not instead loop over models until one is found with a
+full set of outputs, as that leaves the analysis silently without references when none is
+complete.
+
+The analysis does not count the structures it expects, which a benchmark reading whatever its
+dataset provides often cannot know. It relies instead on ``mock`` being logged as completed under
+the current protocol version: metrics are computed over whichever structures the references
+cover, so a partial reference set would score every model over that subset and report a plausible
+number. Comparing models cannot detect this when they are all missing the same structures, which
+is why the reference calculation's own log decides it.
+
+``completed_models`` returns the models worth reading, leaving out those whose calculations
+failed or were interrupted, since partial results cannot give a valid score. The app reports
+those models and the reason for their state, so they are not lost by being left out here. Keep
+per-file placeholders inside the loop: they stand in for files a model is missing, keeping its
+predictions aligned with the references, which is a different thing from a model with no results
+at all.
 
 In principle, the exact form of this is flexible, as long as the outputs can be assembled as
 required in :ref:`dash` to build the new application tab.
