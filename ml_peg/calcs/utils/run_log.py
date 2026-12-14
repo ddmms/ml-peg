@@ -19,6 +19,7 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 from typing import Any, Literal
+from uuid import uuid4
 import warnings
 
 from ml_peg.calcs import CALCS_ROOT
@@ -1089,7 +1090,7 @@ def start_run(
     params: dict[str, Any] | None = None,
     case: str | None = None,
     options: dict[str, Any] | None = None,
-) -> tuple[Path, str]:
+) -> tuple[Path, str, dict[str, Any]]:
     """
     Record the start of a calculation.
 
@@ -1101,6 +1102,10 @@ def start_run(
     before, so a re-run updates its own result rather than appending to a history,
     and nothing recorded for any other case is read or written. A re-run that only
     skips leaves a completed result in place.
+
+    Each attempt is identified, so that `end_run` can tell whether another attempt
+    at the same case ran alongside it, and report that the results are a mixture
+    of the two.
 
     Parameters
     ----------
@@ -1122,19 +1127,21 @@ def start_run(
 
     Returns
     -------
-    tuple[Path, str]
-        Path to the case's log file and the case logged, to be passed to
-        `end_run`.
+    tuple[Path, str, dict[str, Any]]
+        Path to the case's log file, the case logged, and the attempt's record,
+        to be passed to `end_run`.
     """
     out_path = Path(out_path)
     case = case_id(case, params)
     path = case_path(out_path, model_name, case)
+    attempt = uuid4().hex
     benchmark = benchmark if benchmark else benchmark_id(out_path.parent)
     # Found through the benchmark, as a benchmark need not write below its own
     # directory, and the protocol belongs to the script rather than the outputs
     script = calc_script(CALCS_ROOT / benchmark) if benchmark else None
 
     run = {
+        "attempt": attempt,
         "benchmark": benchmark,
         "model": model_name,
         "params": params or {},
@@ -1152,12 +1159,13 @@ def start_run(
     if previous and previous[0] == case and previous[1]["status"] == "completed":
         run["previous"] = previous[1]
     _write_case(path, case, run)
-    return path, case
+    return path, case, run
 
 
 def end_run(
     path: Path,
     case: str,
+    run: dict[str, Any],
     status: Status,
     error: dict[str, str] | None = None,
     warning_counts: Counter[tuple[str, str]] | None = None,
@@ -1168,12 +1176,19 @@ def end_run(
     Updates only the file of the case started by `start_run`, so jobs running
     other cases of the same model at the same time are unaffected.
 
+    The attempt's own record is written, rather than whatever is in the file, so
+    that a record is never half one attempt and half another when the same case
+    is run twice at once. The outcome kept is the one finalised last, as its
+    results are the ones left on disk.
+
     Parameters
     ----------
     path
         Path to the case's log file, as returned by `start_run`.
     case
         Case to finalise, as returned by `start_run`.
+    run
+        Record of the attempt to finalise, as returned by `start_run`.
     status
         Outcome of the run.
     error
@@ -1181,13 +1196,27 @@ def end_run(
         Default is `None`.
     warning_counts
         Number of times each (category, message) pair was warned. Default is `None`.
+
+    Warns
+    -----
+    UserWarning
+        If there is no record to finalise, or another attempt at the case ran at
+        the same time, so the results on disk are a mixture of the two.
     """
     logged = _read_case(path)
     # Checked against the stored key, so two keys sharing a digest are noticed
     if logged is None or logged[0] != case:
         warnings.warn(f"No run to finalise for '{case}' in {path}", stacklevel=2)
         return
-    run = logged[1]
+    # Logs from before attempts were identified have none to compare against
+    if (logged_attempt := logged[1].get("attempt")) is not None and (
+        logged_attempt != run.get("attempt")
+    ):
+        warnings.warn(
+            f"'{case}' in {path} was run by another job at the same time, so its "
+            "results may be a mixture of both",
+            stacklevel=2,
+        )
     previous = run.pop("previous", None)
     if status == "skipped" and previous is not None:
         _write_case(path, case, previous)
@@ -1252,7 +1281,7 @@ def log_run(
         yield
         return
 
-    path, case = start_run(out_path, model_name, benchmark, params, case)
+    path, case, run = start_run(out_path, model_name, benchmark, params, case)
     failure: BaseException | None = None
     error = None
 
@@ -1280,9 +1309,9 @@ def log_run(
         )
 
     if failure is None:
-        end_run(path, case, "completed", warning_counts=counts)
+        end_run(path, case, run, "completed", warning_counts=counts)
     elif not isinstance(failure, KeyboardInterrupt):
-        end_run(path, case, "failed", error, counts)
+        end_run(path, case, run, "failed", error, counts)
     # Interrupted runs are left as running, so reported incomplete
     if failure is not None:
         raise failure

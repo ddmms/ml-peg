@@ -9,6 +9,7 @@ from warnings import warn
 import pytest
 
 from ml_peg.calcs.utils.run_log import (
+    RUN_LOG_DIR,
     benchmark_id,
     describe_run,
     has_outputs,
@@ -63,6 +64,35 @@ def completed_models(
         if states[model]["state"] not in UNUSABLE_STATES
         and has_outputs(calc_path, model)
     ]
+
+
+def result_dirs(model_path: Path | str) -> list[Path]:
+    """
+    Get the directories a model's results are grouped into.
+
+    The run log is written as a directory alongside the results, so must be left
+    out by any analysis reading a model's output directories, as must hidden
+    directories, such as those an operating system leaves behind.
+
+    Parameters
+    ----------
+    model_path
+        Directory holding the model's outputs.
+
+    Returns
+    -------
+    list[Path]
+        Sorted paths of the result directories.
+    """
+    model_path = Path(model_path)
+    if not model_path.is_dir():
+        return []
+
+    return sorted(
+        path
+        for path in model_path.iterdir()
+        if path.is_dir() and path.name != RUN_LOG_DIR and not path.name.startswith(".")
+    )
 
 
 def models_without_references(

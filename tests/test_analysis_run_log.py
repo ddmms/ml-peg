@@ -15,6 +15,7 @@ from ml_peg.analysis.utils.run_log import (
     model_run_states,
     models_without_references,
     reference_path,
+    result_dirs,
 )
 from ml_peg.app.utils.load import rebuild_table
 from ml_peg.app.utils.register_callbacks import apply_level_of_theory_warnings
@@ -541,7 +542,7 @@ def test_failed_models_kept():
     # Without states, an empty row is hidden however it came to be empty
     assert [row["id"] for row in drop_empty_model_rows(rows)] == ["model_1"]
 
-    kept = [row["id"] for row in drop_empty_model_rows(rows, states)]
+    kept = [row["id"] for row in drop_empty_model_rows(rows, run_states=states)]
     assert kept == ["model_1", "model_2"]
 
 
@@ -673,3 +674,24 @@ def test_run_state_tooltips_merge_with_level_of_theory():
     assert "Calculations failed" in value
     # The level-of-theory warning it was merged with is still there
     assert "GGA" in value
+
+
+def test_result_dirs(tmp_path):
+    """
+    Test the run log and hidden directories are not mistaken for results.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    model_path = tmp_path / "model_1"
+    for name in ("case_0.1", "case_0.2", "run_log", ".ipynb_checkpoints"):
+        (model_path / name).mkdir(parents=True)
+    (model_path / "summary.txt").touch()
+
+    assert result_dirs(model_path) == [
+        model_path / "case_0.1",
+        model_path / "case_0.2",
+    ]
+    assert result_dirs(tmp_path / "missing") == []

@@ -328,9 +328,9 @@ def test_describe_run_many_cases(tmp_path):
         Pytest temporary directory fixture.
     """
     for index, status in enumerate(("failed", "completed", "completed")):
-        path, case = start_run(tmp_path, "model", params={"compound": index})
+        path, case, run = start_run(tmp_path, "model", params={"compound": index})
         error = format_error("RuntimeError", "boom") if status == "failed" else None
-        end_run(path, case, status, error)
+        end_run(path, case, run, status, error)
 
     state, note = describe_run(read_cases(tmp_path, "model"))
     assert state == "failed"

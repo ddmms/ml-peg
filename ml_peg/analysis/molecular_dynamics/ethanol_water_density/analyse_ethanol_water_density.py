@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_scatter
+from ml_peg.analysis.utils.run_log import result_dirs
 from ml_peg.analysis.utils.utils import (
     load_metrics_config,
     rmse,
@@ -234,7 +235,7 @@ def model_curves() -> dict[str, tuple[np.ndarray, np.ndarray]]:
         xs = []
         rhos = []
         if model_dir.is_dir():
-            for case_dir in model_dir.iterdir():
+            for case_dir in result_dirs(model_dir):
                 rhos.append(compute_density(case_dir / f"{model_name}.log"))
                 xs.append(float(case_dir.name.split("_")[-1]))
         else:

@@ -244,8 +244,8 @@ def test_newer_schema_ignored(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
-    path, case = start_run(tmp_path, "model")
-    end_run(path, case, "completed")
+    path, case, run = start_run(tmp_path, "model")
+    end_run(path, case, run, "completed")
 
     log = json.loads(path.read_text(encoding="utf8"))
     log["schema_version"] = SCHEMA_VERSION + 1
@@ -287,7 +287,7 @@ def test_start_and_end_run(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
-    path, case = start_run(tmp_path, "model", "category/test", {"pressure_idx": 2})
+    path, case, run = start_run(tmp_path, "model", "category/test", {"pressure_idx": 2})
     # Without an explicit case, the parameters identify it
     assert case == "pressure_idx=2"
 
@@ -297,7 +297,7 @@ def test_start_and_end_run(tmp_path):
     assert run["params"] == {"pressure_idx": 2}
     assert run["finished"] is None
 
-    end_run(path, case, "completed")
+    end_run(path, case, run, "completed")
 
     run = read_run(tmp_path, "model")
     assert run["status"] == "completed"
@@ -332,8 +332,8 @@ def test_rerun_replaces_case(tmp_path):
         Pytest temporary directory fixture.
     """
     for status in ("failed", "completed"):
-        path, case = start_run(tmp_path, "model")
-        end_run(path, case, status)
+        path, case, run = start_run(tmp_path, "model")
+        end_run(path, case, run, status)
 
     cases = read_cases_json(tmp_path, "model")
     assert list(cases) == [DEFAULT_CASE]
@@ -372,8 +372,8 @@ def test_cases_kept_separate(tmp_path):
         Pytest temporary directory fixture.
     """
     for index, status in enumerate(("failed", "failed", "completed")):
-        path, case = start_run(tmp_path, "model", params={"compound": index})
-        end_run(path, case, status)
+        path, case, run = start_run(tmp_path, "model", params={"compound": index})
+        end_run(path, case, run, status)
 
     cases = read_cases(tmp_path, "model")
     assert [run["status"] for run in cases.values()] == [
@@ -397,16 +397,43 @@ def test_end_run_finalises_its_own_case(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
-    first, case_a = start_run(tmp_path, "model", params={"case": "a"})
-    second, case_b = start_run(tmp_path, "model", params={"case": "b"})
+    first, case_a, run_a = start_run(tmp_path, "model", params={"case": "a"})
+    second, case_b, run_b = start_run(tmp_path, "model", params={"case": "b"})
 
     # Finished out of order, as concurrent runs would be
-    end_run(first, case_a, "failed")
-    end_run(second, case_b, "completed")
+    end_run(first, case_a, run_a, "failed")
+    end_run(second, case_b, run_b, "completed")
 
     cases = read_cases(tmp_path, "model")
     assert cases[case_a]["status"] == "failed"
     assert cases[case_b]["status"] == "completed"
+
+
+def test_overlapping_attempts_keep_own_records(tmp_path):
+    """
+    Test that overlapping attempts at one case do not blend into one record.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    path, case, first = start_run(tmp_path, "model", options={"steps": 1})
+    # A second job starts the same case before the first has finished
+    _, _, second = start_run(tmp_path, "model", options={"steps": 2})
+
+    # The record is the second attempt's, so only the first notices the overlap
+    end_run(path, case, second, "failed")
+    with pytest.warns(UserWarning, match="run by another job at the same time"):
+        end_run(path, case, first, "completed")
+
+    # Finalised last, so its results are the ones left on disk
+    logged = read_cases(tmp_path, "model")[case]
+    assert logged["status"] == "completed"
+    # Its own options and start, rather than the other attempt's
+    assert logged["options"] == {"steps": 1}
+    assert logged["attempt"] == first["attempt"]
+    assert logged["started"] == first["started"]
 
 
 #: Logs one case, holding it open long enough for another process to overlap.
@@ -418,7 +445,7 @@ from pathlib import Path
 from ml_peg.calcs.utils.run_log import end_run, start_run
 
 out_path, case = Path(sys.argv[1]), sys.argv[2]
-path, case = start_run(out_path, "model", "category/test", case=case)
+path, case, run = start_run(out_path, "model", "category/test", case=case)
 
 # Both start before either finishes, as two scheduler jobs would
 (out_path.parent / f"started_{case}").touch()
@@ -428,7 +455,7 @@ while len(list(out_path.parent.glob("started_*"))) < 2:
         sys.exit("other job never started")
     time.sleep(0.05)
 
-end_run(path, case, "completed")
+end_run(path, case, run, "completed")
 """
 
 
@@ -478,9 +505,9 @@ def test_end_run_unknown_case(tmp_path):
     tmp_path
         Pytest temporary directory fixture.
     """
-    path, _ = start_run(tmp_path, "model")
+    path, _, run = start_run(tmp_path, "model")
     with pytest.warns(UserWarning, match="No run to finalise for 'absent'"):
-        end_run(path, "absent", "completed")
+        end_run(path, "absent", run, "completed")
 
 
 def test_summarise_warnings():
@@ -585,8 +612,8 @@ def test_log_permissions_follow_umask(tmp_path, monkeypatch, umask):
     monkeypatch.setattr(run_log, "UMASK", umask)
     previous = os.umask(umask)
     try:
-        path, case = start_run(tmp_path, "model")
-        end_run(path, case, "completed")
+        path, case, run = start_run(tmp_path, "model")
+        end_run(path, case, run, "completed")
         ordinary = tmp_path / "ordinary.txt"
         ordinary.write_text("", encoding="utf8")
     finally:

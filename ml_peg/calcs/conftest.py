@@ -258,7 +258,7 @@ class RunLogger:
 
     def __init__(self) -> None:
         """Initialise an empty record of in-progress runs."""
-        self.log_paths: dict[str, tuple[Path, str]] = {}
+        self.log_paths: dict[str, tuple[Path, str, dict[str, Any]]] = {}
         self.warnings: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
         self.errors: dict[str, dict[str, str]] = {}
         self.statuses: dict[str, Status] = {}
@@ -412,8 +412,8 @@ class RunLogger:
         # Interrupted (e.g. Ctrl-C), so left as running
         if logged is None or status is None:
             return
-        path, case = logged
-        end_run(path, case, status, error, warning_counts)
+        path, case, run = logged
+        end_run(path, case, run, status, error, warning_counts)
 
 
 def pytest_configure(config: Config) -> None:
