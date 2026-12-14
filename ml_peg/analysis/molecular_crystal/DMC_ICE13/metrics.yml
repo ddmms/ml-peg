@@ -5,4 +5,3 @@ metrics:
     unit: meV
     tooltip: "Mean Absolute Error for all polymorphs"
     level_of_theory: PBE
-    level_of_theory_category: GGA

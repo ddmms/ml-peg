@@ -5,7 +5,6 @@ metrics:
     unit: "%"
     tooltip: "Mean absolute percentage error in relaxed lattice parameters across the five periodic systems, excluding unconverged relaxations"
     level_of_theory: optB88-vdW
-    level_of_theory_category: Nonlocal vdW functionals
     weight: 1
   Bond length MAPE:
     good: 0.1
@@ -13,7 +12,6 @@ metrics:
     unit: "%"
     tooltip: "Mean absolute percentage error in first and second neighbour shell bond lengths for C60 and C100, excluding unconverged relaxations"
     level_of_theory: optB88-vdW
-    level_of_theory_category: Nonlocal vdW functionals
     weight: 1
   Energy above graphite MAE:
     good: 10.0
@@ -21,7 +19,6 @@ metrics:
     unit: "meV/atom"
     tooltip: "Mean absolute error in energy above graphite across the six non-graphite systems, excluding unconverged relaxations"
     level_of_theory: optB88-vdW
-    level_of_theory_category: Nonlocal vdW functionals
     weight: 1
   Convergence:
     good: 100.0
@@ -29,5 +26,4 @@ metrics:
     unit: "%"
     tooltip: "Percentage of relaxed structures that converged; unconverged structures are reported as NaN"
     level_of_theory: optB88-vdW
-    level_of_theory_category: Nonlocal vdW functionals
     weight: 1

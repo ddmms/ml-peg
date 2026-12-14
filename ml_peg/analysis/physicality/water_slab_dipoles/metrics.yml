@@ -5,11 +5,9 @@ metrics:
         unit: e/Å
         tooltip: Standard deviation of the slab dipole per unit area along z, compared with a long-range model trained on revPBE-D3.
         level_of_theory: revPBE-D3
-        level_of_theory_category: GGA
     Fraction Breakdown Candidates:
         good: 0
         bad: 1
         unit: null
         tooltip: Fraction of structures with dipole larger than band gap
         level_of_theory: revPBE-D3
-        level_of_theory_category: GGA

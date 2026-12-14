@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from ml_peg import models as ml_peg_models
+from ml_peg.app.utils.theory import theory_families
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
@@ -58,7 +59,6 @@ class ThresholdEntry(TypedDict):
     bad: float
     unit: str
     level_of_theory: NotRequired[str]
-    level_of_theory_category: NotRequired[str]
 
 
 Thresholds = dict[str, ThresholdEntry]
@@ -508,8 +508,6 @@ def clean_thresholds(
         if level_val:
             entry["level_of_theory"] = level_val
 
-        if category := bounds.get("level_of_theory_category"):
-            entry["level_of_theory_category"] = category
         thresholds[metric] = entry
 
     return thresholds
@@ -1026,13 +1024,6 @@ UNCERTAINTY_CSV_FIELDS = {
     **UNCERTAINTY_LABELS,
 }
 
-# Tokens grouped by category keeps the classification simple.
-CATEGORY_TOKENS = {
-    "experimental": ("experimental",),
-    "high_level": ("ccsd(t)", "mp2", "dlpno-ccsd(t)/cbs", "dmc"),
-    "dft": ("pbe", "r2scan"),
-}
-
 
 def _categorize_benchmark_level(level: str | None) -> str | None:
     """
@@ -1050,15 +1041,13 @@ def _categorize_benchmark_level(level: str | None) -> str | None:
         ``"experimental"``). Returns ``DEFAULT_WARNING_CATEGORY`` when the level
         is missing or unknown.
     """
-    if not level:
-        return DEFAULT_WARNING_CATEGORY
-
-    normalized = str(level).strip().lower()
-
-    for category, tokens in CATEGORY_TOKENS.items():
-        if any(token in normalized for token in tokens):
-            return category
-
+    families = theory_families(level)
+    if "Experimental" in families:
+        return "experimental"
+    if {"Coupled cluster", "Perturbation theory", "Quantum Monte Carlo"}.intersection(
+        families
+    ):
+        return "high_level"
     return DEFAULT_WARNING_CATEGORY
 
 

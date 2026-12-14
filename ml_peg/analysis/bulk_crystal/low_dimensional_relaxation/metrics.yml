@@ -6,7 +6,6 @@ metrics:
     unit: "Å²/atom"
     tooltip: "Mean Absolute Error of area per atom for 2D structures compared to PBE"
     level_of_theory: PBE
-    level_of_theory_category: GGA
 
   Energy MAE (2D):
     good: 0.02
@@ -14,7 +13,6 @@ metrics:
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom for 2D structures compared to PBE"
     level_of_theory: PBE
-    level_of_theory_category: GGA
 
   Convergence (2D):
     good: 100.0
@@ -22,7 +20,6 @@ metrics:
     unit: "%"
     tooltip: "Percentage of 2D structures that converged during relaxation"
     level_of_theory: PBE
-    level_of_theory_category: GGA
 
   # 1D structures
   Length MAE (1D):
@@ -31,7 +28,6 @@ metrics:
     unit: "Å/atom"
     tooltip: "Mean Absolute Error of chain length per atom for 1D structures compared to PBE"
     level_of_theory: PBE
-    level_of_theory_category: GGA
 
   Energy MAE (1D):
     good: 0.02
@@ -39,7 +35,6 @@ metrics:
     unit: "eV/atom"
     tooltip: "Mean Absolute Error of energy per atom for 1D structures compared to PBE"
     level_of_theory: PBE
-    level_of_theory_category: GGA
 
   Convergence (1D):
     good: 100.0
@@ -47,4 +42,3 @@ metrics:
     unit: "%"
     tooltip: "Percentage of 1D structures that converged during relaxation"
     level_of_theory: PBE
-    level_of_theory_category: GGA

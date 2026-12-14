@@ -40,9 +40,11 @@ the error with respect to DFT predictions of energies.
 Reference data may also include experimental data, or higher-accuracy theoretical predictions,
 e.g. CCSD(T).
 
-Each metric in ``metrics.yml`` must declare its reference method in ``level_of_theory``
-and its family in ``level_of_theory_category`` (for example, ``PBE`` and ``GGA``).
-For a metric evaluated without external reference data, use ``Reference free`` for both fields. The app compares the reference method against the ``level_of_theory`` set in ``models.yml`` for each
+Each metric in ``metrics.yml`` must declare its reference method in ``level_of_theory``.
+Use ``Reference free`` for metrics evaluated without external reference data.
+For a new method, follow the :doc:`registration instructions </developer_guide/levels_of_theory>`.
+
+The app compares the reference method against the ``level_of_theory`` set in ``models.yml`` for each
 MLIP, flagging mismatches using the traffic light system. An exact string match is required.
 
 Each metric must also define ``good``, ``bad``, ``unit``, and ``tooltip``. A ``weight`` may also

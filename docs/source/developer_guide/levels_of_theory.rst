@@ -9,6 +9,18 @@ field appears in two places in ML-PEG:
 - ``models.yml`` — the functional or method of the dataset the MLIP was trained on (or of the head being used).
 - ``metrics.yml`` — the reference method used to generate the benchmark data for a given metric.
 
+Registering benchmark methods
+------------------------------
+
+Set only ``level_of_theory`` for the reference in each metric. ML-PEG looks up the
+method in ``REFERENCE_CATEGORIES`` in ``ml_peg/app/utils/theory.py``. For example,
+``PBE`` belongs to ``GGA`` and ``r2SCAN`` belongs to ``Meta-GGA``.
+
+When adding a new method, add its name once under the appropriate category.
+Omit the basis set in the registry. For example, ``CCSD(T)/CBS`` uses the
+``CCSD(T)`` entry. Keep the complete label in the benchmark. Run
+``pytest tests/test_theory_families.py`` to check every benchmark.
+
 Flagging level of theory mismatches
 -----------------------------------
 

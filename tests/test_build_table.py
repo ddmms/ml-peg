@@ -18,7 +18,6 @@ THRESHOLDS = {
         "bad": 10.0,
         "unit": "eV",
         "level_of_theory": "PBE",
-        "level_of_theory_category": "GGA",
     }
 }
 

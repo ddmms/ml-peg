@@ -10,12 +10,28 @@ from yaml import safe_load
 from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.analysis.utils.utils import load_metrics_config
 from ml_peg.app.utils.load import rebuild_table
-from ml_peg.app.utils.reference_weights import reference_group
 from ml_peg.app.utils.theory import (
+    REFERENCE_CATEGORIES,
     THEORY_FAMILIES,
+    reference_category,
     theory_families,
     validate_metric_reference,
 )
+from ml_peg.app.utils.utils import _categorize_benchmark_level
+
+
+@pytest.mark.parametrize(
+    ("level", "warning"),
+    [
+        ("ph-AFQMC", "high_level"),
+        ("CCSDT(Q)/CBS", "high_level"),
+        ("Experimental", "experimental"),
+        ("r2SCAN", "dft"),
+    ],
+)
+def test_warning_category(level, warning):
+    """The warning follows the method's registered family."""
+    assert _categorize_benchmark_level(level) == warning
 
 
 def levels_of_theory() -> dict[str, list[str]]:
@@ -85,34 +101,36 @@ def test_families_are_distinguishable() -> None:
     assert not overlapping
 
 
-def test_reference_groups_have_consistent_categories():
-    """Each selectable reference belongs to one heading across all benchmarks."""
-    groups = {}
-    for path in ANALYSIS_ROOT.glob("*/*/metrics.yml"):
-        for metric in safe_load(path.read_text())["metrics"].values():
-            group = reference_group(metric["level_of_theory"])
-            category = metric["level_of_theory_category"]
-            assert groups.setdefault(group, category) == category, (path, group)
+def test_unique_reference_categories():
+    """One category per method, including case and alias variants."""
+    for category, methods in REFERENCE_CATEGORIES.items():
+        for method in methods:
+            assert reference_category(method) == category
 
 
 @pytest.mark.parametrize(
     ("level", "category"),
     [
-        (None, "GGA"),
-        (" ", "GGA"),
-        ("Unspecified", "GGA"),
-        ("PBE", None),
-        ("PBE", "Typo"),
-        ("Reference free", "GGA"),
+        ("PBE", "GGA"),
+        ("PBE+D3", "GGA"),
+        ("PBE+U", "GGA + U"),
+        ("r2SCAN-3c", "Meta-GGA"),
+        ("CCSD(T)/CBS", "Coupled cluster"),
+        ("wb97md3 + 1b CCSD(T)", "Mixed references"),
+        ("Experimental", "Experiment"),
     ],
 )
-def test_invalid_metric_reference(level, category):
-    """Missing or invalid declarations identify the offending metric."""
+def test_registered_method(level, category):
+    """Only the reference level is needed in a new metric."""
+    validate_metric_reference({"level_of_theory": level}, "example metric")
+    assert reference_category(level) == category
+
+
+@pytest.mark.parametrize("level", [None, " ", "Unspecified", "new-PBE-method"])
+def test_invalid_metric_reference(level):
+    """Missing or unregistered declarations identify the offending metric."""
     with pytest.raises(ValueError, match="example metric"):
-        validate_metric_reference(
-            {"level_of_theory": level, "level_of_theory_category": category},
-            "example metric",
-        )
+        validate_metric_reference({"level_of_theory": level}, "example metric")
 
 
 @pytest.mark.parametrize(
@@ -183,7 +201,7 @@ def test_corrected_benchmark_references(
     thresholds, _, _ = load_metrics_config(ANALYSIS_ROOT / benchmark / "metrics.yml")
     for metric in metrics:
         assert thresholds[metric]["level_of_theory"] == level
-        assert thresholds[metric]["level_of_theory_category"] == category
+        assert reference_category(thresholds[metric]["level_of_theory"]) == category
 
     path = tmp_path / benchmark / "table.json"
     path.parent.mkdir(parents=True)
@@ -205,4 +223,3 @@ def test_corrected_benchmark_references(
     )
     table = rebuild_table(path, id="benchmark")
     assert table.metric_levels_of_theory == dict.fromkeys(metrics, level)
-    assert table.metric_reference_categories == dict.fromkeys(metrics, category)

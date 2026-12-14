@@ -6,4 +6,3 @@ metrics:
     weight: 1
     tooltip: Mean absolute deviation of a tracked covalent bond from its QM9 reference length optimised at B3LYP/6-31G(2df,p), averaged over the MD trajectory and across all molecules.
     level_of_theory: B3LYP/6-31G(2df,p)
-    level_of_theory_category: Hybrid DFT

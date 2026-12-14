@@ -9,56 +9,20 @@ from dash import Input, Output, State, callback, clientside_callback
 from dash.dcc import Dropdown
 from dash.html import Button, Details, Div, Label, Span, Summary
 
-from ml_peg.app.utils.theory import REFERENCE_CATEGORIES
+from ml_peg.app.utils.theory import (
+    REFERENCE_CATEGORIES,
+    reference_category,
+    reference_group,
+)
 
 if TYPE_CHECKING:
     from ml_peg.app.base_app import BaseApp
-
-
-# Match whole labels so PBE+U, RPBE, PBEsol and mixed references stay distinct.
-_REFERENCE_GROUPS = {
-    "PBE": (
-        "PBE",
-        "PBE+D3",
-        "PBE-D3",
-        "PBE-D3(0)",
-        "PBE-D3(BJ)",
-        "PBE+D3(BJ)",
-        "PBE+D3(0)",
-        "PBE-D4",
-        "PBE+D4",
-    ),
-    "r²SCAN": ("r2SCAN", "r²SCAN", "r2SCAN-3c", "r²SCAN-3c"),
-}
-_ALIASES = {
-    label.casefold(): group
-    for group, labels in _REFERENCE_GROUPS.items()
-    for label in labels
-}
 
 
 _REFERENCE_DESCRIPTIONS = {
     "Unspecified": "No reference level is recorded for this metric.",
     "Reference free": "This metric uses no external reference data.",
 }
-
-
-def reference_group(level: str | None) -> str:
-    """
-    Return the selectable group for a metric's reference label.
-
-    Parameters
-    ----------
-    level
-        Reference label from the metric metadata.
-
-    Returns
-    -------
-    str
-        Selectable reference group.
-    """
-    label = level.strip() if isinstance(level, str) else ""
-    return _ALIASES.get(label.casefold(), label or "Unspecified")
 
 
 ReferenceSelection = dict[str, list[str]] | list[str] | None
@@ -123,34 +87,24 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
     """
     groups: list[list[str]] = []
     labels: dict[str, set[str]] = {}
-    declared_categories = {}
     for app in apps.values():
         benchmark = []
         levels = app.table.metric_levels_of_theory
         for metric in app.metrics:
             level = levels.get(metric)
             group = reference_group(level)
-            if category := app.table.metric_reference_categories.get(metric):
-                declared_categories[group] = category
             benchmark.append(group)
             labels.setdefault(group, set()).add(
                 _REFERENCE_DESCRIPTIONS.get(group, level)
             )
         groups.append(benchmark)
 
-    # Basis sets follow a slash. Preserve the full label in the option and only
-    # use the method part to look up its family.
-    family_lookup = {
-        method: family
-        for family, methods in REFERENCE_CATEGORIES.items()
-        for method in methods
-    }
-    family_lookup["unspecified"] = "Unspecified"
     by_family = {family: [] for family in (*REFERENCE_CATEGORIES, "Unspecified")}
     for group in sorted(labels, key=str.casefold):
-        method = group.partition("/")[0].strip().casefold()
-        family = declared_categories.get(group) or family_lookup.get(
-            method, "Other references"
+        family = (
+            "Unspecified"
+            if group == "Unspecified"
+            else reference_category(group) or "Other references"
         )
         by_family[family].append(group)
 

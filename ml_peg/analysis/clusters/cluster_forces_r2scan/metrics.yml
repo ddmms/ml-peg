@@ -5,7 +5,6 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 3-atom clusters, compared to r2SCAN reference forces calculated with FHI-aims, using settings consistent with the MAD-1.5 dataset."
     level_of_theory: r2SCAN
-    level_of_theory_category: Meta-GGA
     weight: 1
   Force MAE (4 atoms):
     good: 0.283
@@ -13,7 +12,6 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 4-atom clusters, compared to r2SCAN reference forces calculated with FHI-aims, using settings consistent with the MAD-1.5 dataset."
     level_of_theory: r2SCAN
-    level_of_theory_category: Meta-GGA
     weight: 1
   Force MAE (5 atoms):
     good: 0.299
@@ -21,7 +19,6 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 5-atom clusters, compared to r2SCAN reference forces calculated with FHI-aims, using settings consistent with the MAD-1.5 dataset."
     level_of_theory: r2SCAN
-    level_of_theory_category: Meta-GGA
     weight: 1
   Force MAE (6 atoms):
     good: 0.315
@@ -29,7 +26,6 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 6-atom clusters, compared to r2SCAN reference forces calculated with FHI-aims, using settings consistent with the MAD-1.5 dataset."
     level_of_theory: r2SCAN
-    level_of_theory_category: Meta-GGA
     weight: 1
   Force MAE (7 atoms):
     good: 0.319
@@ -37,7 +33,6 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 7-atom clusters, compared to r2SCAN reference forces calculated with FHI-aims, using settings consistent with the MAD-1.5 dataset."
     level_of_theory: r2SCAN
-    level_of_theory_category: Meta-GGA
     weight: 1
   Force MAE (8 atoms):
     good: 0.325
@@ -45,5 +40,4 @@ metrics:
     unit: eV/Å
     tooltip: "Component-wise force MAE on neutral 8-atom clusters, compared to r2SCAN reference forces calculated with FHI-aims, using settings consistent with the MAD-1.5 dataset."
     level_of_theory: r2SCAN
-    level_of_theory_category: Meta-GGA
     weight: 1

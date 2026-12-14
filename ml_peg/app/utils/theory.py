@@ -4,29 +4,104 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-# Categories in display order, with fallback method labels for older tables.
+# Register each method once under its dropdown heading, in display order.
+# Use the part before the basis set slash. Aliases below share a selectable group.
 REFERENCE_CATEGORIES = {
-    "LDA": {"lda"},
-    "GGA": {"pbe", "pbesol", "rpbe", "revpbe", "revpbe-d3", "gga-pw91", "pw91"},
-    "GGA + U": {"pbe+u"},
-    "Meta-GGA": {"rscan", "scan", "r²scan", "tpss"},
-    "Hybrid DFT": {"b3lyp-d3(bj)", "wb97x-d3", "ωb97m-v"},
-    "Nonlocal vdW functionals": {"optb86b+vdw", "optb88-vdw"},
-    "Other DFT": {"dft", "perdew-wang"},
-    "Perturbation theory": {"mp2"},
-    "Coupled cluster": {
-        "ccsd(t)",
-        "ccsd(t)-f12",
-        "ccsdt(q)",
-        "dlpno-ccsd(t)",
-        "pno-lccsd(t)-f12",
+    "LDA": {"LDA"},
+    "GGA": {
+        "PBE",
+        "PBEsol",
+        "RPBE",
+        "revPBE",
+        "revPBE-D3",
+        "GGA-PW91",
+        "PW91",
+        "Perdew-Wang",
     },
-    "Quantum Monte Carlo": {"dmc", "ph-afqmc", "fciqmc"},
-    "Mixed references": {"wb97md3 + 1b ccsd(t)", "ωb97m + 1b ccsd(t)+d3"},
+    "GGA + U": {"PBE+U"},
+    "Meta-GGA": {"RSCAN", "SCAN", "r²SCAN", "TPSS"},
+    "Hybrid DFT": {"B3LYP", "ωB97M-D3(BJ)", "B3LYP-D3(BJ)", "wB97X-D3", "ωB97M-V"},
+    "Nonlocal vdW functionals": {"optB86b+vdW", "optB88-vdW"},
+    "Other DFT": {"DFT"},
+    "Perturbation theory": {"MP2"},
+    "Coupled cluster": {
+        "CCSD(T)",
+        "CCSD(T)-F12",
+        "CCSDT(Q)",
+        "DLPNO-CCSD(T)",
+        "PNO-LCCSD(T)-F12",
+    },
+    "Quantum Monte Carlo": {"DMC", "ph-AFQMC", "FCIQMC"},
+    "Mixed references": {"wb97md3 + 1b CCSD(T)", "ωB97M + 1b CCSD(T)+D3"},
     "Other references": set(),
-    "Experiment": {"experimental"},
-    "Reference free": {"reference free"},
+    "Experiment": {"Experimental"},
+    "Reference free": {"Reference free"},
 }
+
+
+# Match whole labels so PBE+U, RPBE, PBEsol and mixed references stay distinct.
+_REFERENCE_GROUPS = {
+    "PBE": (
+        "PBE",
+        "PBE+D3",
+        "PBE-D3",
+        "PBE-D3(0)",
+        "PBE-D3(BJ)",
+        "PBE+D3(BJ)",
+        "PBE+D3(0)",
+        "PBE-D4",
+        "PBE+D4",
+    ),
+    "r²SCAN": ("r2SCAN", "r²SCAN", "r2SCAN-3c", "r²SCAN-3c"),
+}
+_ALIASES = {
+    label.casefold(): group
+    for group, labels in _REFERENCE_GROUPS.items()
+    for label in labels
+}
+
+
+def reference_group(level: str | None) -> str:
+    """
+    Return the selectable group for a metric's reference label.
+
+    Parameters
+    ----------
+    level
+        Reference label from the metric metadata.
+
+    Returns
+    -------
+    str
+        Selectable reference group.
+    """
+    label = level.strip() if isinstance(level, str) else ""
+    return _ALIASES.get(label.casefold(), label or "Unspecified")
+
+
+_METHOD_CATEGORIES = {
+    method.casefold(): category
+    for category, methods in REFERENCE_CATEGORIES.items()
+    for method in methods
+}
+
+
+def reference_category(level: str | None) -> str | None:
+    """
+    Look up a reference method without changing the displayed basis set.
+
+    Parameters
+    ----------
+    level
+        Full reference label from the metric or a saved table.
+
+    Returns
+    -------
+    str | None
+        Registered category, or None for unknown or missing references.
+    """
+    method = (level or "").partition("/")[0].strip()
+    return _METHOD_CATEGORIES.get(reference_group(method).casefold())
 
 
 def validate_metric_reference(metadata: dict, source: str) -> None:
@@ -43,28 +118,21 @@ def validate_metric_reference(metadata: dict, source: str) -> None:
     level = metadata.get("level_of_theory")
     if not isinstance(level, str) or level.strip().casefold() in {"", "unspecified"}:
         raise ValueError(f"{source}: specify level_of_theory or use 'Reference free'")
-    category = metadata.get("level_of_theory_category")
-    if category not in REFERENCE_CATEGORIES:
+    if reference_category(level) is None:
         raise ValueError(
-            f"{source}: level_of_theory_category must be one of "
-            f"{', '.join(REFERENCE_CATEGORIES)} (got {category!r})"
+            f"{source}: register {level!r} in REFERENCE_CATEGORIES "
+            "in ml_peg/app/utils/theory.py"
         )
-    if (level == "Reference free") != (category == "Reference free"):
-        raise ValueError(f"{source}: use 'Reference free' for both method and category")
 
 
-# Levels of theory are free text in each benchmark's `metrics.yml`, so a search
-# for "coupled cluster" or "DFT" cannot match them directly. Each family lists
-# the lowercase fragments that identify it; a label matching fragments from more
-# than one family (e.g. "wb97md3 + 1b CCSD(T)") belongs to all of them.
-# Ordered most specific first, so a fragment shared with a broader family (e.g.
-# "qmc" inside "afqmc") is still attributed correctly.
+# Free-text search fallback for older tables with unregistered methods.
 THEORY_FAMILIES: dict[str, tuple[str, ...]] = {
     "Experimental": ("experiment",),
     "Reference free": ("reference free",),
     "Coupled cluster": ("ccsd", "cepa", "lno-cc", "pno-cc"),
     "Perturbation theory": ("mp2",),
     "Quantum Monte Carlo": ("qmc", "dmc", "fciqmc"),
+    "Perturbation theory": ("mp2",),
     "DFT": (
         "b3lyp",
         "b97",
@@ -104,6 +172,21 @@ def theory_families(level: str | None) -> list[str]:
     """
     if not level:
         return []
+
+    category = reference_category(level)
+    if category == "Experiment":
+        return ["Experimental"]
+    if category == "Mixed references":
+        return ["Coupled cluster", "DFT"]
+    if category in {
+        "Reference free",
+        "Coupled cluster",
+        "Quantum Monte Carlo",
+        "Perturbation theory",
+    }:
+        return [category]
+    if category and category != "Other references":
+        return ["DFT"]
 
     text = level.casefold()
     return [

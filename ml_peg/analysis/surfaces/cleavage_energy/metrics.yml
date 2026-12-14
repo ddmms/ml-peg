@@ -5,4 +5,3 @@ metrics:
     unit: meV/A^2
     tooltip: Mean Absolute Error of cleavage energies
     level_of_theory: PBE
-    level_of_theory_category: GGA

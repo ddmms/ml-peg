@@ -193,7 +193,6 @@ def load_metrics_config(
             "bad": bad_value,
             "unit": unit_value,
             "level_of_theory": level_of_theory,
-            "level_of_theory_category": metric_config["level_of_theory_category"],
         }
 
         # Only set when declared, so saved tables of other benchmarks are unchanged
