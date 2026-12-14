@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
+from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_element_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -30,15 +30,9 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 with open(CALC_PATH.parent / "reference.yml", encoding="utf8") as file:
     REFERENCE = yaml.safe_load(file)
 
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    index="0",
-    info_keys=["name"],
-    write_info=True,
-    write_structs=True,
-    out_path=OUT_PATH,
-)
+# Keep the same ordering for predictions, reference values and plot labels,
+# even if the mock calculation is incomplete.
+ELEMENTS = sorted(REFERENCE)
 
 
 def read_structures(struct_file: Path) -> list[Atoms] | None:
@@ -77,10 +71,11 @@ def structures() -> dict[str, dict[str, list[Atoms]]]:
     dict[str, dict[str, list[Atoms]]]
         Crystal and isolated atom for each element with outputs, for all models.
     """
+    write_element_info([[symbol] for symbol in ELEMENTS], OUT_PATH)
     results = {mlip: {} for mlip in MODELS}
 
     for model_name in MODELS:
-        for name in INFO["name"]:
+        for name in ELEMENTS:
             struct_file = CALC_PATH / model_name / f"{name}.xyz"
             if not struct_file.is_file():
                 continue
@@ -117,7 +112,7 @@ def cohesive_energies(structures: dict[str, dict[str, list[Atoms]]]) -> dict[str
     results = {mlip: [] for mlip in MODELS}
 
     for model_name in MODELS:
-        for name in INFO["name"]:
+        for name in ELEMENTS:
             if name not in structures[model_name]:
                 results[model_name].append(np.nan)
                 continue
@@ -170,7 +165,7 @@ def unconverged_relaxations(
     title="Cohesive energies",
     x_label="PBE cohesive energy / eV/atom",
     y_label="Predicted cohesive energy / eV/atom",
-    hoverdata={"Element": INFO["name"]},
+    hoverdata={"Element": ELEMENTS},
 )
 def cohesive_energies_pbe(cohesive_energies: dict[str, list]) -> dict[str, list]:
     """
@@ -186,9 +181,7 @@ def cohesive_energies_pbe(cohesive_energies: dict[str, list]) -> dict[str, list]
     dict[str, list]
         Dictionary of PBE and predicted cohesive energies.
     """
-    return {"ref": [REFERENCE[name]["pbe"] for name in INFO["name"]]} | (
-        cohesive_energies
-    )
+    return {"ref": [REFERENCE[name]["pbe"] for name in ELEMENTS]} | cohesive_energies
 
 
 @pytest.fixture
@@ -197,7 +190,7 @@ def cohesive_energies_pbe(cohesive_energies: dict[str, list]) -> dict[str, list]
     title="Cohesive energies",
     x_label="Experimental cohesive energy / eV/atom",
     y_label="Predicted cohesive energy / eV/atom",
-    hoverdata={"Element": INFO["name"]},
+    hoverdata={"Element": ELEMENTS},
 )
 def cohesive_energies_exp(cohesive_energies: dict[str, list]) -> dict[str, list]:
     """
@@ -213,7 +206,7 @@ def cohesive_energies_exp(cohesive_energies: dict[str, list]) -> dict[str, list]
     dict[str, list]
         Dictionary of experimental and predicted cohesive energies.
     """
-    return {"ref": [REFERENCE[name]["experiment"] for name in INFO["name"]]} | (
+    return {"ref": [REFERENCE[name]["experiment"] for name in ELEMENTS]} | (
         cohesive_energies
     )
 

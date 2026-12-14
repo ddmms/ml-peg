@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib import import_module
 from inspect import unwrap
+import json
 from unittest.mock import patch
 
 from ase import Atoms
@@ -55,11 +56,9 @@ def calc_module():
 @pytest.fixture
 def analysis_module():
     """Import the analysis module without needing mock outputs."""
-    info = {"name": list(REFERENCE)}
-    with patch("ml_peg.analysis.utils.utils.get_struct_info", return_value=info):
-        return import_module(
-            f"ml_peg.analysis.{BENCHMARK}.analyse_elemental_cohesive_energy"
-        )
+    return import_module(
+        f"ml_peg.analysis.{BENCHMARK}.analyse_elemental_cohesive_energy"
+    )
 
 
 @pytest.mark.parametrize("symbol", REFERENCE)
@@ -107,9 +106,6 @@ def test_incomplete_files_give_nan(
 ) -> None:
     """An incomplete file gives NaN for that element, without stopping the analysis."""
     monkeypatch.setattr(analysis_module, "MODELS", ["model"])
-    monkeypatch.setattr(
-        analysis_module, "INFO", {"name": ["Cu", "Ag", "Au", "Al", "Pt"]}
-    )
     monkeypatch.setattr(analysis_module, "CALC_PATH", tmp_path / "calcs")
     monkeypatch.setattr(analysis_module, "OUT_PATH", tmp_path / "app")
     model_dir = tmp_path / "calcs" / "model"
@@ -135,6 +131,37 @@ def test_incomplete_files_give_nan(
     cohesive_energies = unwrap(analysis_module.cohesive_energies)(structures)["model"]
 
     assert list(structures["model"]) == ["Cu"]
-    assert cohesive_energies[0] == pytest.approx(3.25)
-    assert np.isnan(cohesive_energies[1:]).all()
-    assert len(cohesive_energies) == 5
+    by_element = dict(zip(sorted(REFERENCE), cohesive_energies, strict=True))
+    assert by_element.pop("Cu") == pytest.approx(3.25)
+    assert all(np.isnan(value) for value in by_element.values())
+
+
+def test_missing_mock_does_not_shrink_coverage(
+    analysis_module, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """A missing Au result must count even when the mock also lacks Au."""
+    monkeypatch.setattr(analysis_module, "MODELS", ["model"])
+    monkeypatch.setattr(analysis_module, "CALC_PATH", tmp_path)
+    monkeypatch.setattr(analysis_module, "OUT_PATH", tmp_path / "app")
+    for model in ("mock", "model"):
+        (tmp_path / model).mkdir()
+    for symbol, ref in REFERENCE.items():
+        if symbol == "Au":
+            continue
+        crystal = bulk(symbol, ref["structure"], a=ref.get("a"))
+        crystal.info.update(name=symbol, converged=True)
+        crystal.calc = SinglePointCalculator(crystal, energy=-len(crystal) * ref["pbe"])
+        atom = Atoms(symbol)
+        atom.calc = SinglePointCalculator(atom, energy=0.0)
+        for model in ("mock", "model"):
+            write(tmp_path / model / f"{symbol}.xyz", [crystal, atom])
+
+    structures = unwrap(analysis_module.structures)()
+    energies = unwrap(analysis_module.cohesive_energies)(structures)["model"]
+    assert len(energies) == len(REFERENCE)
+    assert np.isnan(energies[sorted(REFERENCE).index("Au")])
+    assert np.isnan(
+        analysis_module.mae([REFERENCE[k]["pbe"] for k in sorted(REFERENCE)], energies)
+    )
+    info = json.loads((tmp_path / "app" / "info.json").read_text())
+    assert info["elements"] == [[symbol] for symbol in sorted(REFERENCE)]
