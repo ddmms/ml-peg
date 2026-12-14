@@ -43,7 +43,7 @@ def get_app() -> InferenceSpeedApp:
     """
     return InferenceSpeedApp(
         name="Inference Speed",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Model inference speed and how it scales with system size, measured on a "
             "size-stratified protein dataset by timing the model forward pass "

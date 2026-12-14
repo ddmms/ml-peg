@@ -1,4 +1,4 @@
-"""Icons shared by framework pages and benchmark credit components."""
+"""Icons shared by test suite pages and benchmark credit components."""
 
 from __future__ import annotations
 

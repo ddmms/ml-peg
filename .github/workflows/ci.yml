@@ -138,6 +138,26 @@ jobs:
       - name: Run NequIP tests
         run: uv run --no-sync pytest tests/test_nequip_models.py
 
+  so3lr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install SO3LR dependencies
+        run: uv sync --group so3lr
+
+      - name: Run SO3LR tests
+        run: uv run --no-sync pytest tests/test_so3lr_models.py
+
   coverage:
     needs: tests
     runs-on: ubuntu-latest

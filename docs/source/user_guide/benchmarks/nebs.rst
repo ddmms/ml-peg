@@ -262,4 +262,4 @@ Reference data:
 The input geometries come from calculations at the
 :math:`\omega B97X-D3/def2-TZVP` level of theory. The barrier metric compares
 against energies at this level of theory. The benchmark protocol is adapted from
-MLIP Audit, which is credited through the framework citation.
+MLIP Audit, which is credited through the test suite citation.

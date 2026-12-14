@@ -339,8 +339,8 @@ def build_results_pbe():
 @plot_parity(
     filename=OUT_PATH / "figure_formation_energies_pbesol.json",
     title="Split vacancy (Oxides, PBEsol)",
-    x_label="Predicted Split Vacancy Formation Energy / eV",
-    y_label="DFT Split Vacancy Formation Energy / eV",
+    x_label="DFT Split Vacancy Formation Energy / eV",
+    y_label="Predicted Split Vacancy Formation Energy / eV",
     hoverdata=FORMATION_HOVERDATA_PBESOL,
 )
 def formation_energies_pbesol(build_results_pbesol) -> dict[str, list]:
@@ -365,8 +365,8 @@ def formation_energies_pbesol(build_results_pbesol) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_formation_energies_pbe.json",
     title="Split vacancy (Nitrides, PBE(+U))",
-    x_label="Predicted Split Vacancy Formation Energy / eV",
-    y_label="DFT Split Vacancy Formation Energy / eV",
+    x_label="DFT Split Vacancy Formation Energy / eV",
+    y_label="Predicted Split Vacancy Formation Energy / eV",
     hoverdata=FORMATION_HOVERDATA_PBE,
 )
 def formation_energies_pbe(build_results_pbe) -> dict[str, list]:

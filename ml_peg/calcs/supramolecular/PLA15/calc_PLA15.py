@@ -64,7 +64,7 @@ def build_project(repro: bool = False) -> None:
         project.build()
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 def test_pla15():
     """Run PLA15 benchmark via pytest."""

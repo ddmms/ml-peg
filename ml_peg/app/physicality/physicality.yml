@@ -1,8 +1,9 @@
 title: Physicality
-description: Extensitivty, additivity, and smoothness of interactions
+description: Extensitivty, additivity, smoothness of interactions, and energy conservation
 weight: 1
 benchmark_weights:
   compression: 0
   diatomics: 0
+  nve_energy_conservation: 0
   oxidation_states: 0
   water_slab_dipoles: 0

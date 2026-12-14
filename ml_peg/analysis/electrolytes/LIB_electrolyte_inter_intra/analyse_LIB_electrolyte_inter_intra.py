@@ -126,8 +126,8 @@ def plot_parity_results(prop_key: str, results: dict[str, float]) -> None:
     @plot_parity(
         filename=OUT_PATH / f"{prop_key.lower()}_parity.json",
         title=prop_key,
-        x_label=f"Predicted {prop_key} / {DEFAULT_THRESHOLDS[prop_key]['unit']}",
-        y_label=f"DFT {prop_key} / {DEFAULT_THRESHOLDS[prop_key]['unit']}",
+        x_label=f"DFT {prop_key} / {DEFAULT_THRESHOLDS[prop_key]['unit']}",
+        y_label=f"Predicted {prop_key} / {DEFAULT_THRESHOLDS[prop_key]['unit']}",
         plot_combined=False,
     )
     def plot_parity_result() -> dict[str, list[float]]:

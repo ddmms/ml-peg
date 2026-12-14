@@ -11,7 +11,7 @@ import pytest
 
 from ml_peg.app.utils.build_bibtex import build_bibtex_controls
 from ml_peg.app.utils.build_credits import build_benchmark_credit_components
-from ml_peg.app.utils.build_frameworks import build_framework_views
+from ml_peg.app.utils.build_test_suites import build_test_suite_views
 from ml_peg.citations import bibliography
 from ml_peg.utils import bibtex
 from ml_peg.utils.bibtex import collect_bibtex, combine_bibtex
@@ -29,14 +29,14 @@ def library(tmp_path, monkeypatch):
         "doi={10.1234/example}}\n"
         "@misc{other, title={Other}, author={Smith, Jo}, year={2026}}\n"
     )
-    registry = tmp_path / "frameworks.yml"
+    registry = tmp_path / "test_suites.yml"
     registry.write_text(
-        "mlip_audit:\n  label: Source\n  type: framework\n"
+        "mlip_audit:\n  label: Source\n  type: test_suite\n"
         "  paper_url: https://example.org/paper\n"
     )
     monkeypatch.setattr(bibliography, "BIBTEX_FILE", path)
-    monkeypatch.setattr(bibtex, "FRAMEWORKS_FILE", registry)
-    monkeypatch.setattr("ml_peg.utils.citations.FRAMEWORKS_FILE", registry)
+    monkeypatch.setattr(bibtex, "TEST_SUITES_FILE", registry)
+    monkeypatch.setattr("ml_peg.utils.citations.TEST_SUITES_FILE", registry)
     bibtex._library.cache_clear()
     yield
     bibtex._library.cache_clear()
@@ -97,13 +97,13 @@ def test_missing_bibtex_is_visible_and_never_fabricated(library):
     assert "Empty benchmark" in str(empty)
 
 
-def test_framework_includes_source_once_and_only_its_benchmarks(library):
-    """Framework exports exclude unrelated benchmarks and retain the source paper."""
+def test_suite_includes_source_once_and_only_its_benchmarks(library):
+    """Test suite exports exclude unrelated benchmarks and retain the source paper."""
     first = collect_bibtex(credits("paper"), ["mlip_audit", "ml_peg"])
     assert len(first.entries) == 1
     assert not first.missing
     assert collect_bibtex(None, ["mlip_audit"]).entries == first.entries
-    views = build_framework_views(
+    views = build_test_suite_views(
         {
             "Category": {
                 "tests": [
@@ -111,7 +111,7 @@ def test_framework_includes_source_once_and_only_its_benchmarks(library):
                         "name": "A",
                         "key": "A",
                         "speed": None,
-                        "framework_ids": ["mlip_audit"],
+                        "test_suite_ids": ["mlip_audit"],
                         "layout": html.Div(),
                         "bibtex": first,
                     },
@@ -119,7 +119,7 @@ def test_framework_includes_source_once_and_only_its_benchmarks(library):
                         "name": "B",
                         "key": "B",
                         "speed": None,
-                        "framework_ids": [],
+                        "test_suite_ids": [],
                         "layout": html.Div(),
                         "bibtex": collect_bibtex(credits("other")),
                     },
@@ -170,12 +170,12 @@ def test_repository_bibtex_links_resolve():
 
 def test_source_key_works_without_matching_url(library):
     """Explicit source keys include the paper without a false missing warning."""
-    bibtex.FRAMEWORKS_FILE.write_text(
-        "mlip_audit:\n  label: Source\n  type: framework\n  bibtex_key: other\n"
+    bibtex.TEST_SUITES_FILE.write_text(
+        "mlip_audit:\n  label: Source\n  type: test_suite\n  bibtex_key: other\n"
         "  paper_url: https://example.org/a-different-url\n"
         "  citation:\n    title: Other\n"
     )
-    bibtex._frameworks.cache_clear()
+    bibtex._test_suites.cache_clear()
     source_credits = BenchmarkCredits(
         contributors=(),
         citations=(
@@ -183,7 +183,7 @@ def test_source_key_works_without_matching_url(library):
                 key="mlip_audit",
                 title="Other",
                 authors=("Jo Smith",),
-                role="upstream_framework",
+                role="upstream_test_suite",
             ),
         ),
     )
@@ -302,12 +302,12 @@ def test_invalid_bibtex_metadata_is_rejected(library, tmp_path, record, message)
 
 def test_paper_tags_require_explicit_citations(library):
     """Tags alone must not add papers that the benchmark does not cite."""
-    with bibtex.FRAMEWORKS_FILE.open("a") as stream:
+    with bibtex.TEST_SUITES_FILE.open("a") as stream:
         stream.write(
             "tagged_paper:\n  type: paper\n  bibtex_key: other\n"
             "  paper_url: https://example.org/other\n"
         )
-    bibtex._frameworks.cache_clear()
+    bibtex._test_suites.cache_clear()
     tagged = collect_bibtex(credits("paper"), ["tagged_paper"])
     assert len(tagged.entries) == 1
     assert "other" not in tagged.entries
@@ -318,20 +318,20 @@ def test_paper_tags_require_explicit_citations(library):
 
 
 @pytest.mark.parametrize("metadata_present", [False, True])
-def test_framework_only_metadata_status_matches_benchmark_and_groups(
+def test_suite_only_metadata_status_matches_benchmark_and_groups(
     library, metadata_present
 ):
-    """A framework cannot hide a missing file, but can be the only cited source."""
+    """A test suite cannot hide a missing file, but can be the only cited source."""
     from dash.dash_table import DataTable
 
     from ml_peg.app.utils.build_components import build_test_layout
 
-    bibtex.FRAMEWORKS_FILE.write_text(
-        "mlip_audit:\n  label: Source\n  type: framework\n  bibtex_key: other\n"
+    bibtex.TEST_SUITES_FILE.write_text(
+        "mlip_audit:\n  label: Source\n  type: test_suite\n  bibtex_key: other\n"
         "  paper_url: https://example.org/other\n"
         "  citation:\n    title: Other\n    authors: [Jo Smith]\n    year: 2026\n"
     )
-    bibtex._frameworks.cache_clear()
+    bibtex._test_suites.cache_clear()
     raw = BenchmarkCredits(contributors=(), citations=()) if metadata_present else None
     export = collect_bibtex(raw, ["mlip_audit"], label="Example")
     assert set(export.entries) == {"other"}
@@ -341,7 +341,7 @@ def test_framework_only_metadata_status_matches_benchmark_and_groups(
     ui = build_test_layout(
         name="Example",
         description="",
-        framework_ids=["mlip_audit"],
+        test_suite_ids=["mlip_audit"],
         table=DataTable(id="example-table", columns=[], data=[]),
         thresholds={},
         credits=raw,

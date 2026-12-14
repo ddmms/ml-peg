@@ -50,8 +50,8 @@ REF_BARRIERS = SYSTEM_INFO["ref"]
 @plot_parity(
     filename=OUT_PATH / "figure_surface_barriers.json",
     title="SBH17 dissociative chemisorption barriers",
-    x_label="Predicted barrier / eV",
-    y_label="Reference barrier / eV",
+    x_label="Reference barrier / eV",
+    y_label="Predicted barrier / eV",
     hoverdata={
         "System": SYSTEM_INFO["system"],
     },

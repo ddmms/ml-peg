@@ -58,8 +58,8 @@ INDICES = list(range(1, len(INFO["complex_charge"]) + 1))
 @plot_parity(
     filename=OUT_PATH / "figure_interaction_energies.json",
     title="S30L Interaction Energies",
-    x_label="Predicted interaction energy / kcal/mol",
-    y_label="Reference interaction energy / kcal/mol",
+    x_label="Reference interaction energy / kcal/mol",
+    y_label="Predicted interaction energy / kcal/mol",
     hoverdata={
         "System": INDICES,
         "Complex Atoms": INFO["counts"],
@@ -204,7 +204,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mace-multihead", "mace-polar-1")
+@pytest.mark.test_suite("mace-multihead", "mace-polar-1")
 def test_s30l(metrics: dict[str, dict]) -> None:
     """
     Run S30L test.
