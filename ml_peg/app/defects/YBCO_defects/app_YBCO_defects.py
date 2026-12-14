@@ -61,6 +61,10 @@ class YBCODefectsApp(BaseApp):
         scatter = read_plot(
             DATA_PATH / "figure_ybco_defects.json", id=f"{BENCHMARK_NAME}-figure"
         )
+        scatter_interstitials = read_plot(
+            DATA_PATH / "figure_ybco_interstitials.json",
+            id=f"{BENCHMARK_NAME}-interstitials-figure",
+        )
         scatter_reactions = read_plot(
             DATA_PATH / "figure_ybco_reactions.json",
             id=f"{BENCHMARK_NAME}-reactions-figure",
@@ -72,7 +76,7 @@ class YBCODefectsApp(BaseApp):
             column_to_plot={
                 "RMSD vacancy": scatter,
                 "RMSD antisite": scatter,
-                "RMSD interstitial": scatter,
+                "RMSD interstitial (relative)": scatter_interstitials,
                 "RMSD reactions": scatter_reactions,
             },
         )
@@ -81,6 +85,12 @@ class YBCODefectsApp(BaseApp):
             scatter_id=f"{BENCHMARK_NAME}-figure",
             struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
             structs=_model_structs(scatter, "defects/YBCO_defects"),
+            mode="struct",
+        )
+        struct_from_multi_scatters(
+            scatter_id=f"{BENCHMARK_NAME}-interstitials-figure",
+            struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
+            structs=_model_structs(scatter_interstitials, "defects/YBCO_defects"),
             mode="struct",
         )
 

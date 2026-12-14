@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, rmse
+from ml_peg.analysis.utils.utils import load_metrics_config, rmse, write_element_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -114,25 +114,20 @@ def _kind(name: str) -> str:
     return "vac"
 
 
-# Elements (for filtering), from the mock outputs. Perfect cell and references live in
-# _energetics/ and are excluded by the glob.
-try:
-    get_struct_info(
-        calc_path=CALC_PATH,
-        glob_pattern="*-traj.extxyz",
-        index="-1",
-        write_info=True,
-        write_structs=False,
-        out_path=OUT_PATH,
-    )
-except ValueError:
-    pass
+# Every defect supercell contains all four elements
+write_element_info([["Ba", "Cu", "O", "Y"]] * len(REFERENCE_FE), OUT_PATH)
 
 # Defects in reference order, so missing model outputs give NaN rather than dropping out
 STEMS = [f"{_kind(name)}_{name}-traj" for name in REFERENCE_FE]
 DEFECTS = list(REFERENCE_FE)
 CLASSES = [_name_class(stem)[1] for stem in STEMS]
 REF_FLAT = [REFERENCE_FE[d] for d in DEFECTS]
+
+# Interstitials are scored relative to the lowest-energy site in the DFT reference, so
+# mu_O cancels
+INT_REF_SITE = "Oint2"
+INT_SITES = [d for d, c in zip(DEFECTS, CLASSES, strict=True) if c == "interstitial"]
+INT_SITES.remove(INT_REF_SITE)
 
 
 def _element(site: str) -> str:
@@ -341,9 +336,19 @@ def ybco_antisite_errors(ybco_defects) -> dict[str, float]:
 
 
 @pytest.fixture
-def ybco_interstitial_errors(ybco_defects) -> dict[str, float]:
+@plot_parity(
+    filename=OUT_PATH / "figure_ybco_interstitials.json",
+    title=f"YBCO O interstitial energies relative to {INT_REF_SITE}",
+    x_label=f"Predicted E_f - E_f({INT_REF_SITE}) / eV",
+    y_label=f"CP2K PBE E_f - E_f({INT_REF_SITE}) / eV",
+    hoverdata={"Defect": INT_SITES},
+)
+def ybco_interstitials(ybco_defects) -> dict[str, list]:
     """
-    RMSD for interstitials. See :func:`_class_errors`.
+    Get interstitial formation energies relative to the lowest-energy DFT site.
+
+    All interstitial formation energies share the same -mu_O term, so the relative
+    energies are independent of the oxygen chemical potential.
 
     Parameters
     ----------
@@ -352,10 +357,36 @@ def ybco_interstitial_errors(ybco_defects) -> dict[str, float]:
 
     Returns
     -------
+    dict[str, list]
+        Reference and predicted relative energies, ordered as ``INT_SITES``.
+    """
+    ref_idx = DEFECTS.index(INT_REF_SITE)
+    idx = [DEFECTS.index(site) for site in INT_SITES]
+    return {
+        key: [values[i] - values[ref_idx] for i in idx]
+        for key, values in ybco_defects.items()
+    }
+
+
+@pytest.fixture
+def ybco_interstitial_errors(ybco_interstitials) -> dict[str, float]:
+    """
+    RMSD of the relative interstitial energies vs DFT.
+
+    Parameters
+    ----------
+    ybco_interstitials
+        Reference and predicted interstitial energies relative to ``INT_REF_SITE``.
+
+    Returns
+    -------
     dict[str, float]
         RMSD per model, in eV.
     """
-    return _class_errors(ybco_defects, "interstitial")
+    return {
+        model_name: rmse(ybco_interstitials["ref"], ybco_interstitials[model_name])
+        for model_name in MODELS
+    }
 
 
 @pytest.fixture
@@ -425,7 +456,7 @@ def metrics(
     ybco_antisite_errors
         RMSD for antisites.
     ybco_interstitial_errors
-        RMSD for interstitials.
+        RMSD of the interstitial energies relative to ``INT_REF_SITE``.
     ybco_reaction_errors
         RMSD for the mu-independent antisite reaction energies.
 
@@ -437,7 +468,7 @@ def metrics(
     return {
         "RMSD vacancy": ybco_vacancy_errors,
         "RMSD antisite": ybco_antisite_errors,
-        "RMSD interstitial": ybco_interstitial_errors,
+        "RMSD interstitial (relative)": ybco_interstitial_errors,
         "RMSD reactions": ybco_reaction_errors,
     }
 

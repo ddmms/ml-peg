@@ -336,13 +336,20 @@ A 6x6x2 supercell (936 atoms) is used. Defect formation energies are computed at
 Metrics
 -------
 
-1. RMSD (per defect class)
+1. RMSD vacancy, RMSD antisite
 
    Root-mean-square deviation of the predicted formation energies from CP2K PBE,
-   computed independently for each defect class (vacancy, antisite, O interstitial),
-   in eV.
+   computed independently for vacancies and antisites, in eV.
 
-2. RMSD reactions
+2. RMSD interstitial (relative)
+
+   RMSD of the O interstitial energies relative to Oint2, the lowest-energy interstitial
+   in the CP2K PBE reference, :math:`E_f(\text{Oint}_i) - E_f(\text{Oint2})`, in eV. All interstitial formation
+   energies share the same :math:`-\mu_\text{O}` term, which MLPs find hard to
+   reproduce, so this measures the relative stability of the interstitial
+   configurations independently of the oxygen chemical potential.
+
+3. RMSD reactions
 
    RMSD of the five mu-independent antisite exchange-reaction energies (e.g.
    cation exchanges), E_react = E(A_B) + E(B_A) - 2 E_perf. Because the chemical
@@ -356,21 +363,18 @@ Good and bad thresholds
 
 The good threshold is 0.1 eV: purpose-trained YBCO potentials reproduce these formation
 energies to about this level, which is also the scale of the DFT finite-size error
-(arXiv:2511.22592), so differences below it are within the reference uncertainty. For
-vacancies and antisites the bad threshold is 0.6 eV: because defect concentrations depend
-exponentially on the formation energy, an absolute error beyond a few tenths of an eV
-makes them unreliable, so an absolute threshold is used. For interstitials the bad threshold is loosened to 0.8 eV: all interstitial formation
-energies share the same :math:`-\mu_\text{O}` term, so an inaccurate oxygen chemical
-potential shifts them by a constant that inflates the RMSD without changing their ordering.
+(arXiv:2511.22592), so differences below it are within the reference uncertainty. The bad
+threshold is 0.6 eV for all metrics: because defect concentrations depend exponentially
+on the formation energy, an absolute error beyond a few tenths of an eV makes them
+unreliable.
 
 Computational cost
 ------------------
 
-Fast: 28 geometry optimisations per model: the 936-atom perfect supercell, 23 defect
-supercells and 4 small elemental reference cells. With mace-mp-0a, this takes about 6 min
-per model on one AMD MI250X GPU (~10-25 s per defect), or about an hour on a 48-core AMD
-EPYC 7A53 CPU node (2-5 min per defect). The molecular models (mace-omol, mace-polar-1)
-are much slower, taking 13-41 hours on the same CPU node.
+Medium: 28 geometry optimisations per model: the 936-atom perfect supercell, 23 defect
+supercells and 4 small elemental reference cells. For the MACE foundation models this
+takes about 10 min per model on one AMD MI250X GPU, or about an hour on a 48-core AMD
+EPYC 7A53 CPU node. The molecular models (mace-omol, mace-polar-1) are much slower.
 
 Data availability
 -----------------
@@ -382,4 +386,5 @@ Input structures:
 
 Reference data:
 
-* CP2K PBE defect formation energies, Di Eugenio et al., arXiv:2511.22592.
+* CP2K PBE (non-spin-polarised) defect formation energies, Di Eugenio et al.,
+  arXiv:2511.22592.

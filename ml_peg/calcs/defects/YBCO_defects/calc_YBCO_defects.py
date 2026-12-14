@@ -1,9 +1,10 @@
 """
 Run calculations for the YBCO point-defect formation-energy benchmark.
 
-Relaxes the perfect 6x6x2 supercell and the O2/Ba/Cu/Y references (cell + positions),
-then each defect at the fixed relaxed host cell (positions only). Inputs are a zipped
-bundle of LAMMPS-data files (types 1=Ba 2=Cu 3=O 4=Y).
+Relaxes the perfect 6x6x2 supercell and the Ba/Cu/Y bulk references (cell + positions),
+the O2 molecule in its fixed box, then each defect at the fixed relaxed host cell
+(positions only). Inputs are a zipped bundle of LAMMPS-data files (types 1=Ba 2=Cu 3=O
+4=Y).
 """
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from warnings import warn
 
 from ase import Atoms
 from ase.filters import FrechetCellFilter
-from ase.io import read
-from janus_core.calculations.geom_opt import GeomOpt
+from ase.io import read, write
+from ase.optimize import FIRE, LBFGS
 import numpy as np
 import pytest
 
@@ -36,8 +37,13 @@ ANTISITES = ["Ba_Cu1", "Ba_Cu2", "Ba_Y", "Y_Ba", "Y_Cu1", "Y_Cu2", "Cu_Y", "Cu_B
 INTERSTITIALS = ["Oint1", "Oint2", "Oint3", "Oint4", "Oint5", "Oint6", "Oint7"]
 REFERENCES = ["O2", "Ba", "Cu", "Y"]
 
+# Relaxation protocol of arXiv:2511.22592: FIRE first (robust far from the minimum),
+# then LBFGS, within a total step budget. Cell relaxations that change the volume by
+# more than MAX_VOLUME_CHANGE are rejected, as the model has collapsed or exploded it.
 FMAX = 0.02
-MAX_ATTEMPTS = 3
+FIRE_STEPS = 100
+MAX_STEPS = 500
+MAX_VOLUME_CHANGE = 2.0
 
 
 def _read_struct(path: Path) -> Atoms:
@@ -63,7 +69,7 @@ def _read_struct(path: Path) -> Atoms:
 
 def _relax(atoms: Atoms, calc, prefix: Path, relax_cell: bool) -> None:
     """
-    Relax a structure and write its trajectory.
+    Relax a structure with FIRE then LBFGS, and write the relaxed structure.
 
     Parameters
     ----------
@@ -72,25 +78,47 @@ def _relax(atoms: Atoms, calc, prefix: Path, relax_cell: bool) -> None:
     calc
         Calculator to attach.
     prefix
-        File prefix for the written trajectory.
+        File prefix for the written structure.
     relax_cell
         Whether to relax the cell (True for host/references, False for defects).
+
+    Raises
+    ------
+    ValueError
+        If the energy is not finite, or a cell relaxation changes the volume by more
+        than ``MAX_VOLUME_CHANGE``. Nothing is written in that case, and any output
+        from an earlier run is removed.
     """
+    out_file = Path(f"{prefix}-traj.extxyz")
+    out_file.unlink(missing_ok=True)
+
     atoms.calc = copy(calc)
-    for _ in range(MAX_ATTEMPTS):
-        GeomOpt(
-            struct=atoms,
-            fmax=FMAX,
-            write_traj=True,
-            file_prefix=prefix,
-            filter_class=FrechetCellFilter if relax_cell else None,
-        ).run()
-        if np.abs(atoms.get_forces()).max() < FMAX:
-            return
-    warn(f"{prefix.name} not converged after {MAX_ATTEMPTS} attempts", stacklevel=2)
+    target = FrechetCellFilter(atoms) if relax_cell else atoms
+    initial_volume = atoms.get_volume()
+
+    opt = FIRE(target, logfile=None)
+    converged = opt.run(fmax=FMAX, steps=FIRE_STEPS)
+    if not converged and opt.nsteps < MAX_STEPS:
+        converged = LBFGS(target, logfile=None).run(
+            fmax=FMAX, steps=MAX_STEPS - opt.nsteps
+        )
+
+    energy = atoms.get_potential_energy()
+    if not np.isfinite(energy):
+        raise ValueError(f"{prefix.name}: non-finite energy {energy}")
+    ratio = atoms.get_volume() / initial_volume
+    if relax_cell and not 1 / MAX_VOLUME_CHANGE < ratio < MAX_VOLUME_CHANGE:
+        raise ValueError(
+            f"{prefix.name}: cell volume changed by a factor of {ratio:.2f}"
+        )
+    if not converged:
+        warn(f"{prefix.name} not converged within {MAX_STEPS} steps", stacklevel=2)
+
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    write(out_file, atoms)
 
 
-@pytest.mark.fast
+@pytest.mark.medium
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_ybco_defects(mlip: tuple[str, Any]) -> None:
     """
@@ -112,6 +140,15 @@ def test_ybco_defects(mlip: tuple[str, Any]) -> None:
         )
         / "YBCO_defects"
     )
+    inputs = (
+        ["perfect.data"]
+        + [f"ref_{ref}.data" for ref in REFERENCES]
+        + [f"vac_{d}.data" for d in VACANCIES]
+        + [f"anti_{d}.data" for d in ANTISITES]
+        + [f"int_{d}.data" for d in INTERSTITIALS]
+    )
+    if missing := [f for f in inputs if not (data_dir / f).is_file()]:
+        raise FileNotFoundError(f"Missing YBCO defect inputs in {data_dir}: {missing}")
 
     # perfect cell + references go in _energetics/
     energetics_dir = out_dir / "_energetics"
@@ -125,18 +162,16 @@ def test_ybco_defects(mlip: tuple[str, Any]) -> None:
         return
     host_cell = perfect.cell.array.copy()
 
-    # elemental references (for the chemical potentials)
+    # elemental references (for the chemical potentials); the O2 molecule stays in its
+    # fixed box, the bulk metals relax their cell
     for ref in REFERENCES:
         ref_file = data_dir / f"ref_{ref}.data"
-        if not ref_file.is_file():
-            warn(f"Missing reference {ref_file}", stacklevel=2)
-            continue
         try:
             _relax(
                 _read_struct(ref_file),
                 calc,
                 energetics_dir / f"ref_{ref}",
-                relax_cell=True,
+                relax_cell=ref != "O2",
             )
         except Exception as exc:
             warn(f"Reference {ref} failed for {model_name}: {exc}", stacklevel=2)
@@ -148,11 +183,7 @@ def test_ybco_defects(mlip: tuple[str, Any]) -> None:
         + [("int", d) for d in INTERSTITIALS]
     )
     for kind, name in defect_files:
-        struct_file = data_dir / f"{kind}_{name}.data"
-        if not struct_file.is_file():
-            warn(f"Missing defect {struct_file}", stacklevel=2)
-            continue
-        atoms = _read_struct(struct_file)
+        atoms = _read_struct(data_dir / f"{kind}_{name}.data")
         atoms.info["name"] = name
         atoms.info["defect_class"] = {
             "vac": "vacancy",
