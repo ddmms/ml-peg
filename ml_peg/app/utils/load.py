@@ -12,9 +12,11 @@ from dash.dcc import Graph
 import orjson
 
 from ml_peg.analysis.utils.utils import calc_metric_scores, get_table_style
+from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
 from ml_peg.app.utils.speed import speed_for_table_path
 from ml_peg.app.utils.utils import (
+    HIDE_COLUMN_WIDTH,
     apply_column_decimals,
     build_level_of_theory_warnings,
     calculate_column_widths,
@@ -22,6 +24,10 @@ from ml_peg.app.utils.utils import (
     clean_thresholds,
     clean_weights,
     drop_empty_model_rows,
+    hide_cell_conditional,
+    hide_column_spec,
+    hide_disabled_style,
+    hide_tooltips,
     is_numeric_column,
     none_to_nan,
 )
@@ -90,9 +96,9 @@ def rebuild_table(
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
-    # Hide models with no result in any metric column for this benchmark
-    # An empty row cannot currenrly gain data
-    data = drop_empty_model_rows(data)
+    # Hide models with no result, but keep them for partial filtering to recover
+    all_data = order_model_rows(data)
+    data = drop_empty_model_rows(all_data)
 
     model_name_map = dict(table_json.get("model_name_map") or {})
     thresholds = clean_thresholds(table_json.get("thresholds"))
@@ -191,6 +197,14 @@ def rebuild_table(
             }
         )
 
+    # Per-row "hide model" control, leftmost. Inserted after the loops above so
+    # it stays untyped and keeps a fixed width rather than a proportional share.
+    columns.insert(0, hide_column_spec())
+    style_cell_conditional.append(hide_cell_conditional())
+    total_column_width += HIDE_COLUMN_WIDTH
+    style_with_warnings = style_with_warnings + hide_disabled_style()
+    tooltip_rows = hide_tooltips(data, tooltip_rows)
+
     table = DataTable(
         data=data,
         # One fixed decimal count per column (e.g. 11.000 next to 0.355).
@@ -227,6 +241,7 @@ def rebuild_table(
         raise ValueError(f"No thresholds defined in table JSON: {filename}")
 
     table.thresholds = thresholds
+    table.all_data = all_data
     table.weights = weights
     table.description = description
     table.model_levels_of_theory = model_levels

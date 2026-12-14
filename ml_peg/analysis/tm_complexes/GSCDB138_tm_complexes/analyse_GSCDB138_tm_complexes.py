@@ -32,7 +32,7 @@ DATASETS = [
 ]
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_gscdb138() -> None:
     """Run transition metal complexes GSCDB138 test."""
     get_gscdb138_metrics(

@@ -476,6 +476,46 @@ sevennet-omni-mpa:
     model: "7net-omni"
     modal: "mpa"
 
+# Original SO3LR checkpoint; explicitly avoid the package's Tauri default.
+so3lr-v1:
+  module: so3lr
+  class_name: So3lrCalculator
+  device: auto
+  trained_on_dispersion: true
+  additional_supported_elements: ["H", "C", "N", "O", "F", "P", "S", "Cl"]
+  level_of_theory: PBE0+MBD
+  kwargs:
+    model: so3lr
+    calculate_stress: true
+    lr_cutoff: 12.0
+    dispersion_energy_cutoff_lr_damping: 2.0
+    # GLP cannot allocate a cell list for large dilute cells, and JAX miscompiles
+    # its minimum-image update, so use explicit images for periodic structures.
+    neighbor_backend: exact
+
+# Versioned public Tauri M checkpoint and ASE real-space defaults.
+so3lr-tauri-m-2606:
+  module: so3lr
+  class_name: So3lrCalculator
+  additional_supported_elements: [
+    "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si",
+    "P", "S", "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni",
+    "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo",
+    "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba",
+    "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
+    "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po",
+    "At",
+  ]
+  device: auto
+  trained_on_dispersion: true
+  level_of_theory: "PBE0+MBD(-NL) and ωB97M-V (production head 5)"
+  kwargs:
+    model: so3lr-tauri-m-2606
+    calculate_stress: true
+    neighbor_backend: exact
+    lr_cutoff: 12.0
+    dispersion_energy_cutoff_lr_damping: 2.0
+
 tace-oam-7m:
   module: tace.interface.ase
   class_name: TACEAseCalc
@@ -542,6 +582,19 @@ uma-s-1p1-omat:
     model_name: "uma-s-1p1"
     task_name: "omat"
 
+uma-s-1p1-omc:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  # Full checkpoint training datasets; the selected OMC task uses OMC25.
+  datasets: [OMAT, OMol25, OC20, OMC, ODAC25]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: PBE+D3
+  kwargs:
+    model_name: "uma-s-1p1"
+    task_name: "omc"
+
 uma-s-1p1-omol:
   module: fairchem.core
   class_name: FAIRChemCalculator
@@ -604,6 +657,20 @@ uma-s-1p2p1-omat:
   kwargs:
     model_name: "uma-s-1p2p1"
     task_name: "omat"
+    inference_settings: "nitro"
+
+uma-s-1p2p1-omc:
+  module: fairchem.core
+  class_name: FAIRChemCalculator
+  # Full checkpoint training datasets; the selected OMC task uses OMC25.
+  datasets: [OMAT, OMol25, OC20, OC22, OC25, OMC, ODAC25, OPoly26]
+  additional_supported_elements: ["Po", "At", "Rn", "Fr", "Ra", "Am", "Cm", "Bk", "Cf", "Es"]
+  device: "auto"
+  trained_on_dispersion: true
+  level_of_theory: PBE+D3
+  kwargs:
+    model_name: "uma-s-1p2p1"
+    task_name: "omc"
     inference_settings: "nitro"
 
 uma-s-1p2p1-omol:

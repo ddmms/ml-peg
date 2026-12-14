@@ -77,8 +77,8 @@ REF_ENERGIES = [
 @plot_parity(
     filename=OUT_PATH / "figure_rel_energies.json",
     title="Relative energies",
-    x_label="Predicted relative energy / eV",
-    y_label="Reference relative energy / eV",
+    x_label="Reference relative energy / eV",
+    y_label="Predicted relative energy / eV",
     hoverdata={
         "Composition": INFO["composition"],
         "Labels": LABELS,
@@ -207,7 +207,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 def test_oc157(metrics: dict[str, dict]) -> None:
     """
     Run OC157 test.

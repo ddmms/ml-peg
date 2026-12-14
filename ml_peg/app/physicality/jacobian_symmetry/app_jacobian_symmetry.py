@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dash import Dash, Input, Output, callback
+from dash.exceptions import PreventUpdate
 from dash.html import Div
 
 from ml_peg.app import APP_ROOT
@@ -12,6 +13,7 @@ from ml_peg.app.utils.build_callbacks import (
     plot_with_download_controls,
 )
 from ml_peg.app.utils.load import read_plot
+from ml_peg.app.utils.utils import is_hide_cell
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -105,6 +107,10 @@ def _register_clear_heatmap(table_id: str, plot_id: str) -> None:
         Div
             Empty div, clearing the placeholder.
         """
+        # This clears on any click, so without a guard hiding a model would also
+        # wipe the heatmap the user was reading.
+        if is_hide_cell(active_cell):
+            raise PreventUpdate
         return Div()
 
 

@@ -40,7 +40,7 @@ EV_TO_KCAL = units.mol / units.kcal
 
 RXN_IDS = tuple(range(1, 21))
 
-# Reference barriers in eV (Appendix B.5 of arXiv:2401.00096), from DFT (r2SCAN)
+# Reference barriers in eV (Appendix B.5 of arXiv:2401.00096), from DFT (PBE-D3(BJ))
 REF_BARRIERS_EV = {
     1: 1.7194,
     2: 1.9241,
@@ -72,8 +72,8 @@ REF_BARRIERS_KCAL = {
 @plot_parity(
     filename=OUT_PATH / "figure_reaction_barriers.json",
     title="CRBH20 Reaction Barriers",
-    x_label="Predicted Barrier (kcal/mol)",
-    y_label="Reference Barrier (kcal/mol)",
+    x_label="Reference Barrier (kcal/mol)",
+    y_label="Predicted Barrier (kcal/mol)",
     hoverdata={
         "Reaction ID": [str(rxn_id) for rxn_id in RXN_IDS],
     },

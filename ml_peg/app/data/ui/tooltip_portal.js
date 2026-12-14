@@ -3,7 +3,7 @@
  *
  * Dash renders the native tooltip (.dash-tooltip) inside the table's
  * .dash-spreadsheet-container, hence inside our .mlpeg-table-scroll wrapper. That
- * wrapper needs overflow-x:auto so a wide table (e.g. the MACE-POLAR-1 framework
+ * wrapper needs overflow-x:auto so a wide table (e.g. the MACE-POLAR-1 test suite
  * summary) scrolls inside its card rather than spanning the page — but per the
  * CSS Overflow spec, overflow-x:auto coerces overflow-y:visible to auto, so the
  * wrapper clips any tooltip that rises above / drops below a row. Worse, Dash
@@ -48,6 +48,7 @@
   var looping = false; // transient hover loop active?
   var hideTimer = null;
   var pinned = false; // click-pinned (persistent + interactive)?
+  var hoverDismissed = false; // wait for pointer movement after explicit dismissal
   var staleHtml = null; // content belonging to the cell we just left
   var staleFrames = 0;
 
@@ -200,10 +201,14 @@
   function pin(cell) {
     ensurePortal();
     var html = readTooltip(cell);
+    // The portal can overlap its own anchor, causing Dash to clear the native
+    // tooltip. Preserve content already displayed for this same cell only.
+    if (isBlank(html) && cell === anchorCell) html = currentHtml;
     if (isBlank(html)) return; // nothing to pin for this cell
     cancelHide();
     looping = false; // switch from the hover loop to event-based positioning
     pinned = true;
+    hoverDismissed = false;
     anchorCell = cell;
     lastRect = cell.getBoundingClientRect();
     setContent(html);
@@ -217,6 +222,9 @@
   function unpin() {
     if (!pinned) return;
     pinned = false;
+    // Hiding the card can expose another cell under a stationary pointer. The
+    // browser emits mouseover for it, which must not undo the explicit close.
+    hoverDismissed = true;
     portal.classList.remove("is-pinned");
     window.removeEventListener("scroll", reposition, true);
     window.removeEventListener("resize", reposition, true);
@@ -235,7 +243,7 @@
   }
 
   function onOver(e) {
-    if (pinned) return; // a pinned card owns the display
+    if (pinned || hoverDismissed) return; // explicit dismissal owns the display
     var cell = cellFrom(e.target, false);
     if (!cell) return;
     ensurePortal();
@@ -267,6 +275,13 @@
     // Clicks inside the card (text selection, links, the × button) never dismiss.
     if (portal && (e.target === portal || portal.contains(e.target))) return;
     var cell = cellFrom(e.target, true); // body cells only
+    // The control removes its own row, so a pinned card would outlive the
+    // model it names.
+    if (cell && cell.getAttribute("data-dash-column") === "hide") {
+      if (pinned) unpin();
+      else hide();
+      return;
+    }
     if (cell) {
       // Toggle off if the same cell is re-clicked; otherwise pin (or re-pin).
       if (pinned && cell === anchorCell) unpin();
@@ -289,6 +304,11 @@
     // Capture phase: the DataTable can stop propagation on its cells. We never
     // stop propagation ourselves, so Dash still receives clicks (detail plots).
     document.addEventListener("mouseover", onOver, true);
+    document.addEventListener("mousemove", function (e) {
+      if (!hoverDismissed) return;
+      hoverDismissed = false;
+      onOver(e); // movement inside the newly exposed cell needs no mouseover
+    }, true);
     document.addEventListener("mouseout", onOut, true);
     document.addEventListener("click", onClick, true);
     document.addEventListener("keydown", onKey, true);

@@ -32,3 +32,15 @@ td[data-dash-column="link"] a:hover {
 td[data-dash-column="link"] a:focus-visible {
     color: var(--mlpeg-accent-strong);
 }
+/* Colour alone is too quiet a cue on a 14px icon, and the ring that would
+   carry it is suppressed by Dash's
+   `.dash-table-container .dash-spreadsheet-container :focus {outline: none}`,
+   which outweighs theme.css's global one. Spelled out to outweigh it back. */
+.dash-table-container
+    .dash-spreadsheet-container
+    td[data-dash-column="link"]
+    a:focus-visible {
+    outline: 2px solid var(--mlpeg-accent-strong);
+    outline-offset: -2px;
+    border-radius: var(--radius-sm);
+}

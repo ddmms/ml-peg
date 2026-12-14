@@ -91,8 +91,8 @@ def get_structure_numbers() -> list[int]:
 @plot_parity(
     filename=OUT_PATH / "figure_bh9_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "Reaction": get_reaction_numbers(),
         "Structure": get_structure_numbers(),
@@ -193,7 +193,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_bh9_barriers(metrics: dict[str, dict]) -> None:
     """
     Run BH9 test.

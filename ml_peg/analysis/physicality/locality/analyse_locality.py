@@ -129,7 +129,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 def test_locality(metrics: dict[str, dict]) -> None:
     """
     Run locality analysis.
