@@ -328,7 +328,13 @@ structure the model does not hold is never merged with ones it does.
    0.3 Å RMSD (permutation- and inversion-aware). Matching is one to one, so
    it counts the reference structures that have a match: two found minima
    near the same DFT minimum recover it once. The pairing makes as many
-   matches as it can, then picks the closest.
+   matches as it can, then picks the closest. One reference saddle,
+   paracetamol's ts2_3_2, is so flat (curvature -0.0045 eV/Å²) that its
+   position along the reaction mode is uncertain by about 0.3 Å, the matching
+   radius itself: the four models that find most saddles sit 0.239 to
+   0.325 Å from it, three inside the radius and one just outside, so whether
+   it counts as recovered can turn on that uncertainty rather than on the
+   model.
 
 2. RMSD to the matched reference structure
 
@@ -361,10 +367,14 @@ structure the model does not hold is never merged with ones it does.
    Structures with the molecule's bonding, held by the model, further than
    0.3 Å from every reference structure, per reference structure. Divided by the reference
    count rather than by what the model found, so that finding more cannot
-   dilute it. The DFT minima are taken as complete, so extra minima are scored:
-   a model that adds them has a landscape DFT does not. Extra transition states
-   are not scored, since the reference landscape was built with a narrower
-   search than this one and some of them may be genuine DFT saddles it lacks.
+   dilute it. Neither is scored. The reference maps the low-energy landscape,
+   and a search can wander far above it: all ten of mace-omol's extra minima
+   come from one of its five salicylic acid searches, each a reference
+   conformer with the benzene ring bent into a boat, 4 to 5 eV above its lowest
+   minimum in its own energies. How many such structures a model turns up
+   depends on where its searches happen to go. Extra transition states may
+   also be genuine DFT saddles the reference lacks, as it was built with a
+   narrower search than this one.
 
 5. Off-reference minima
 
@@ -393,10 +403,12 @@ structure the model does not hold is never merged with ones it does.
    near it, counts as 0.34 Å, the row's *bad*, so a miss scores as a miss
    however far it is. Unlike item 2 this does not condition on success, so it
    does not flatter a model that found two structures precisely and missed the
-   rest. It is a mean rather than a median because, with about half the saddles
-   found, the median falls among the furthest found ones: over three runs of
-   the same searches it moved by up to 0.13 Å, the capped mean by at most
-   0.01 Å.
+   rest. It is a mean rather than a median. Every model measured misses a
+   third or more of the saddles, so the median falls among the furthest found
+   ones, or past half on the cap itself: over three runs of an earlier version
+   of these searches, scored
+   against Landscape17 v2, it moved by up to 0.13 Å, the capped mean by at
+   most 0.01 Å.
 
 8. Minima near-missed
 
@@ -411,13 +423,12 @@ Scoring
 -------
 
 The score weights saddles recovered, connectivity and the two nearest-structure
-distances by 1, minima recovered and distorted minima by 0.5, and extra minima
-by 0.25; the remaining columns are shown but not scored. Distorted and extra
-minima weigh less than the coverage rows because they measure what a model got
-wrong among what it found, and a model that finds little has little to get
-wrong: at equal weight, a model whose searches all crashed would outscore one
-that ran and found a fair share of the landscape. Extra minima weigh least, as
-how many a search turns up depends on how hard it looks. A model whose outputs are
+distances by 1, and minima recovered and distorted minima by 0.5; the remaining
+columns are shown but not scored. Distorted minima weigh less than the coverage
+rows because they measure what a model got wrong among what it found, and a
+model that finds little has little to get wrong: at equal weight, a model whose
+searches all crashed would outscore one that ran and found a fair share of the
+landscape. A model whose outputs are
 incomplete -- a search missing, one the protocol does not run, a file that
 cannot be read, or found structures the check step has not judged -- scores
 NaN on every metric, rather than being scored on the searches that happen to
@@ -427,15 +438,21 @@ The thresholds:
 
 * **Coverage** (minima and saddles recovered, connectivity). *Good* is 1, the
   whole reference, and *bad* is 0, what a model that finds nothing scores. No
-  model reaches 1 here: the search has a fixed budget, the same for every
-  model, and a model that agreed with DFT exactly would still miss reference
-  saddles that the search does not propose.
+  model reaches 1 on saddles or connectivity: the search has a fixed budget,
+  the same for every model, and a model that agreed with DFT exactly would
+  still miss reference saddles that the search does not propose. mace-omol,
+  trained at the reference's own level of theory, recovers all 29 minima but
+  43 of the 67 saddles.
 * **Distances** (nearest and matched RMSD). As for drift in the stationary
   points benchmark: *bad* is 0.34 Å, the separation of the closest two
   distinct reference minima, and *good* 0.01 Å. The matched RMSD cannot exceed
-  the 0.3 Å matching radius, which is its *bad*.
+  the 0.3 Å matching radius, which is its *bad*. A reference with nothing found
+  within 0.34 Å counts as 0.34 Å, and each of the five models measured misses
+  over a third of the saddles, so the nearest saddle distance is in large part
+  a second measure of saddle coverage.
 * **Extra structures.** *Good* is 0. *Bad* is 0.5, half as many extra
-  structures as the reference holds, a judgement call.
+  structures as the reference holds, a judgement call. Neither is scored
+  (item 4).
 * **Bonding and shape** (off-reference, distorted, near-missed). *Good* is 0,
   which every DFT structure satisfies, and *bad* 0.2, one in five, a judgement
   call.
@@ -456,7 +473,11 @@ The settings are fixed in ``calc_landscape_search.py``:
   rearrangement between copies can be searched for, which departs from the
   published runs.
 * Six neighbours is the furthest a reference saddle sits down the neighbour
-  list of the minima it joins. Because symmetry copies are kept, and topsearch
+  list of the minima it joins, counting a conformer and its mirror image as one
+  structure. The search's own comparison keeps mirror images apart, and under
+  it two of aspirin's saddles sit further down, eighth and tenth, so a search
+  over exactly the reference minima would not propose them. Because symmetry
+  copies are kept, and topsearch
   ranks neighbours by a distance under which a copy is zero away, copies take
   some of the six places: in mace-omol's searches the six nearest hold 2.4
   distinct structures on average in aspirin and 1.3 in paracetamol. Coverage

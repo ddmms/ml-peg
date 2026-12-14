@@ -29,8 +29,12 @@ each minimum is paired with its six nearest and that is the whole extent of the
 search. Six is the worst-case neighbour rank over the DFT reference -- the
 furthest a genuine reference saddle ever sits down the neighbour list of the
 minima it joins, reached in aspirin -- against the published setting of two.
+It counts a conformer and its mirror image as one structure. The search's own
+comparison keeps mirror images apart, and under it two of aspirin's saddles sit
+eighth and tenth, so a search over exactly the reference minima would not
+propose them.
 
-That rank counts distinct structures, and the search does not quite give it
+The rank also counts distinct structures, and the search does not quite give it
 six. It keeps symmetry copies of a minimum apart, so that a rearrangement
 between copies can be found as an ordinary edge, while topsearch ranks
 neighbours by a distance under which a copy is zero away. Copies of a minimum
@@ -138,7 +142,10 @@ SPIN = 1
 # and reordered to Landscape17's atom ordering.
 STARTS = 5
 NEIGHBOURS = 6
-# 100, which is what the published runs used and we find is enough to find all minima.
+# 100, which is what the published runs used. Against the reference, the four
+# models that find most of it miss only malonaldehyde's minimum 2, and only the
+# three that do not hold it apart from minimum 1: relaxed under them, it moves
+# 0.30 to 0.36 Å towards minimum 1. mace-omol finds all 29.
 BASIN_HOPPING_STEPS = 100
 # The random seed still varies between runs, so two searches from the same
 # conformer are not identical either.

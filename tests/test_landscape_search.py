@@ -294,7 +294,7 @@ def test_a_rerun_with_nothing_flagged_removes_the_old_file(
 # --- nearest-distance reporting -------------------------------------------
 # Recovery is a pass rate over a hard 0.3 A radius, so a reference missed by
 # 0.31 A and one missed by 3 A score the same. mace-mp-0a on paracetamol put
-# two of four reference minima at 0.308 and 0.352 A and scored zero, which
+# two of four reference minima at 0.305 and 0.350 A and scored zero, which
 # reads as total failure rather than as the systematic offset it is. These
 # cover reporting the distance alongside the count.
 
@@ -364,10 +364,10 @@ def test_near_miss_ignores_references_with_nothing_found() -> None:
 def test_the_paracetamol_near_misses_are_counted() -> None:
     """The case this measure exists for.
 
-    mace-mp-0a put two of paracetamol's four reference minima at 0.308 and
-    0.352 Å and matched none of the four, which reads as total failure.
+    mace-mp-0a put two of paracetamol's four reference minima at 0.305 and
+    0.350 Å and matched none of the four, which reads as total failure.
     """
-    assert _near_missed([0.308, 0.352, 0.586, 0.571]) == 2
+    assert _near_missed([0.305, 0.350, 0.631, 0.636]) == 2
 
 
 # --- classifying a found structure ------------------------------------------
@@ -1016,7 +1016,7 @@ def _hessian(
 @pytest.mark.parametrize(
     "eigenvalues",
     [
-        [-0.4588, -0.0012, 0.0583],  # the DFT reference's paracetamol ts0_1_0
+        [-0.4588, -0.0012, 0.0583],  # v2's DFT paracetamol ts0_1_0: 382x flatter
         [-0.5059, -0.0023, 0.1],
         [-0.2, 0.05, 0.1],
     ],
@@ -1904,7 +1904,7 @@ def test_every_metric_is_registered() -> None:
         "Extra saddles",
         "Distorted minima",
     } <= set(DEFAULT_THRESHOLDS)
-    assert DEFAULT_WEIGHTS["Extra minima"] == 0.25
+    assert DEFAULT_WEIGHTS["Extra minima"] == 0
     assert DEFAULT_WEIGHTS["Distorted minima"] == 0.5
     assert DEFAULT_WEIGHTS["Extra saddles"] == 0
 

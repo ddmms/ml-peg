@@ -1,4 +1,12 @@
 metrics:
+  # The three coverage fractions: Minima recovered, Saddles recovered and
+  # Connectivity preserved. good: 1, the whole reference. Unlike in the
+  # stationary points benchmark, no model reaches it on saddles or connectivity,
+  # and a perfect model of the reference would not either: the search has a fixed
+  # budget, the same for every model, and misses saddles it never proposes.
+  # mace-omol, trained at the reference's own level of theory, recovers all 29
+  # minima but 43 of the 67 saddles. bad: 0, what a model that finds nothing
+  # scores.
   Minima recovered:
     good: 1.0
     bad: 0.0
@@ -6,6 +14,11 @@ metrics:
     unit: fraction
     tooltip: "Fraction of the DFT minima found by a landscape built from scratch under the MLIP. Strongly dependent on the search settings, which are the same for every model. A minimum counts only if the model holds it as one: no atom with more than 0.01 eV/Å of force left, and no downhill direction steeper than 0.001 eV/Å² once translation and rotation are projected out."
     level_of_theory: ωB97M-V/def2-TZVPD
+  # The four matched RMSD rows. Not scored: taken over the matched pairs only, they
+  # would flatter a model that finds little and places it well; the two
+  # nearest-structure rows carry accuracy instead. good: 0.01 Å, a judgement call,
+  # as for drift in the stationary points benchmark. bad: 0.3 Å, the matching
+  # radius, which no matched pair exceeds.
   Matched minima RMSD (median):
     good: 0.01
     bad: 0.3
@@ -48,12 +61,18 @@ metrics:
     unit: fraction
     tooltip: "Fraction of 66 of the 67 reference transition states that the search both recovered and found joining the same two minima as in DFT, through any of its copies of the saddle. Taken over every reference rather than the recovered ones, so a model that finds few cannot score well on the few it finds. Both endpoints must be minima the model holds as such, and two different ones: where the reference records a saddle joining a minimum to itself, a rearrangement between symmetry-equivalent copies, the model is counted correct when its saddle joins two distinct copies of that minimum. Azobenzene's ts0_1_0 is left out: a descent from it that keeps its mirror plane stops on two other saddles, ts0_0_0 and ts1_1_0, symmetric bifurcation points short of the minima it is recorded as joining."
     level_of_theory: ωB97M-V/def2-TZVPD
+  # Extra minima and Extra saddles. good: 0. bad: 0.5, half as many extra
+  # structures as the reference holds, a judgement call. Neither is scored: the
+  # reference maps the low-energy landscape, and a search can wander far above it.
+  # mace-omol's ten extra minima all come from one of its five salicylic acid
+  # searches, each a reference conformer with the benzene ring bent into a boat,
+  # 4 to 5 eV above its lowest minimum in its own energies.
   Extra minima:
     good: 0.0
     bad: 0.5
-    weight: 0.25
+    weight: 0
     unit: fraction
-    tooltip: "Minima the model holds, with the molecule's bonding and no distorted bond, further than 0.3 Å from every DFT minimum, per DFT minimum. Divided by the reference count rather than by what the model found, so that finding more cannot dilute it. The DFT minima are taken as complete; a model that adds minima has a landscape DFT does not."
+    tooltip: "Minima the model holds, with the molecule's bonding and no distorted bond, further than 0.3 Å from every DFT minimum, per DFT minimum. Divided by the reference count rather than by what the model found, so that finding more cannot dilute it. Unscored: the reference maps the low-energy landscape, and a search can wander far above it, as one of mace-omol's salicylic acid searches did, finding ten conformers with the benzene ring bent, 4 to 5 eV up in its own energies."
     level_of_theory: ωB97M-V/def2-TZVPD
   Extra saddles:
     good: 0.0
@@ -62,6 +81,8 @@ metrics:
     unit: fraction
     tooltip: "First-order saddles the model holds, with the molecule's bonding and no distorted bond, further than 0.3 Å from every DFT transition state, per DFT transition state. Unscored: the reference landscape was built with a narrower search than this one, so some of these may be genuine DFT saddles it does not hold."
     level_of_theory: ωB97M-V/def2-TZVPD
+  # Off-reference minima, Distorted minima and Minima near-missed. good: 0, which
+  # every DFT minimum satisfies. bad: 0.2, one in five, a judgement call.
   Off-reference minima:
     good: 0.0
     bad: 0.2
@@ -83,6 +104,13 @@ metrics:
     unit: fraction
     tooltip: "Fraction of the DFT minima whose closest counterpart lies between the 0.3 Å matching radius and half as much again. Recovery above is a pass rate over a hard radius, so a reference missed by 0.31 Å scores the same as one missed by 3 Å; this row separates the two. A model with low recovery and a high value here is systematically displaced rather than failing to find the structures, which is a correctable offset."
     level_of_theory: ωB97M-V/def2-TZVPD
+  # The two nearest-structure distances, over every reference structure, each
+  # capped at bad. As for drift in the stationary points benchmark: bad: 0.34 Å
+  # separates the closest two distinct reference minima (paracetamol 2 and 3), and
+  # good: 0.01 Å is a judgement call. A reference with nothing found within
+  # 0.34 Å counts as 0.34 Å, and each of the five models measured misses over a
+  # third of the saddles, so Nearest saddle RMSD is in large part a second measure
+  # of saddle coverage.
   Nearest minima RMSD (capped mean):
     good: 0.01
     bad: 0.34

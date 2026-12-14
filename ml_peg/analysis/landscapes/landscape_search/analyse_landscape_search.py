@@ -142,8 +142,9 @@ UNMATCHABLE = 1.0e6
 # or with nothing found near it at all, counts as this far. The separation of
 # the closest two distinct reference minima, which is also those rows' *bad*,
 # so a miss scores as a miss however far it is. A mean rather than a median:
-# with about half the saddles found, the median falls among the furthest found
-# ones, and moves with them from run to run.
+# with a third or more of the saddles missed by every model measured, the median
+# falls among the furthest found ones, or past half on the cap itself, and moves
+# with them from run to run.
 NEAREST_CAP = 0.34
 # What a found structure is, best first; a group of copies is the best of its
 # members. GOOD is the molecule, at a stationary point of the kind it is
