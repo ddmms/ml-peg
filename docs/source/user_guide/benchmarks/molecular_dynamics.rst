@@ -9,11 +9,11 @@ Summary
 -------
 
 Performance in predicting self-diffusion in liquid metals compared to experimental
-measurements. Ideal crystal structures of about 1000 atoms are heated for 10 ps at
-1.5 times the measurement temperature in kelvin, followed by 20 ps equilibration
-and 50 ps production at the measurement temperature. These NPT stages use zero
+measurements. Ideal crystal structures of about 8000 atoms are heated for 10 ps at
+1.5 times the measurement temperature in kelvin, followed by 10 ps equilibration
+and 25 ps production at the measurement temperature. These NPT stages use zero
 external pressure, allowing the model density to differ from experiment.
-States sampled every 1 ps during production start 50 separate 1 ps NVE
+States sampled every 1 ps during production start 25 separate 1 ps NVE
 trajectories. All stages use a 2 fs timestep. The diffusion coefficient is
 computed by integrating the velocity autocorrelation function
 (VACF) using the Green–Kubo relation
@@ -32,7 +32,10 @@ For each element, the absolute natural logarithm of the model/reference diffusio
 ratio is averaged over temperatures, then equally over elements.
 
 The good target is set to :math:`\ln(1.05)`, corresponding to a 5% multiplicative
-deviation, comparable to typical experimental uncertainties except Al.
+deviation, comparable to typical experimental uncertainties (except Al) and
+the estimated residual finite-size bias. Using experimental viscosities, the
+Yeh–Hummer approximation [yeh2004]_ predicts a roughly 4–5% reduction in diffusion
+for these cells compared to the experimetal infinite bulk viscosities.
 The bad target is set to :math:`\ln(1.25)`, corresponding to a 25% multiplicative
 deviation and a factor-1.25 difference in the diffusion timescale.
 
@@ -70,6 +73,11 @@ Reference data (DOI):
 .. [tuckerman2015] Mark E. Tuckerman, *Statistical Mechanics: Theory and Molecular
    Simulation*. Oxford University Press (2015).
    ISBN 978-0-19-852526-4.
+
+.. [yeh2004] In-Chul Yeh and Gerhard Hummer, *System-Size Dependence of Diffusion
+   Coefficients and Viscosities from Molecular Dynamics Simulations with Periodic
+   Boundary Conditions*. J. Phys. Chem. B 108, 15873–15879 (2004).
+   DOI: 10.1021/jp0477147.
 
 
 Liquid densities
