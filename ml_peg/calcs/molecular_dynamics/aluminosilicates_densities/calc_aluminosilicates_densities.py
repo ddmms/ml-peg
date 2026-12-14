@@ -361,9 +361,17 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     return atoms
 
 
+# One frame per ps of the 20 ps production hold at 300 K, including the first frame.
+# It must match the number of frames the analysis requires.
+N_PRODUCTION_FRAMES = 21
+
+
 def _is_complete(path: Path) -> bool:
     """
-    Check that a final structure exists, is readable and is not marked as failed.
+    Check that a replica has a valid final structure and production trajectory.
+
+    The final structure must exist, be readable and not be marked as failed, and
+    the production trajectory must be readable and contain all its frames.
 
     Parameters
     ----------
@@ -375,10 +383,15 @@ def _is_complete(path: Path) -> bool:
     bool
         True if the replica is complete and can be skipped.
     """
-    if not path.exists():
+    trajectory = path.with_name(
+        path.name.replace("_quenched.xyz", "_03_hold_cold.extxyz")
+    )
+    if not path.exists() or not trajectory.exists():
         return False
     try:
-        return not read(path).info.get("failed", False)
+        if read(path).info.get("failed", False):
+            return False
+        return len(read(trajectory, ":")) == N_PRODUCTION_FRAMES
     except Exception:  # noqa: BLE001
         return False  # unreadable (e.g. truncated): treat as incomplete
 
