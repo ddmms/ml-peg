@@ -293,13 +293,14 @@ def test_log_md_matches_analysis_reader(tmp_path, caplog):
         "density": (2.0 / 1000.0 * AU_TO_G_L, "g/L"),
     }
 
-    values, units = read_properties_from_log(log_file, list(expected))
+    # mind that 'units' here would have shadowed the ase.units module!
+    values, property_units = read_properties_from_log(log_file, list(expected))
 
     for property_name in expected:
         assert np.isclose(values[property_name][0], expected[property_name][0])
         assert len(values[property_name]) == 1
         assert np.isfinite(values[property_name][0])
-        assert units[property_name] == expected[property_name][1]
+        assert property_units[property_name] == expected[property_name][1]
 
 
 # test the paritiy plot buildup
