@@ -243,6 +243,40 @@ def test_excluded_failure_can_reenter_summary(ready_page, page_errors):
     score(page, "summary-table", 0.85, "mace-mpa-0")
 
 
+def test_element_apply_waits_for_scores(ready_page, page_errors):
+    """Apply must disable locally even if the server cannot respond yet."""
+    page = ready_page
+    visit(page, "/")
+    page.locator("#element-filter-details summary").click()
+    page.get_by_role("button", name="O", exact=True).click()
+    held = []
+
+    def hold_filter(route):
+        """Hold one benchmark response and any server-side show request."""
+        data = route.request.post_data_json
+        if "element-filter.data" in data.get("changedPropIds", []) and (
+            "B1-table-computed-store.data" in data["output"]
+            or "element-filter-apply.disabled" in data["output"]
+        ):
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route("**/_dash-update-component*", hold_filter)
+    apply = page.locator("#element-filter-apply")
+    apply.click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held
+    expect(apply).to_be_disabled()
+    for route, response in held:
+        route.fulfill(response=response)
+    score(page, "summary-table", 0.7)
+    expect(apply).to_be_enabled()
+
+
 def test_element_filter_round_trip(ready_page, page_errors):
     """Excluding B2's element changes scoring, then clearing restores edits."""
     page = ready_page
@@ -979,6 +1013,21 @@ def test_threshold_edit_wins_over_delayed_reference_filter(ready_page, page_erro
     visit(page, "/")
     score(page, "summary-table", 0.9)
     score(page, "test-suite-summary-table", 0.9)
+
+
+def test_reference_search_headings(ready_page, page_errors):
+    """Filtering out trailing families removes their headings too."""
+    page = ready_page
+    page.locator("#reference-summary").click()
+    page.locator("#reference-picker").click()
+    headings = page.locator(".mlpeg-reference-heading")
+    families = ["GGA", "GGA + U", "Meta-GGA", "Unspecified"]
+    expect(headings).to_have_text(families)
+    search = page.locator(".dash-dropdown-search:visible")
+    search.fill("PBE")
+    expect(headings).to_have_text(["GGA", "GGA + U"])
+    search.clear()
+    expect(headings).to_have_text(families)
 
 
 def test_reference_selection(ready_page, page_errors):

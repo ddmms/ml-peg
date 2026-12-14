@@ -1378,8 +1378,11 @@ def register_filter_loading_callback() -> None:
     so the spinner is automatically scoped to the visible table. ``element-filter``
     only changes after "Apply", so the show callback does not run on initial load.
     """
-
-    @callback(
+    # A late server response could show the overlay after completion.
+    clientside_callback(
+        """function(filterData, overlayIds) {
+            return [overlayIds.map(() => "show"), true];
+        }""",
         Output(
             {"type": "filter-overlay", "index": ALL}, "display", allow_duplicate=True
         ),
@@ -1388,24 +1391,6 @@ def register_filter_loading_callback() -> None:
         State({"type": "filter-overlay", "index": ALL}, "id"),
         prevent_initial_call=True,
     )
-    def show_filter_loading(_filter_data, overlay_ids):
-        """
-        Show overlays and disable the "Apply" button when a filter is committed.
-
-        Parameters
-        ----------
-        _filter_data
-            Committed element filter; its change triggers this callback.
-        overlay_ids
-            Ids of the filter overlays currently in the layout.
-
-        Returns
-        -------
-        tuple
-            ``"show"`` for every present overlay and ``True`` to disable the
-            "Apply" button.
-        """
-        return ["show"] * len(overlay_ids), True
 
     @callback(
         Output(

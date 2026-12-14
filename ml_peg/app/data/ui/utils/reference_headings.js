@@ -8,6 +8,12 @@
         if (!wrapper) return false;
 
         function updateHeadings() {
+            // Dash can remove trailing options while keeping their headings.
+            for (const heading of wrapper.querySelectorAll(".mlpeg-reference-heading")) {
+                if (!heading.nextElementSibling?.matches(".dash-dropdown-option")) {
+                    heading.remove();
+                }
+            }
             let previousFamily;
             for (const option of wrapper.querySelectorAll(".dash-dropdown-option")) {
                 const family = option.querySelector("[data-reference-family]")
