@@ -24511,10 +24511,6 @@ tace = [
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'linux' and extra == 'extra-6-ml-peg-tace') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-dpa') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-mlipaudit') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace-cueq') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-tace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-mlipaudit' and extra == 'group-6-ml-peg-so3lr') or (extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'group-6-ml-peg-aimnet') or (extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet')" },
     { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'linux' and extra == 'extra-6-ml-peg-tace' and extra != 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-dpa') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-mlipaudit') or (extra == 'extra-6-ml-peg-aceff' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-mace-cueq') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-tace') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-dpa' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-mattersim') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-nequip') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-sevenn') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-uma') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-mace-cueq' and extra == 'extra-6-ml-peg-vivace') or (extra == 'extra-6-ml-peg-mlipaudit' and extra == 'group-6-ml-peg-so3lr') or (extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'extra-6-ml-peg-upet') or (extra == 'extra-6-ml-peg-uma' and extra == 'group-6-ml-peg-aimnet') or (extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet')" },
 ]
-topsearch = [
-    { name = "sella" },
-    { name = "topsearch" },
-]
 uma = [
     { name = "fairchem-core" },
 ]
@@ -24564,6 +24560,10 @@ thermal-conductivity = [
     { name = "phono3py" },
     { name = "phono3py-wte" },
 ]
+topsearch = [
+    { name = "sella" },
+    { name = "topsearch" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -24610,13 +24610,11 @@ requires-dist = [
     { name = "pyxtal", specifier = ">=1.1.3,<2" },
     { name = "scikit-learn", specifier = ">=1.7.2,<2" },
     { name = "scipy", specifier = ">=1,<1.17" },
-    { name = "sella", marker = "extra == 'topsearch'", specifier = "==2.6.0" },
     { name = "sevenn", marker = "extra == 'sevenn'", specifier = "==0.12.1" },
     { name = "simpoly", extras = ["vivace"], marker = "sys_platform != 'linux' and extra == 'vivace'", git = "https://github.com/microsoft/simpoly.git?rev=da100ad32d971214cf9343d9d853e8ce61604dc0" },
     { name = "simpoly", extras = ["vivace", "cuda13"], marker = "sys_platform == 'linux' and extra == 'vivace'", git = "https://github.com/microsoft/simpoly.git?rev=da100ad32d971214cf9343d9d853e8ce61604dc0" },
     { name = "tace", extras = ["eqx"], marker = "extra == 'tace'", specifier = "==0.2.4" },
     { name = "tensorpotential", marker = "extra == 'grace'", specifier = "==0.6.0" },
-    { name = "topsearch", marker = "extra == 'topsearch'", git = "https://github.com/VladCarare/topography-searcher?rev=v0.1.8" },
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'mace-cueq'", specifier = "==2.14.1" },
     { name = "torch", marker = "extra == 'tace'", specifier = ">=2.13" },
     { name = "torch-dftd", marker = "extra == 'd3'", specifier = "==0.5.1" },
@@ -24625,7 +24623,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.19.1,<1.0.0" },
     { name = "upet", marker = "extra == 'upet'", specifier = "==0.2.4" },
 ]
-provides-extras = ["aceff", "asemolec", "chgnet", "d3", "dpa", "grace", "mace", "mace-cueq", "mattersim", "mlipaudit", "nequip", "orb", "uma", "upet", "sevenn", "tace", "vivace", "topsearch"]
+provides-extras = ["aceff", "asemolec", "chgnet", "d3", "dpa", "grace", "mace", "mace-cueq", "mattersim", "mlipaudit", "nequip", "orb", "uma", "upet", "sevenn", "tace", "vivace"]
 
 [package.metadata.requires-dev]
 aimnet = [{ name = "aimnet", extras = ["ase"], git = "https://github.com/isayevlab/aimnetcentral.git?rev=ffcd6366d822b565a0fd65d53048750c0abad6bc" }]
@@ -24656,6 +24654,10 @@ so3lr = [{ name = "so3lr", marker = "python_full_version >= '3.12'", git = "http
 thermal-conductivity = [
     { name = "phono3py", specifier = ">=4.8.2,<5" },
     { name = "phono3py-wte", git = "https://github.com/MSimoncelli/phono3py-wte.git?rev=6463b233a350a842c5238a2efeade80428c99ecf" },
+]
+topsearch = [
+    { name = "sella", specifier = "==2.6.0" },
+    { name = "topsearch", git = "https://github.com/VladCarare/topography-searcher?rev=v0.1.8" },
 ]
 
 [[package]]

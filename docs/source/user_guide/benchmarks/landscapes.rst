@@ -16,8 +16,9 @@ Every benchmark here runs the model in float64. That is a requirement rather tha
 preference: the saddle search takes its curvature from finite differences of
 forces, which in float32 are dominated by noise.
 
-Every benchmark here needs topsearch and Sella, both in the ``topsearch`` extra
-(``uv sync --extra topsearch``), and is skipped without them. The saddle
+Every benchmark here needs topsearch and Sella, both in the ``topsearch``
+dependency group (``uv sync --group topsearch``), and is skipped without them.
+It is a group, not an extra, as the topsearch fork is not on PyPI. The saddle
 searches run in a process of their own, which loads the model again, and only
 that process imports Sella, because importing it reconfigures JAX for the whole
 process: float64, the CPU unless ``JAX_PLATFORMS`` is set, and a persistent

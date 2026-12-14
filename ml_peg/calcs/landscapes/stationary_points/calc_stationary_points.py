@@ -49,12 +49,12 @@ from ml_peg.calcs.utils.utils import download_github_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
-pytest.importorskip("topsearch", reason="Please install the `topsearch` extra")
+pytest.importorskip("topsearch", reason="Please install the `topsearch` group")
 # Sella is looked for here but imported only in the process the saddle searches
 # run in (see ``_run_in_fresh_process``): importing it reconfigures JAX for the
 # whole process, and a pytest session runs every benchmark, JAX models included.
 if find_spec("sella") is None:
-    pytest.skip("Please install the `topsearch` extra", allow_module_level=True)
+    pytest.skip("Please install the `topsearch` group", allow_module_level=True)
 
 from topsearch.data.coordinates import MolecularCoordinates  # noqa: E402
 from topsearch.data.kinetic_transition_network import (  # noqa: E402
