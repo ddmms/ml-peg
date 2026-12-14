@@ -1,12 +1,18 @@
+# Thresholds are set from the reference, G.-X. Zhang et al., New J. Phys. 20, 063020
+# (2018). Bad, 1.0 eV/atom: the error of LDA for these 25 elements (0.92 eV/atom from
+# experiment, 0.95 eV/atom from PBE). Good for MAE (PBE), 0.05 eV/atom: close to the
+# 0.03 eV/atom by which all-electron codes differ in PBE cohesive energies. Good for
+# MAE (Experimental), 0.25 eV/atom: the error of PBE itself from experiment for these
+# elements (0.23 eV/atom).
 metrics:
   MAE (PBE):
-    good: 0.0
+    good: 0.05
     bad: 1.0
     unit: eV/atom
     tooltip: "Mean Absolute Error of cohesive energies compared to PBE"
     level_of_theory: PBE
   MAE (Experimental):
-    good: 0.0
+    good: 0.25
     bad: 1.0
     unit: eV/atom
     tooltip: "Mean Absolute Error of cohesive energies compared to experiment"
@@ -17,3 +23,4 @@ metrics:
     unit: null
     weight: 0
     tooltip: "Number of bulk relaxations that did not converge. These are still included in the MAEs. Not scored"
+    level_of_theory: PBE

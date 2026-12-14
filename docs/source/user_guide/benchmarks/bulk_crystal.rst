@@ -1296,12 +1296,25 @@ Metrics
 
    Mean absolute error (MAE) between predicted and experimental cohesive energies.
 
+   The experimental values include zero-point energy and spin-orbit coupling, which
+   the PBE values do not. The two references differ by 0.23 eV/atom on average, and by
+   0.99 eV/atom for Pb.
+
 3. Unconverged relaxations
 
    Number of bulk relaxations that did not reach the force threshold. These elements
    are still included in metrics 1 and 2: a crystal above its minimum underestimates
    the cohesive energy, so the error already counts against the model. Not included in
    the score.
+
+**Score thresholds**
+
+The thresholds in ``metrics.yml`` are set from the reference. The bad threshold of both
+MAEs, 1.0 eV/atom, is the error of LDA for these 25 elements: 0.92 eV/atom from
+experiment, and 0.95 eV/atom from PBE. The good MAE (PBE), 0.05 eV/atom, is close to
+the 0.03 eV/atom by which all-electron codes differ in PBE cohesive energies. The good
+MAE (Experimental), 0.25 eV/atom, is the error of PBE itself from experiment for these
+elements (0.23 eV/atom), so that a model reproducing PBE exactly scores 1 for both.
 
 Benchmark speed
 ---------------
@@ -1320,4 +1333,5 @@ Reference data:
 * G.-X. Zhang, A. M. Reilly, A. Tkatchenko and M. Scheffler. Performance of various
   density-functional approximations for cohesive properties of 64 bulk solids. New J.
   Phys. 2018 20 063020
-* PBE (all-electron, without zero-point correction) and experiment (0 K)
+* PBE (all-electron, without zero-point correction) and experiment (0 K, from C.
+  Kittel, Introduction to Solid State Physics, 7th edition)
