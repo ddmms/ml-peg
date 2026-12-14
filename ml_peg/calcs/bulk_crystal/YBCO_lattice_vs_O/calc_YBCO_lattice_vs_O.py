@@ -13,9 +13,9 @@ from pathlib import Path
 from typing import Any
 from warnings import warn
 
-from ase.io import read
-from janus_core.calculations.geom_opt import GeomOpt
-import numpy as np
+from ase.filters import FrechetCellFilter
+from ase.io import read, write
+from ase.optimize import FIRE, LBFGS
 import pytest
 from tqdm import tqdm
 
@@ -35,8 +35,10 @@ REPS = (4, 4, 2)
 # Oxygen contents 6.00 .. 7.00.
 CONCENTRATIONS = [round(6.0 + 0.1 * i, 2) for i in range(11)]
 
+# Relaxation protocol of arXiv:2511.22592: FIRE first, then LBFGS to converge.
 FMAX = 0.01
-MAX_ATTEMPTS = 3
+FIRE_STEPS = 300
+LBFGS_STEPS = 2000
 
 
 @pytest.mark.fast
@@ -63,6 +65,9 @@ def test_ybco_lattice_vs_O(mlip: tuple[str, Any]) -> None:  # noqa: N802
 
     for conc in tqdm(CONCENTRATIONS, desc=f"YBCO lattice {model_name}"):
         struct_file = data_dir / f"YBCO{conc:.2f}.data"
+        # a failed rerun must not leave an earlier result to be analysed
+        out_file = OUT_PATH / model_name / f"YBCO{conc:.2f}-traj.extxyz"
+        out_file.unlink(missing_ok=True)
         if not struct_file.is_file():
             warn(f"Missing input structure {struct_file}", stacklevel=2)
             continue
@@ -84,21 +89,15 @@ def test_ybco_lattice_vs_O(mlip: tuple[str, Any]) -> None:  # noqa: N802
             atoms.info.setdefault("spin", 1)
 
             atoms.calc = copy(calc)
-            for _ in range(MAX_ATTEMPTS):
-                # GeomOpt relaxes the cell by default
-                GeomOpt(
-                    struct=atoms,
-                    fmax=FMAX,
-                    write_traj=True,
-                    file_prefix=OUT_PATH / model_name / f"YBCO{conc:.2f}",
-                ).run()
-                if np.abs(atoms.get_forces()).max() < FMAX:
-                    break
-            else:
-                warn(
-                    f"YBCO{conc:.2f} not converged after {MAX_ATTEMPTS} attempts "
-                    f"for {model_name}",
-                    stacklevel=2,
+            cell_filter = FrechetCellFilter(atoms)
+            converged = FIRE(cell_filter, logfile=None).run(fmax=FMAX, steps=FIRE_STEPS)
+            if not converged:
+                converged = LBFGS(cell_filter, logfile=None).run(
+                    fmax=FMAX, steps=LBFGS_STEPS
                 )
+            if not converged:
+                warn(f"YBCO{conc:.2f} not converged for {model_name}", stacklevel=2)
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            write(out_file, atoms)
         except Exception as exc:
             warn(f"Error relaxing YBCO{conc:.2f} for {model_name}: {exc}", stacklevel=2)
