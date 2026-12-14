@@ -89,7 +89,10 @@ def read_properties_from_log(
 
             try:
                 time_ps = float(items[indices["t"] + 1])
-                if time_ps <= last_time_ps:
+                # we disregard duplicate timesteps. As a NaN timestep
+                # can bypass this check, we need to test for that as
+                # well.
+                if not np.isfinite(time_ps) or time_ps <= last_time_ps:
                     continue
 
                 row = {name: float(items[indices[name] + 1]) for name in property_names}
