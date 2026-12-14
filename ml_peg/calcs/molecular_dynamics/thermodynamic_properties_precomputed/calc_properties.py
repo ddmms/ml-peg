@@ -135,8 +135,13 @@ def test_thermodynamic_properties_precomputed(
             pytest.skip(f"No precomputed results are available for {model_name}")
         return
 
+    # Unlike the live benchmark, which runs a selected subset by default,
+    # the precomputed benchmark requires an explicit selection.
     if cas is None:
-        pytest.skip("Pass --cas with a CAS number or 'all'")
+        pytest.skip(
+            "No default CAS subset for precomputed results. "
+            "Pass --cas with a CAS number or 'all'."
+        )
 
     if not stage_precomputed_results(
         model_name=model_name,

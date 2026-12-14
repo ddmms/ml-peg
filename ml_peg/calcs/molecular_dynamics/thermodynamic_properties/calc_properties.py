@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from ml_peg.calcs.molecular_dynamics.thermodynamic_properties.utils import (
+    get_available_cas,
     get_config_path,
 )
 from ml_peg.models import current_models
@@ -296,7 +297,7 @@ def run_md(
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_thermodynamic_properties(
     mlip: tuple[str, Any],
-    cas: str,
+    cas: str | None,
     total_md_steps: int,
     traj_interval: int,
     log_interval: int,
@@ -317,6 +318,13 @@ def test_thermodynamic_properties(
     log_interval
         Log dumping interval.
     """
+    if cas is None or cas == "default":
+        cas_numbers = sorted(DEFAULT_SELECTED_CAS)
+    elif cas == "all":
+        cas_numbers = get_available_cas()
+    else:
+        cas_numbers = [cas]
+
     # Download shared input configurations
     data_path = get_config_path()
 
@@ -329,47 +337,47 @@ def test_thermodynamic_properties(
     out_dir.mkdir(exist_ok=True, parents=True)
 
     config_files = {}
-    available_cas = {}
-    system_name = {}
-    input_xyz_path = {}
 
-    temp = None
-    # Check files and setup some labels
     for phase in ["gas", "liq"]:
-        config_files[phase] = sorted(
-            (data_path / "equilibrated_structures_xyz").glob("*-" + phase + ".xyz")
-        )
-        available_cas[phase] = [
-            f.name.removesuffix("-" + phase + ".xyz") for f in config_files[phase]
-        ]
-        assert cas in available_cas[phase], (
-            "CAS number not available in " + phase + " database:" + cas
-        )
-        input_xyz_path[phase] = config_files[phase][
-            np.where(np.asarray(available_cas[phase]) == cas)[0][0]
-        ]
-        system_name[phase] = input_xyz_path[phase].stem
-        if phase == "liq":  # temperature is stored only in the liquid phase configs
-            temp = float(read(input_xyz_path[phase]).info["exp_temperature"])
+        config_files[phase] = {
+            f.name.removesuffix(f"-{phase}.xyz"): f
+            for f in (data_path / "equilibrated_structures_xyz").glob(f"*-{phase}.xyz")
+        }
 
-        copy2(input_xyz_path[phase], out_dir / f"{system_name[phase]}.xyz")
+    for cas in cas_numbers:
+        system_name = {}
+        input_xyz_path = {}
 
-    if type(temp) is not float:
-        raise ValueError("The temperature has not been assigned.")
+        # reset the temperature for every molecule
+        temp = None
+        # Check files and setup some labels
+        for phase in ["gas", "liq"]:
+            assert cas in config_files[phase], (
+                f"CAS number not available in {phase} database: {cas}"
+            )
+            input_xyz_path[phase] = config_files[phase][cas]
+            system_name[phase] = input_xyz_path[phase].stem
 
-    # Run the simulations
-    for phase in ["gas", "liq"]:
-        atoms = read(input_xyz_path[phase])
-        traj_file = out_dir / f"{system_name[phase]}.traj"
-        log_file = out_dir / f"{system_name[phase]}.log"
-        run_md(
-            atoms,
-            temp,
-            calc,
-            total_md_steps,
-            traj_file,
-            traj_interval,
-            log_file,
-            log_interval,
-            phase,
-        )
+            if phase == "liq":  # temperature is stored only in the liquid phase configs
+                temp = float(read(input_xyz_path[phase]).info["exp_temperature"])
+            copy2(input_xyz_path[phase], out_dir / f"{system_name[phase]}.xyz")
+
+        if type(temp) is not float:
+            raise ValueError("The temperature has not been assigned.")
+
+        # Run the simulations
+        for phase in ["gas", "liq"]:
+            atoms = read(input_xyz_path[phase])
+            traj_file = out_dir / f"{system_name[phase]}.traj"
+            log_file = out_dir / f"{system_name[phase]}.log"
+            run_md(
+                atoms,
+                temp,
+                calc,
+                total_md_steps,
+                traj_file,
+                traj_interval,
+                log_file,
+                log_interval,
+                phase,
+            )
