@@ -77,13 +77,14 @@ from tqdm.auto import tqdm
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
     DATA_URI,
     _model_hessian,
+    _run_in_fresh_process,
     _SellaSaddleSearch,
 )
 from ml_peg.calcs.utils.utils import chdir, download_github_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
-pytest.importorskip("topsearch", reason="Please install the `topsearch` extra")
+pytest.importorskip("topsearch", reason="Please install the `topsearch` group")
 
 from topsearch.data.coordinates import MolecularCoordinates  # noqa: E402
 from topsearch.data.kinetic_transition_network import (  # noqa: E402
@@ -703,17 +704,34 @@ def test_landscape_search(mlip: tuple[str, Any]) -> None:
     independent, so the wall time is a scheduling question rather than a
     floor.
 
+    The searches run in a process of their own, which builds the model's
+    calculator again, so that Sella is never imported into this one (see
+    ``_run_in_fresh_process``).
+
     Parameters
     ----------
     mlip
         Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
     """
-    model_name, model = mlip
+    _run_in_fresh_process(_landscape_search, *mlip, _starts_dir())
+
+
+def _landscape_search(model_name: str, model: Any, starts_dir: Path) -> None:
+    """
+    Search each molecule's landscape, for ``test_landscape_search``.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model, which names its output folder.
+    model
+        Model from the registry, whose calculator is built here.
+    starts_dir
+        Directory holding the starting conformers (see ``_starts_dir``).
+    """
     calc = model.get_calculator(precision="high")
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
-
-    starts_dir = _starts_dir()
 
     for molecule in MOLECULES:
         # One file per start, not one per molecule. The searches are

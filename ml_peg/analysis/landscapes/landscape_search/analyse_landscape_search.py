@@ -90,7 +90,7 @@ from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
-pytest.importorskip("topsearch", reason="Please install the `topsearch` extra")
+pytest.importorskip("topsearch", reason="Please install the `topsearch` group")
 
 from topsearch.data.coordinates import MolecularCoordinates  # noqa: E402
 from topsearch.data.kinetic_transition_network import (  # noqa: E402

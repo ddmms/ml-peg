@@ -2340,6 +2340,39 @@ def _broken_model() -> _ToyModel:
     return _ToyModel(_BrokenCalculator(epsilon=LJ_EPSILON))
 
 
+def test_the_search_runs_in_a_fresh_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    The landscape search hands its model and starts to a fresh process.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+
+    def search(model_name: str, model: object, starts_dir: Path) -> None:
+        """Stand in for the search, which must not run in this process."""
+        raise AssertionError("the search ran in this process")
+
+    calls = []
+    monkeypatch.setattr(calc_landscape_search, "_landscape_search", search)
+    monkeypatch.setattr(calc_landscape_search, "_starts_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        calc_landscape_search,
+        "_run_in_fresh_process",
+        lambda function, *args: calls.append((function, args)),
+    )
+    model = object()
+
+    calc_landscape_search.test_landscape_search((TOY, model))
+
+    assert calls == [(search, (TOY, model, tmp_path))]
+
+
 @pytest.fixture
 def out_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """
@@ -2369,6 +2402,13 @@ def out_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
     monkeypatch.setattr(calc_landscape_search, "OUT_PATH", tmp_path / "outputs")
     monkeypatch.setattr(calc_landscape_search, "_starts_dir", lambda: starts_dir)
+    # The search runs in this process rather than a fresh one, so that the
+    # stubs set here reach it.
+    monkeypatch.setattr(
+        calc_landscape_search,
+        "_run_in_fresh_process",
+        lambda function, *args: function(*args),
+    )
     molecule_entry = calc_landscape_search._Molecule(TOY, TOY, f"{TOY}.xyz")
     monkeypatch.setattr(calc_landscape_search, "MOLECULES", (molecule_entry,))
     return tmp_path / "outputs" / TOY
