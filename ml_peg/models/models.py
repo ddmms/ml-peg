@@ -39,7 +39,7 @@ DeviceType = Literal["auto", "cpu", "cuda"]
 #: Keys read from a model's `dispersion_kwargs`. `label` is used to name
 #: dispersion-corrected models, the rest by `SumCalc.add_d3_calculator`.
 DISPERSION_KWARGS = frozenset(
-    {"device", "damping", "xc", "dtype", "cutoff", "label", "use_fast_d3"},
+    {"device", "damping", "xc", "dtype", "cutoff", "label"},
 )
 
 #: Calculators that each `class_name` forwards its `**kwargs` to, whose arguments
@@ -669,20 +669,14 @@ class SumCalc:
         from ase import units
         from ase.calculators.mixing import SumCalculator
         import torch
-        from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
-        calc_cls, default_device = TorchDFTD3Calculator, "cpu"
-        if self.dispersion_kwargs.get("use_fast_d3", False):
-            from ml_peg.models.fast_d3 import FastTorchDFTD3Calculator
-
-            calc_cls = FastTorchDFTD3Calculator
-            default_device = "cuda" if torch.cuda.is_available() else "cpu"
+        from ml_peg.models.d3 import SlabNeighbourListD3Calculator
 
         if not isinstance(calcs, list):
             calcs = [calcs]
 
-        d3_calc = calc_cls(
-            device=self.dispersion_kwargs.get("device", default_device),
+        d3_calc = SlabNeighbourListD3Calculator(
+            device=self.dispersion_kwargs.get("device", "cpu"),
             damping=self.dispersion_kwargs.get("damping", "bj"),
             xc=self.dispersion_kwargs.get("xc", "pbe"),
             dtype=getattr(torch, self.dispersion_kwargs.get("dtype", "float32")),

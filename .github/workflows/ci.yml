@@ -157,7 +157,7 @@ jobs:
         run: uv sync --extra mace --extra d3
 
       - name: Run D3 tests
-        run: uv run --no-sync pytest tests/test_fast_d3.py
+        run: uv run --no-sync pytest tests/test_d3.py
 
   so3lr:
     runs-on: ubuntu-latest

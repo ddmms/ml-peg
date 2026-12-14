@@ -1,11 +1,13 @@
-"""Tests for the opt-in fast D3 calculator."""
+"""Tests for the D3 calculator's partially periodic neighbour list."""
 
 from __future__ import annotations
 
 import os
 
 from ase.build import bulk, fcc111, molecule
+from ase.calculators.mixing import SumCalculator
 from ase.io import read
+from ase.units import Bohr
 import numpy as np
 import pytest
 
@@ -47,38 +49,68 @@ def _molecule():
 
 @pytest.fixture
 def matscipy_calls(monkeypatch):
-    """Record calls to matscipy's neighbour list from the fast D3 calculator."""
-    from ml_peg.models import fast_d3
+    """Record calls to matscipy's neighbour list from the D3 calculator."""
+    from ml_peg.models import d3
 
     calls = []
-    original = fast_d3.neighbour_list
+    original = d3.neighbour_list
 
     def spy(*args, **kwargs):
         calls.append(kwargs)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(fast_d3, "neighbour_list", spy)
+    monkeypatch.setattr(d3, "neighbour_list", spy)
     return calls
 
 
-@pytest.mark.parametrize("make_atoms", [_slab, _slab_outside, _bulk])
-def test_fast_d3_edges_match_torch_dftd(make_atoms, matscipy_calls):
-    """Test the matscipy neighbour list matches torch-dftd's own."""
+def _partially_periodic(atoms) -> bool:
+    """Return whether some, but not all, cell vectors are periodic."""
+    return any(atoms.pbc) and not all(atoms.pbc)
+
+
+def _assert_d3_matches_torch_dftd(atoms, dtype: str = "float32") -> None:
+    """Assert ML-PEG's D3 matches torch-dftd, exactly unless partially periodic."""
+    import torch
+    from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
+
+    plain = TorchDFTD3Calculator(
+        device="cpu",
+        damping="bj",
+        xc="pbe",
+        dtype=getattr(torch, dtype),
+        cutoff=40.0 * Bohr,
+    )
+    results = []
+    for calc in (
+        SumCalculator([plain]),
+        SumCalc(dispersion_kwargs={"dtype": dtype}).add_d3_calculator([]),
+    ):
+        atoms.calc = calc
+        results.append((atoms.get_potential_energy(), atoms.get_forces()))
+
+    atol = 1e-5 if _partially_periodic(atoms) else 0.0
+    for ref, value in zip(*results, strict=True):
+        np.testing.assert_allclose(value, ref, rtol=0, atol=atol)
+
+
+@pytest.mark.parametrize("make_atoms", [_slab, _slab_outside])
+def test_d3_slab_edges_match_torch_dftd(make_atoms, matscipy_calls):
+    """Test the matscipy neighbour list matches torch-dftd's ASE fallback."""
     import torch
     from torch_dftd.functions.edge_extraction import calc_edge_index
 
-    from ml_peg.models.fast_d3 import FastTorchDFTD3Calculator
+    from ml_peg.models.d3 import SlabNeighbourListD3Calculator
 
     atoms = make_atoms()
     pos = torch.tensor(atoms.positions)
     cell = torch.tensor(atoms.cell.array)
     pbc = torch.tensor(atoms.pbc)
 
-    fast = FastTorchDFTD3Calculator(cutoff=8.0, dtype=torch.float64)
+    calc = SlabNeighbourListD3Calculator(cutoff=8.0, dtype=torch.float64)
     edges = []
     for edge_index, shifts in (
         calc_edge_index(pos, cell, pbc, cutoff=8.0, bidirectional=True),
-        fast._calc_edge_index(pos, cell, pbc),
+        calc._calc_edge_index(pos, cell, pbc),
     ):
         pairs = np.column_stack([edge_index.T.numpy(), shifts.numpy()])
         edges.append({tuple(pair) for pair in np.rint(pairs).astype(int)})
@@ -89,18 +121,11 @@ def test_fast_d3_edges_match_torch_dftd(make_atoms, matscipy_calls):
 
 
 @pytest.mark.parametrize("make_atoms", [_slab, _slab_outside, _bulk, _molecule])
-def test_fast_d3_matches_default(make_atoms, matscipy_calls):
-    """Test fast and default D3 give the same energy and forces on the CPU."""
-    results = []
-    for fast in (False, True):
-        model = SumCalc(dispersion_kwargs={"device": "cpu", "use_fast_d3": fast})
-        atoms = make_atoms()
-        atoms.calc = model.add_d3_calculator([])
-        results.append((atoms.get_potential_energy(), atoms.get_forces()))
-
-    assert bool(matscipy_calls) == any(make_atoms().pbc)
-    assert results[1][0] == pytest.approx(results[0][0], abs=1e-5)
-    np.testing.assert_allclose(results[1][1], results[0][1], rtol=0, atol=1e-5)
+def test_d3_matches_torch_dftd(make_atoms, matscipy_calls):
+    """Test D3 matches torch-dftd, exactly unless the cell is partially periodic."""
+    atoms = make_atoms()
+    _assert_d3_matches_torch_dftd(atoms)
+    assert bool(matscipy_calls) == _partially_periodic(atoms)
 
 
 def _download(key: str, filename: str):
@@ -143,18 +168,10 @@ def _x23():
 
 
 @pytest.mark.parametrize("load", [_wiggle150, _copper_water, _x23])
-def test_fast_d3_matches_default_on_benchmarks(load, matscipy_calls):
-    """Test fast and default D3 agree on benchmark inputs, in float64 on the CPU."""
+def test_d3_matches_torch_dftd_on_benchmarks(load, matscipy_calls):
+    """Test D3 matches torch-dftd on benchmark inputs, in float64."""
     structures = load()
     for atoms in structures:
-        results = []
-        for fast in (False, True):
-            kwargs = {"device": "cpu", "dtype": "float64", "use_fast_d3": fast}
-            atoms.calc = SumCalc(dispersion_kwargs=kwargs).add_d3_calculator([])
-            results.append((atoms.get_potential_energy(), atoms.get_forces()))
-        # Molecules keep torch-dftd's own neighbour list, so must match exactly
-        atol = 1e-5 if any(atoms.pbc) else 0.0
-        assert results[1][0] == pytest.approx(results[0][0], abs=atol)
-        np.testing.assert_allclose(results[1][1], results[0][1], rtol=0, atol=atol)
+        _assert_d3_matches_torch_dftd(atoms, "float64")
 
-    assert bool(matscipy_calls) == any(structures[0].pbc)
+    assert bool(matscipy_calls) == _partially_periodic(structures[0])

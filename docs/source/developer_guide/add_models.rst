@@ -214,13 +214,9 @@ The common fields are:
       defaulting to ``D3``. It has no effect on the correction applied, so only
       set it if the name should differ from the calculation.
 
-   ``use_fast_d3``
-      Opt-in, default ``false``. Builds periodic D3 neighbour lists with matscipy
-      instead of torch-dftd's ASE fallback for partially periodic cells such as
-      ``pbc=(True, True, False)``, which can dominate the cost of slab MD, and runs
-      D3 on CUDA when available unless ``device`` is set. The neighbour list is
-      identical, so energies and forces agree to float32 round-off (~1e-5 eV), but
-      are not bitwise reproducible on CUDA.
+   For partially periodic cells such as slabs, the D3 neighbour list is built
+   with matscipy, which gives the same pairs as torch-dftd's ASE fallback but is
+   much faster; nothing else changes.
 
    No correction is added when ``trained_on_dispersion`` is ``true``, so setting
    anything but ``label`` alongside it warns.
