@@ -143,6 +143,7 @@ please add it to this table when making a pull request for your benchmark or mod
 
 **Benchmarks** (``ml_peg/analysis/<category>/<benchmark>/metrics.yml``)
 
+- ``B3LYP-D3/TZVP``
 - ``PBE``
 - ``PBE+D3``
 - ``optB88-vdW``
