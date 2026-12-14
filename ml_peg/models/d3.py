@@ -10,10 +10,10 @@ from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
 class SlabNeighbourListD3Calculator(TorchDFTD3Calculator):
     """
-    TorchDFTD3Calculator that builds partially periodic neighbour lists with matscipy.
+    TorchDFTD3Calculator that builds slab neighbour lists with matscipy.
 
-    torch-dftd falls back to the slow ASE neighbour list for partially periodic cells
-    (e.g. slabs), so the same ``(i, j, S)`` edges are built with matscipy instead.
+    torch-dftd falls back to the slow ASE neighbour list for slabs periodic in x and y,
+    so the same ``(i, j, S)`` edges are built with matscipy instead.
     """
 
     def _calc_edge_index(
@@ -40,12 +40,11 @@ class SlabNeighbourListD3Calculator(TorchDFTD3Calculator):
             Edge indices, shape ``(2, n_edges)``, and the number of cell vectors
             crossed by each edge, shape ``(n_edges, 3)``.
         """
-        # Only partially periodic cells reach torch-dftd's ASE fallback
+        # Only slabs periodic in x and y use matscipy; the rest is torch-dftd's
         if (
             cell is None
             or pbc is None
-            or bool(pbc.all())
-            or not bool(pbc.any())
+            or pbc.tolist() != [True, True, False]
             or not self.bidirectional
             or len(pos) == 0
             or abs(torch.linalg.det(cell.double())) < 1e-12

@@ -214,9 +214,9 @@ The common fields are:
       defaulting to ``D3``. It has no effect on the correction applied, so only
       set it if the name should differ from the calculation.
 
-   For partially periodic cells such as slabs, the D3 neighbour list is built
-   with matscipy, which gives the same pairs as torch-dftd's ASE fallback but is
-   much faster; nothing else changes.
+   For slabs periodic in x and y only, the D3 neighbour list is built with
+   matscipy, which gives the same pairs as torch-dftd's ASE fallback but is much
+   faster; nothing else changes.
 
    No correction is added when ``trained_on_dispersion`` is ``true``, so setting
    anything but ``label`` alongside it warns.

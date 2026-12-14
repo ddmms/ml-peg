@@ -1,4 +1,4 @@
-"""Tests for the D3 calculator's partially periodic neighbour list."""
+"""Tests for the D3 calculator's slab neighbour list."""
 
 from __future__ import annotations
 
@@ -42,6 +42,13 @@ def _bulk():
     return atoms
 
 
+def _wire():
+    """Return the slab periodic along z only, which keeps torch-dftd's fallback."""
+    atoms = _slab()
+    atoms.pbc = (False, False, True)
+    return atoms
+
+
 def _molecule():
     """Return benzene, which covers the non-periodic fallback."""
     return molecule("C6H6")
@@ -63,13 +70,13 @@ def matscipy_calls(monkeypatch):
     return calls
 
 
-def _partially_periodic(atoms) -> bool:
-    """Return whether some, but not all, cell vectors are periodic."""
-    return any(atoms.pbc) and not all(atoms.pbc)
+def _is_slab(atoms) -> bool:
+    """Return whether the cell is periodic in x and y only."""
+    return atoms.pbc.tolist() == [True, True, False]
 
 
 def _assert_d3_matches_torch_dftd(atoms, dtype: str = "float32") -> None:
-    """Assert ML-PEG's D3 matches torch-dftd, exactly unless partially periodic."""
+    """Assert ML-PEG's D3 matches torch-dftd, exactly unless a slab."""
     import torch
     from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
@@ -88,7 +95,7 @@ def _assert_d3_matches_torch_dftd(atoms, dtype: str = "float32") -> None:
         atoms.calc = calc
         results.append((atoms.get_potential_energy(), atoms.get_forces()))
 
-    atol = 1e-5 if _partially_periodic(atoms) else 0.0
+    atol = 1e-5 if _is_slab(atoms) else 0.0
     for ref, value in zip(*results, strict=True):
         np.testing.assert_allclose(value, ref, rtol=0, atol=atol)
 
@@ -120,12 +127,12 @@ def test_d3_slab_edges_match_torch_dftd(make_atoms, matscipy_calls):
     assert edges[0] == edges[1]
 
 
-@pytest.mark.parametrize("make_atoms", [_slab, _slab_outside, _bulk, _molecule])
+@pytest.mark.parametrize("make_atoms", [_slab, _slab_outside, _wire, _bulk, _molecule])
 def test_d3_matches_torch_dftd(make_atoms, matscipy_calls):
-    """Test D3 matches torch-dftd, exactly unless the cell is partially periodic."""
+    """Test D3 matches torch-dftd, exactly unless the cell is a slab."""
     atoms = make_atoms()
     _assert_d3_matches_torch_dftd(atoms)
-    assert bool(matscipy_calls) == _partially_periodic(atoms)
+    assert bool(matscipy_calls) == _is_slab(atoms)
 
 
 def _download(key: str, filename: str):
@@ -174,4 +181,4 @@ def test_d3_matches_torch_dftd_on_benchmarks(load, matscipy_calls):
     for atoms in structures:
         _assert_d3_matches_torch_dftd(atoms, "float64")
 
-    assert bool(matscipy_calls) == _partially_periodic(structures[0])
+    assert bool(matscipy_calls) == _is_slab(structures[0])
