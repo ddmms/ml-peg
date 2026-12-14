@@ -6,8 +6,11 @@ import json
 from pathlib import Path
 from warnings import warn
 
+from yaml import safe_load
+
 from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.analysis.utils.utils import (
+    THRESHOLD_DEPENDENT_KEY,
     calc_table_scores,
     dump_json,
     load_metrics_config,
@@ -51,6 +54,34 @@ def is_table(path: Path) -> bool:
         return False
 
     return isinstance(contents, dict) and TABLE_KEYS <= contents.keys()
+
+
+def supports_metadata_only(metrics_path: Path) -> bool:
+    """
+    Check whether a benchmark's saved tables can be updated without being rerun.
+
+    Metrics calculated from their thresholds, such as penalties applied in units of
+    the bad threshold, must set ``threshold_dependent: true`` in the metrics
+    configuration file. Rescoring their saved values against changed thresholds would
+    otherwise score values that are no longer meaningful.
+
+    Parameters
+    ----------
+    metrics_path
+        Path to the metrics configuration file.
+
+    Returns
+    -------
+    bool
+        Whether metadata of the benchmark's tables can be updated on its own. `False`
+        if any of its metrics is calculated from its thresholds.
+    """
+    config = safe_load(metrics_path.read_text(encoding="utf8")) or {}
+
+    return not any(
+        (metric or {}).get(THRESHOLD_DEPENDENT_KEY, False)
+        for metric in (config.get("metrics") or {}).values()
+    )
 
 
 def find_tables(data_dir: Path) -> list[Path]:
@@ -166,6 +197,15 @@ def update_metadata(category: str = "*", test: str = "*") -> None:
         if not metrics_path.exists():
             warn(
                 f"No {METRICS_FILENAME} found for {test_dir.name}. Skipping.",
+                stacklevel=2,
+            )
+            continue
+
+        if not supports_metadata_only(metrics_path):
+            warn(
+                f"Metrics of {test_dir.name} are calculated from its thresholds, so "
+                "its metadata cannot be updated on its own. Please rerun its analysis "
+                f"in full to apply the current {METRICS_FILENAME}. Skipping.",
                 stacklevel=2,
             )
             continue

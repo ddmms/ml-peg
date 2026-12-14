@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils import utils
-from ml_peg.analysis.utils.utils import build_dispersion_name_map, dump_json, mape
+from ml_peg.analysis.utils.utils import (
+    THRESHOLD_DEPENDENT_KEY,
+    build_dispersion_name_map,
+    dump_json,
+    load_metrics_config,
+    mape,
+)
 from ml_peg.models.get_models import get_model_names
 
 
@@ -32,6 +38,39 @@ def test_mape_non_finite_is_nan(bad):
     """Test a non-finite reference or prediction gives NaN rather than raising."""
     assert np.isnan(mape([1.0, 2.0], [1.0, bad]))
     assert np.isnan(mape([1.0, bad], [1.0, 2.0]))
+
+
+def test_threshold_dependent_metrics(tmp_path):
+    """
+    Test only metrics declaring it are loaded as threshold-dependent.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    config_path = tmp_path / "metrics.yml"
+    config_path.write_text(
+        """
+metrics:
+  MAE:
+    good: 0.0
+    bad: 10.0
+    unit: eV
+    tooltip: Mean absolute error
+  Padded MAE:
+    good: 0.0
+    bad: 10.0
+    unit: eV
+    tooltip: Mean absolute error, padded by coverage
+    threshold_dependent: true
+"""
+    )
+
+    thresholds, _, _ = load_metrics_config(config_path)
+
+    assert THRESHOLD_DEPENDENT_KEY not in thresholds["MAE"]
+    assert thresholds["Padded MAE"][THRESHOLD_DEPENDENT_KEY] is True
 
 
 def test_dump_json(tmp_path):

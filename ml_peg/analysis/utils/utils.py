@@ -48,6 +48,10 @@ ZERO_WEIGHT_OPACITY = 0.4
 # palette is calibrated data-ink shared by light and dark mode.
 TABLE_CELL_ALPHA = 0.85
 
+# Metric key declaring that its values are calculated from its thresholds, so they
+# cannot be rescored against changed thresholds without rerunning the analysis
+THRESHOLD_DEPENDENT_KEY = "threshold_dependent"
+
 
 def dump_json(data: Any, filename: Path | str) -> None:
     """
@@ -168,6 +172,10 @@ def load_metrics_config(
             "unit": unit_value,
             "level_of_theory": level_of_theory,
         }
+
+        # Only set when declared, so saved tables of other benchmarks are unchanged
+        if metric_config.get(THRESHOLD_DEPENDENT_KEY, False):
+            metric_threshold[THRESHOLD_DEPENDENT_KEY] = True
 
         thresholds[metric_name] = metric_threshold
 

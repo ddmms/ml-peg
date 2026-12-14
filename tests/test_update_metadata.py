@@ -6,10 +6,12 @@ import json
 
 import pytest
 
+from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.analysis.utils import update_metadata as update_metadata_module
 from ml_peg.analysis.utils.decorators import build_table
 from ml_peg.analysis.utils.update_metadata import (
     find_tables,
+    supports_metadata_only,
     update_metadata,
     update_table_metadata,
 )
@@ -200,6 +202,60 @@ def test_update_metadata(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="No tests were found"):
         update_metadata(category="missing")
+
+
+def test_opted_out_benchmark_skipped(tmp_path, monkeypatch):
+    """
+    Test a benchmark with a threshold-dependent metric is left untouched.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    analysis_root = tmp_path / "analysis"
+    data_root = tmp_path / "data"
+
+    test_dir = analysis_root / "category_1" / "test_1"
+    test_dir.mkdir(parents=True)
+    (test_dir / "analyse_test_1.py").touch()
+    # Only the second metric is calculated from its thresholds
+    (test_dir / "metrics.yml").write_text(
+        METRICS_YML.replace(
+            "    tooltip: Root mean squared error",
+            "    tooltip: Root mean squared error\n    threshold_dependent: true",
+        )
+    )
+
+    data_dir = data_root / "category_1" / "test_1"
+    data_dir.mkdir(parents=True)
+    build(data_dir / "table.json")
+
+    with (data_dir / "table.json").open() as fp:
+        original = json.load(fp)
+
+    monkeypatch.setattr(update_metadata_module, "ANALYSIS_ROOT", analysis_root)
+    monkeypatch.setattr(update_metadata_module, "DATA_ROOT", data_root)
+
+    with pytest.warns(UserWarning, match="rerun its analysis in full"):
+        update_metadata()
+
+    with (data_dir / "table.json").open() as fp:
+        assert json.load(fp) == original
+
+
+def test_brittle_crack_opts_out():
+    """Test the benchmark padding its values by its thresholds declares it."""
+    metrics_path = (
+        ANALYSIS_ROOT
+        / "fracture"
+        / "brittle_crack"
+        / update_metadata_module.METRICS_FILENAME
+    )
+
+    assert not supports_metadata_only(metrics_path)
 
 
 def test_cli_metadata_only(monkeypatch):
