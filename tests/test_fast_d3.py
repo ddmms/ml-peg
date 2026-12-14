@@ -91,11 +91,11 @@ def test_fast_d3_edges_match_torch_dftd(make_atoms, matscipy_calls):
 @pytest.mark.parametrize("make_atoms", [_slab, _slab_outside, _bulk, _molecule])
 def test_fast_d3_matches_default(make_atoms, matscipy_calls):
     """Test fast and default D3 give the same energy and forces on the CPU."""
-    model = SumCalc(dispersion_kwargs={"device": "cpu"})
     results = []
     for fast in (False, True):
+        model = SumCalc(dispersion_kwargs={"device": "cpu", "use_fast_d3": fast})
         atoms = make_atoms()
-        atoms.calc = model.add_d3_calculator([], fast=fast)
+        atoms.calc = model.add_d3_calculator([])
         results.append((atoms.get_potential_energy(), atoms.get_forces()))
 
     assert bool(matscipy_calls) == any(make_atoms().pbc)
@@ -145,12 +145,12 @@ def _x23():
 @pytest.mark.parametrize("load", [_wiggle150, _copper_water, _x23])
 def test_fast_d3_matches_default_on_benchmarks(load, matscipy_calls):
     """Test fast and default D3 agree on benchmark inputs, in float64 on the CPU."""
-    model = SumCalc(dispersion_kwargs={"device": "cpu", "dtype": "float64"})
     structures = load()
     for atoms in structures:
         results = []
         for fast in (False, True):
-            atoms.calc = model.add_d3_calculator([], fast=fast)
+            kwargs = {"device": "cpu", "dtype": "float64", "use_fast_d3": fast}
+            atoms.calc = SumCalc(dispersion_kwargs=kwargs).add_d3_calculator([])
             results.append((atoms.get_potential_energy(), atoms.get_forces()))
         # Molecules keep torch-dftd's own neighbour list, so must match exactly
         atol = 1e-5 if any(atoms.pbc) else 0.0

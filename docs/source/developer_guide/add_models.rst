@@ -214,11 +214,16 @@ The common fields are:
       defaulting to ``D3``. It has no effect on the correction applied, so only
       set it if the name should differ from the calculation.
 
+   ``use_fast_d3``
+      Opt-in, default ``false``. Builds periodic D3 neighbour lists with matscipy
+      instead of torch-dftd's ASE fallback for partially periodic cells such as
+      ``pbc=(True, True, False)``, which can dominate the cost of slab MD, and runs
+      D3 on CUDA when available unless ``device`` is set. The neighbour list is
+      identical, so energies and forces agree to float32 round-off (~1e-5 eV), but
+      are not bitwise reproducible on CUDA.
+
    No correction is added when ``trained_on_dispersion`` is ``true``, so setting
    anything but ``label`` alongside it warns.
-
-   ``device`` also applies to the opt-in fast D3 path, which otherwise uses CUDA
-   when available (see :doc:`Adding benchmarks </developer_guide/add_benchmarks>`).
 
 ``overwrite_dtype``
    Optional precision override for model wrappers that support it. Most

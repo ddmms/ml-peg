@@ -194,13 +194,9 @@ Before implementing the calculation, check the following project conventions:
   ``download_s3_data`` by default. Use ``download_github_data`` only when needed, and pin GitHub
   data to an immutable release or commit. See :doc:`Data </developer_guide/data>` for both helpers.
 * Apply a D3 correction when it is consistent with the reference protocol.
-  For slabs or other partially periodic MD, use
-  ``model.add_d3_calculator(calc, fast=True)``. torch-dftd otherwise falls back to
-  ASE's neighbour list for cells such as ``pbc=(True, True, False)``, which can
-  dominate the cost of MD. The fast path builds the same neighbour list with matscipy
-  and runs D3 on CUDA when available, so energies and forces agree to float32
-  round-off (~1e-5 eV) but are not bitwise reproducible on CUDA. Set ``device: cpu``
-  in the model's ``dispersion_kwargs`` for CPU results.
+  For slabs or other partially periodic MD, the ``use_fast_d3`` option in a model's
+  ``dispersion_kwargs`` (see :doc:`Adding models </developer_guide/add_models>`) can
+  make D3 much faster.
 * Mark expensive tests with ``@pytest.mark.slow`` or ``@pytest.mark.very_slow``, add progress
   reporting for long loops, and document a rough GPU runtime using a representative model, for
   example ``mace-mp-0a``, and named hardware.

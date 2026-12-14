@@ -39,7 +39,7 @@ DeviceType = Literal["auto", "cpu", "cuda"]
 #: Keys read from a model's `dispersion_kwargs`. `label` is used to name
 #: dispersion-corrected models, the rest by `SumCalc.add_d3_calculator`.
 DISPERSION_KWARGS = frozenset(
-    {"device", "damping", "xc", "dtype", "cutoff", "label"},
+    {"device", "damping", "xc", "dtype", "cutoff", "label", "use_fast_d3"},
 )
 
 #: Calculators that each `class_name` forwards its `**kwargs` to, whose arguments
@@ -648,9 +648,7 @@ class SumCalc:
     trained_on_dispersion: bool = False
     dispersion_kwargs: dict = dataclasses.field(default_factory=dict)
 
-    def add_d3_calculator(
-        self, calcs, fast: bool = False
-    ) -> Calculator | SumCalculator:
+    def add_d3_calculator(self, calcs) -> Calculator | SumCalculator:
         """
         Add dispersion corrections to calculator(s).
 
@@ -659,12 +657,6 @@ class SumCalc:
         calcs
             Calculator, or list of calculators, to add dispersion corrections to via a
             SumCalculator.
-        fast
-            Whether to build periodic neighbour lists with matscipy, and run D3 on
-            CUDA when available unless ``device`` is set in ``dispersion_kwargs``.
-            Much faster for partially periodic systems such as slabs. The neighbour
-            list is identical, so results agree to float32 round-off (~1e-5 eV), but
-            are not bitwise reproducible on CUDA. Default is False.
 
         Returns
         -------
@@ -680,7 +672,7 @@ class SumCalc:
         from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
         calc_cls, default_device = TorchDFTD3Calculator, "cpu"
-        if fast:
+        if self.dispersion_kwargs.get("use_fast_d3", False):
             from ml_peg.models.fast_d3 import FastTorchDFTD3Calculator
 
             calc_cls = FastTorchDFTD3Calculator
