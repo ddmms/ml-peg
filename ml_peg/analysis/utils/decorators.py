@@ -24,7 +24,7 @@ from ml_peg.analysis.utils.periodic_table import (
     PERIODIC_TABLE_POSITIONS,
     PERIODIC_TABLE_ROWS,
 )
-from ml_peg.analysis.utils.run_log import model_run_states
+from ml_peg.analysis.utils.run_log import logged_configs, model_run_states
 from ml_peg.analysis.utils.utils import (
     DENSITY_GRID_SIZE,
     DENSITY_MAX_POINTS_PER_CELL,
@@ -2670,8 +2670,15 @@ def build_table(
 
             model_configs, model_levels = load_model_configs(mlips)
 
+            # What a model was run with, rather than what it is defined as now, so
+            # that the settings reported beside a result are the ones that produced
+            # it. Models with no logged configuration keep the current definition
+            recorded = (
+                logged_configs(states_path, mlips) if states_path is not None else {}
+            )
             model_configs = {
-                display_names[name]: config for name, config in model_configs.items()
+                display_names[name]: recorded.get(name) or config
+                for name, config in model_configs.items()
             }
             model_levels = {
                 display_names[name]: level for name, level in model_levels.items()

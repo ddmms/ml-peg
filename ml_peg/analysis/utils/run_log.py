@@ -199,6 +199,50 @@ def reference_path(
     return path
 
 
+def logged_configs(
+    calc_path: Path | str, models: Iterable[str], log_path: Path | str | None = None
+) -> dict[str, dict]:
+    """
+    Get the configuration each model's results were actually produced with.
+
+    The app reports a model's settings alongside its results, so the definition
+    recorded when the calculation ran is what it should show, rather than the
+    current one, which may since have been edited.
+
+    Where a model's cases were logged under more than one configuration, the most
+    recent is reported, as the others no longer describe all of the results.
+
+    Parameters
+    ----------
+    calc_path
+        Output directory of the benchmark's calculations.
+    models
+        Models the analysis covers.
+    log_path
+        Directory holding the models' run logs, if not `calc_path`. Default is
+        `None`.
+
+    Returns
+    -------
+    dict[str, dict]
+        Logged configuration of each model, leaving out models whose runs
+        recorded none, such as those run before configurations were recorded.
+    """
+    log_path = calc_path if log_path is None else log_path
+
+    configs = {}
+    for model in models:
+        latest = None
+        for run in read_cases(log_path, model).values():
+            config = (run.get("model_config") or {}).get("config")
+            started = run.get("started") or ""
+            if config and (latest is None or started >= latest[0]):
+                latest = (started, config)
+        if latest is not None:
+            configs[model] = latest[1]
+    return configs
+
+
 def model_state(
     calc_path: Path | str, model: str, models_file: Path | str | None = None
 ) -> tuple[str, str]:

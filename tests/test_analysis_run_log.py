@@ -12,6 +12,7 @@ from ml_peg.analysis.utils.decorators import build_table
 from ml_peg.analysis.utils.run_log import (
     completed_models,
     has_outputs,
+    logged_configs,
     model_run_states,
     models_without_references,
     reference_path,
@@ -24,6 +25,7 @@ from ml_peg.app.utils.utils import (
     drop_empty_model_rows,
     merge_tooltip_rows,
 )
+from ml_peg.calcs.utils import run_log as calcs_run_log
 from ml_peg.calcs.utils.run_log import end_run, format_error, start_run
 from ml_peg.models import get_models
 
@@ -395,6 +397,104 @@ def test_reference_path_ignores_hidden_files(tmp_path, fake_registry):
     # reference_path skips rather than fails, so check directly
     assert models_without_references(out_path, "mock") == []
     assert reference_path(out_path) == out_path / "mock"
+
+
+@pytest.fixture
+def recorded_config(monkeypatch):
+    """
+    Record a model definition with every run, as a real models file would.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+
+    def model_config(model_name: str, models_file=None) -> dict:
+        """
+        Describe a fake model's definition.
+
+        Parameters
+        ----------
+        model_name
+            Name of the model.
+        models_file
+            Unused path to model definitions.
+
+        Returns
+        -------
+        dict
+            Definition recorded for the model.
+        """
+        return {
+            "name": model_name,
+            "config": {"module": "fake", "kwargs": {"model": model_name}},
+            "config_sha256": "digest",
+        }
+
+    monkeypatch.setattr(calcs_run_log, "model_config", model_config)
+
+
+def test_logged_configs(tmp_path, recorded_config):
+    """
+    Test reading the definition each model's results were produced with.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    recorded_config
+        Fixture recording a definition with every run.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(*start_run(out_path, "model_1", "category/test"), "completed")
+    # Logged whatever the outcome, as the settings describe the attempt
+    start_run(out_path, "model_2", "category/test")
+
+    # A model that never ran has nothing recorded, rather than an empty definition
+    assert logged_configs(out_path, ["model_1", "model_2", "model_3"]) == {
+        "model_1": {"module": "fake", "kwargs": {"model": "model_1"}},
+        "model_2": {"module": "fake", "kwargs": {"model": "model_2"}},
+    }
+
+
+def test_build_table_reports_logged_config(tmp_path, monkeypatch, recorded_config):
+    """
+    Test that a table reports the definition a model ran with, not the current one.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    recorded_config
+        Fixture recording a definition with every run.
+    """
+    out_path = tmp_path / "outputs"
+    end_run(*start_run(out_path, "model_1", "category/test"), "completed")
+
+    filename = tmp_path / "table.json"
+
+    @build_table(thresholds=THRESHOLDS, filename=filename)
+    def metrics():
+        """
+        Get metrics.
+
+        Returns
+        -------
+        dict
+            Metric values for each model.
+        """
+        return {"MAE": {"model_1": 1.0}}
+
+    monkeypatch.setitem(metrics.__wrapped__.__globals__, "CALC_PATH", out_path)
+    metrics()
+
+    configs = json.loads(filename.read_text())["model_configs"]
+    assert configs["model_1"] == {"module": "fake", "kwargs": {"model": "model_1"}}
+    # Never run, so the current definition is all there is to report
+    assert configs["model_2"] == {}
 
 
 def test_build_table_records_states(tmp_path, calc_path, monkeypatch):

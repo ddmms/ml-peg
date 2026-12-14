@@ -158,6 +158,13 @@ Reporting in the app
 benchmark's ``CALC_PATH`` from the analysis module. A table built in a shared
 helper, rather than the analysis module, must pass ``calc_path`` instead.
 
+The model overview each row's tooltip shows — module, class, device and kwargs —
+is the definition the calculation was logged with, so the settings reported
+beside a result are the ones that produced it, even after the models file has
+been edited. Models with no logged definition, including those run before
+definitions were recorded, fall back to the current entry. Where a model's cases
+were logged under more than one definition, the most recent is shown.
+
 The app previously hid any model with no result for a benchmark, which made a
 model that was never run indistinguishable from one whose calculations failed. A
 model with no results is now shown if it failed, was interrupted, or produced
