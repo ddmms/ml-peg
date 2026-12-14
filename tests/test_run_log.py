@@ -1528,6 +1528,55 @@ def test_model_config_records_settings(tmp_path):
     ]
 
 
+def test_explicit_null_is_a_change(tmp_path):
+    """
+    Test that setting a field to null counts, though no value is replaced.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    before = tmp_path / "unset.yml"
+    before.write_text(
+        yaml.safe_dump({"model": {"module": "fair", "kwargs": {"model": "uma"}}}),
+        encoding="utf8",
+    )
+    run = {"model": "model", "model_config": model_config("model", before)}
+
+    # A default a calculation pops is not the same as it being set to null
+    after = tmp_path / "null.yml"
+    after.write_text(
+        yaml.safe_dump(
+            {"model": {"module": "fair", "kwargs": {"model": "uma", "settings": None}}}
+        ),
+        encoding="utf8",
+    )
+    assert stale_reasons(run, after) == ["model definition changed"]
+
+
+def test_environment_not_shared_between_runs(tmp_path, monkeypatch):
+    """
+    Test that finalising a run does not alter what later runs record.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    monkeypatch.setattr(calcs_run_log, "_device", lambda: "cuda:0")
+    path, case, run = start_run(tmp_path, "model", params={"index": 0})
+    end_run(path, case, run, "completed")
+
+    # The device is only known once a calculation has run, so a run that has
+    # merely started must not claim one, let alone another run's
+    monkeypatch.setattr(calcs_run_log, "_device", lambda: None)
+    _, _, started = start_run(tmp_path, "model", params={"index": 1})
+    assert "device" not in started["environment"]
+
+
 def test_performance_kwargs_apply_to_past_runs(tmp_path):
     """
     Test that declaring a kwarg as performance-only clears results logged before.

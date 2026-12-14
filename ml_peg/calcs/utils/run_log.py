@@ -207,15 +207,15 @@ def _run_git(*args: str) -> str | None:
     """
     Run a git command in the repository containing ml_peg.
 
-    Parameters
-    ----------
-    *args
-        Arguments passed to git.
-
     Run without taking git's optional locks, as `git status` would otherwise take
     the index lock to write back a refreshed index. Every logged run would then
     contend with the user's own git commands, and with the other jobs of a sweep,
     for a repository the logging only reads.
+
+    Parameters
+    ----------
+    *args
+        Arguments passed to git.
 
     Returns
     -------
@@ -472,9 +472,27 @@ def config_digest(config: dict[str, Any]) -> str:
     str
         Digest of the configuration fields that change results.
     """
-    return sha256(
-        json.dumps(results_config(config), sort_keys=True, default=str).encode()
-    ).hexdigest()
+    return _digest(results_config(config))
+
+
+def _digest(data: Any) -> str:
+    """
+    Digest configuration fields, however they were loaded.
+
+    Hashed rather than compared directly, so that a value read back from a log
+    matches the same value read from YAML, which may not be the same type.
+
+    Parameters
+    ----------
+    data
+        Configuration fields to digest.
+
+    Returns
+    -------
+    str
+        Digest of the fields.
+    """
+    return sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def changed_fields(
@@ -963,13 +981,21 @@ def stale_reasons(
             # be compared, and the field responsible cannot be named
             if logged_digest != current["config_sha256"]:
                 reasons.append("model definition changed")
-        # Both judged by the current declaration, so that naming a kwarg as
-        # performance-only stops it invalidating results logged before that
-        elif changed := changed_fields(
-            results_config(logged_config, performance),
-            results_config(current["config"], performance),
-        ):
-            reasons.append(f"model definition changed ({'; '.join(changed)})")
+        else:
+            # Both judged by the current declaration, so that naming a kwarg as
+            # performance-only stops it invalidating results logged before that
+            logged_relevant = results_config(logged_config, performance)
+            current_relevant = results_config(current["config"], performance)
+            # Decided by the digest, as it is what the fields amount to. Listing
+            # the fields only describes the difference, and cannot tell a key
+            # that is absent from one explicitly set to null
+            if _digest(logged_relevant) != _digest(current_relevant):
+                changed = changed_fields(logged_relevant, current_relevant)
+                reasons.append(
+                    f"model definition changed ({'; '.join(changed)})"
+                    if changed
+                    else "model definition changed"
+                )
 
     return reasons
 
@@ -1291,7 +1317,9 @@ def start_run(
         "started": _timestamp(),
         "finished": None,
         "duration_s": None,
-        "environment": _static_environment(),
+        # Copied, as `end_run` finalises this record in place, and the cached
+        # environment is otherwise shared by every run in the process
+        "environment": deepcopy(_static_environment()),
         "model_config": model_config(model_name),
     }
     # Kept so a re-run that only skips does not erase a completed result
