@@ -30,9 +30,9 @@ snapshots of the 300 K production trajectory (replica{N}_03_hold_cold.extxyz:
 one frame per ps for 20 ps, plus the first frame), computed here from the saved
 frames. A replica is valid only if its final structure replica{N}_quenched.xyz
 exists, is readable and is not marked as failed, and its trajectory has exactly
-21 frames; otherwise its density is NaN. A per-composition metric is NaN if any
-of its replicas is NaN, and the mean over compositions is NaN if any
-composition is NaN.
+21 frames. Each structure must match the expected composition and have finite
+coordinates and a finite positive volume. Invalid replicas give NaN for their
+composition and the overall mean.
 """
 
 from __future__ import annotations
@@ -50,6 +50,9 @@ from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.molecular_dynamics.aluminosilicates_densities.validation import (
+    production_frames,
+)
 from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
@@ -93,8 +96,6 @@ EXP_DENSITY = {
     "sanidine": 2.366,
 }
 AMU_G = 1.66054e-24  # grams per atomic mass unit
-# Production-run snapshots: one every 1 ps for 20 ps, plus the first frame
-N_FRAMES = 21
 
 
 def write_element_info() -> None:
@@ -149,24 +150,16 @@ def get_replica_densities(model_name: str, composition: str) -> tuple[float, ...
     for replica in range(N_REPLICAS):
         density = float("nan")
         final = run_dir / f"replica{replica}_quenched.xyz"
-        traj = run_dir / f"replica{replica}_03_hold_cold.extxyz"
-        if final.exists() and traj.exists():
-            try:
-                if not read(final).info.get("failed", False):
-                    frames = read(traj, index=":")
-                    if len(frames) == N_FRAMES:
-                        density = float(
-                            np.mean(
-                                [
-                                    sum(a.get_masses())
-                                    * AMU_G
-                                    / (a.get_volume() * 1e-24)
-                                    for a in frames
-                                ]
-                            )
-                        )
-            except Exception:  # noqa: BLE001
-                density = float("nan")
+        frames = production_frames(final, composition)
+        if frames is not None:
+            density = float(
+                np.mean(
+                    [
+                        sum(frame.get_masses()) * AMU_G / (frame.get_volume() * 1e-24)
+                        for frame in frames
+                    ]
+                )
+            )
         densities.append(density if np.isfinite(density) else float("nan"))
     return tuple(densities)
 
@@ -260,7 +253,9 @@ def copy_all_structures() -> None:
     for model_name in MODELS:
         shutil.rmtree(OUT_PATH / model_name, ignore_errors=True)
         for comp in COMPOSITIONS:
-            for replica in range(N_REPLICAS):
+            for replica, density in enumerate(get_replica_densities(model_name, comp)):
+                if not np.isfinite(density):
+                    continue
                 src = CALC_PATH / model_name / comp / f"replica{replica}_quenched.xyz"
                 if not src.exists():
                     continue

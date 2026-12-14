@@ -418,6 +418,12 @@ analysis from the saved trajectory, so the ``*_03_hold_cold.extxyz`` files must 
 kept for the analysis to work. Three replicas (different starting structures and
 different initial velocities) are run for each composition.
 
+Restart and analysis require a readable quenched structure and all 21 production
+frames. Each must have the expected element counts, finite coordinates and a
+finite positive volume. Invalid replicas are excluded from scoring and retried
+on the next calculation. A checkpoint with a different composition is discarded
+and the replica starts again from its input structure.
+
 A similar melt-quench protocol was established on larger simulation boxes in the
 literature (https://doi.org/10.1111/jace.70962). The choice of a ~350-atom system
 represents a pragmatic compromise to significantly reduce computational cost

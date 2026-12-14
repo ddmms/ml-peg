@@ -56,6 +56,11 @@ from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
 import numpy as np
 import pytest
 
+from ml_peg.calcs.molecular_dynamics.aluminosilicates_densities.validation import (
+    ELEMENT_COUNTS,
+    production_frames,
+    valid_structure,
+)
 from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -107,7 +112,7 @@ INPUT_KEY = (
 )
 OUT_PATH = Path(os.environ.get("MLPEG_OUT_PATH", Path(__file__).parent / "outputs"))
 
-COMPOSITIONS = ["albite", "anorthite", "sanidine"]
+COMPOSITIONS = list(ELEMENT_COUNTS)
 N_REPLICAS = 3
 
 # ---------------------------------------------------------------------------
@@ -199,11 +204,13 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     if ckpt.exists():
         try:
             ckpt_atoms = read(ckpt)  # positions, cell and momenta of the last stage
+            if not valid_structure(ckpt_atoms, atoms.symbols.formula.count()):
+                raise ValueError("Invalid or outdated checkpoint structure")
             stages_done = int(ckpt_atoms.info["stages_done"])
         except Exception:  # noqa: BLE001
             # Empty or truncated checkpoint: discard it and start from the beginning.
             print(
-                f"Unreadable checkpoint for {log_prefix.name}, starting from scratch",
+                f"Invalid checkpoint for {log_prefix.name}, starting from scratch",
                 flush=True,
             )
             ckpt.unlink()
@@ -365,41 +372,6 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     return atoms
 
 
-# One frame per ps of the 20 ps production hold at 300 K, including the first frame.
-# It must match the number of frames the analysis requires.
-N_PRODUCTION_FRAMES = 21
-
-
-def _is_complete(path: Path) -> bool:
-    """
-    Check that a replica has a valid final structure and production trajectory.
-
-    The final structure must exist, be readable and not be marked as failed, and
-    the production trajectory must be readable and contain all its frames.
-
-    Parameters
-    ----------
-    path
-        Final structure file of a replica.
-
-    Returns
-    -------
-    bool
-        True if the replica is complete and can be skipped.
-    """
-    trajectory = path.with_name(
-        path.name.replace("_quenched.xyz", "_03_hold_cold.extxyz")
-    )
-    if not path.exists() or not trajectory.exists():
-        return False
-    try:
-        if read(path).info.get("failed", False):
-            return False
-        return len(read(trajectory, ":")) == N_PRODUCTION_FRAMES
-    except Exception:  # noqa: BLE001
-        return False  # unreadable (e.g. truncated): treat as incomplete
-
-
 @pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items(), ids=list(MODELS.keys()))
 @pytest.mark.parametrize("composition", COMPOSITIONS)
@@ -435,12 +407,17 @@ def test_aluminosilicates_densities(mlip, composition, replica) -> None:
         / "aluminosilicates_densities"
     )
     start_path = data_dir / f"{composition}_start_seed{replica}.xyz"
-    if _is_complete(struct_path):
+    if production_frames(struct_path, composition) is not None:
         return  # already completed, skip
 
     try:
+        start = read(start_path)
+        if not valid_structure(start, ELEMENT_COUNTS[composition]):
+            raise ValueError(
+                f"Invalid starting structure for {composition}: {start_path}"
+            )
         atoms = run_melt_quench(
-            read(start_path),
+            start,
             model_name,
             model,
             write_dir / f"replica{replica}",
