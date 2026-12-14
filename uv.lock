@@ -24590,7 +24590,7 @@ requires-dist = [
     { name = "tensorpotential", marker = "extra == 'grace'", specifier = "==0.6.0" },
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'mace-cueq'", specifier = "==2.14.1" },
     { name = "torch", marker = "extra == 'tace'", specifier = ">=2.13" },
-    { name = "torch-dftd", marker = "extra == 'd3'", specifier = "==0.5.1" },
+    { name = "torch-dftd", marker = "extra == 'd3'", specifier = "==0.5.3" },
     { name = "torchmd-net", marker = "extra == 'aceff'", specifier = "==3.0.3" },
     { name = "tqdm", specifier = ">=4.67.3,<5" },
     { name = "typer", specifier = ">=0.19.1,<1.0.0" },
@@ -49469,14 +49469,14 @@ wheels = [
 
 [[package]]
 name = "torch-dftd"
-version = "0.5.1"
+version = "0.5.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ase" },
     { name = "pymatgen" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d9/9c/bcd2080f8903193355eac9d6824d3372df2f6e875706f4f4219fc8f9ba8d/torch_dftd-0.5.1-py3-none-any.whl", hash = "sha256:4ab2333132a3502568106b338988ad5a88fb7328a5c1a0f87eaebc50b7cc337e", size = 681741, upload-time = "2024-11-22T00:41:32.853Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/f2/bb697780a36becbfcd6ffb6b1b6c106278d5cd639ad3734664d70c5f1ec9/torch_dftd-0.5.3-py3-none-any.whl", hash = "sha256:ecea8bf79fa1b0d6fa26b8291caddebcf8c5706c3e266647cc50cd47b3052985", size = 681776, upload-time = "2026-03-11T07:40:28.643Z" },
 ]
 
 [[package]]
