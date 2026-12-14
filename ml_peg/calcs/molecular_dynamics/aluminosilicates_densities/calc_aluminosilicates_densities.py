@@ -56,6 +56,7 @@ from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
 import numpy as np
 import pytest
 
+from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -100,7 +101,10 @@ def get_calc(model_name, model):
     return model.get_calculator(precision=precision)
 
 
-DATA_PATH = Path(__file__).parent / "data"
+INPUT_KEY = (
+    "inputs/molecular_dynamics/aluminosilicates_densities/"
+    "aluminosilicates_densities.zip"
+)
 OUT_PATH = Path(os.environ.get("MLPEG_OUT_PATH", Path(__file__).parent / "outputs"))
 
 COMPOSITIONS = ["albite", "anorthite", "sanidine"]
@@ -426,7 +430,11 @@ def test_aluminosilicates_densities(mlip, composition, replica) -> None:
     write_dir.mkdir(parents=True, exist_ok=True)
 
     struct_path = write_dir / f"replica{replica}_quenched.xyz"
-    start_path = DATA_PATH / f"{composition}_start_seed{replica}.xyz"
+    data_dir = (
+        download_s3_data(key=INPUT_KEY, filename="aluminosilicates_densities.zip")
+        / "aluminosilicates_densities"
+    )
+    start_path = data_dir / f"{composition}_start_seed{replica}.xyz"
     if _is_complete(struct_path):
         return  # already completed, skip
 

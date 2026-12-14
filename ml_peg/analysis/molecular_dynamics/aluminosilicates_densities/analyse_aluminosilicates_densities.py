@@ -50,6 +50,7 @@ from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -66,6 +67,11 @@ CALC_PATH = Path(
 )
 
 OUT_PATH = APP_ROOT / "data" / "molecular_dynamics" / "aluminosilicates_densities"
+
+INPUT_KEY = (
+    "inputs/molecular_dynamics/aluminosilicates_densities/"
+    "aluminosilicates_densities.zip"
+)
 
 MODELS = get_model_names(current_models)
 
@@ -105,9 +111,13 @@ def write_element_info() -> None:
         This function does not return a value.
     """
     OUT_PATH.mkdir(parents=True, exist_ok=True)
+    data_dir = (
+        download_s3_data(key=INPUT_KEY, filename="aluminosilicates_densities.zip")
+        / "aluminosilicates_densities"
+    )
     get_struct_info(
-        calc_path=CALCS_ROOT / "molecular_dynamics" / "aluminosilicates_densities",
-        model_name="data",
+        calc_path=data_dir.parent,
+        model_name=data_dir.name,
         glob_pattern="*_start_seed0.xyz",
         write_info=True,
         write_structs=False,

@@ -457,7 +457,9 @@ Data availability
 Input structures:
 
 Generated with Packmol using `data/build_structure.py`, which is included in the
-benchmark folder. Three random structures (seeds 0, 1 and 2) are generated for each
+benchmark folder. The structures used are stored in the hosted input archive
+(``inputs/molecular_dynamics/aluminosilicates_densities/aluminosilicates_densities.zip``).
+Three random structures (seeds 0, 1 and 2) are generated for each
 composition, with a minimum interatomic distance of 2.0 Å (Packmol seed
 ``seed * 99991 + 7``). The box edge is set from a target density of 2.4, 2.7 and
 2.4 g/cm^3 for albite, anorthite and sanidine, respectively.
