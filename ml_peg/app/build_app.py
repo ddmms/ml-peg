@@ -76,6 +76,7 @@ from ml_peg.app.utils.storage import (
 )
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    HIDE_COLUMN_WIDTH,
     default_weight_store_data,
     get_mlip_column_width,
     get_test_suite_config,
@@ -986,9 +987,12 @@ def build_nav(
     full_app.layout = Div(
         full_layout,
         className="mlpeg-shell",
-        # Shared MLIP column width (same for every table) → drives the sticky
-        # "link" column's left offset in theme.css. Set here so CSS inherits it.
-        style={"--mlip-col-w": f"{get_mlip_column_width()}px"},
+        # Widths of the pinned columns, which offset each other's sticky
+        # left in theme.css. Set here so CSS inherits them.
+        style={
+            "--hide-col-w": f"{HIDE_COLUMN_WIDTH}px",
+            "--mlip-col-w": f"{get_mlip_column_width()}px",
+        },
     )
 
     # Shell clientside callbacks (start-up mask + mobile nav) live in shell.py to
@@ -1040,6 +1044,32 @@ def build_nav(
             selected = checklist_value or []
             return selected, selected
         raise PreventUpdate
+
+    @callback(
+        Output("selected-models-store", "data", allow_duplicate=True),
+        Input("show-all-models-button", "n_clicks"),
+        State("selected-models-store", "data"),
+        prevent_initial_call=True,
+    )
+    def show_all_models(_n_clicks: int, selected: list[str] | None) -> list[str]:
+        """
+        Restore every model to the global selection.
+
+        Parameters
+        ----------
+        _n_clicks
+            Click count, unused beyond triggering the callback.
+        selected
+            Models currently selected in the global model filter.
+
+        Returns
+        -------
+        list[str]
+            The full model list.
+        """
+        if selected is not None and list(selected) == MODELS:
+            raise PreventUpdate
+        return MODELS
 
     @callback(
         Output("cmap-dropdown", "value"),

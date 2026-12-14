@@ -35,9 +35,9 @@ import pytest
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     compare_hessians,
     hessian_failed,
-    ratio_agreement,
     reaction_curvature,
     reaction_overlap,
+    saddle_agreements,
     soft_mode_error,
     stiffness_vs_dft,
 )
@@ -46,6 +46,8 @@ from ml_peg.analysis.landscapes.stationary_points.records import (
     LANDSCAPE17_TRANSITION_STATES,
     check_reference_counts,
     complete_records,
+    connectivity_fraction,
+    drift_summary,
     read_by_id,
     structure_id,
 )
@@ -71,6 +73,16 @@ METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
+# What the drift metrics count a structure as when the protocol did not reach
+# it, in Å: above their bad threshold, 0.34 Å, which caps every real drift, so a
+# drift metric above 0.34 Å shows failures at a glance (see drift_summary).
+FAILED_DRIFT = 0.5
+# Saddles Connectivity preserved leaves out, as the landscape search does.
+# Azobenzene's ts0_1_0 is one nitrogen inverting through a linear C-N=N, joining
+# minima 0 and 1. It and its reaction mode are mirror-symmetric, so which minima
+# a descent from it reaches is decided by numerical noise: two identical runs of
+# mace-omol disagreed there. It still counts everywhere else.
+UNCONNECTABLE_SADDLES = frozenset({("azobenzene", "ts0_1_0")})
 
 POINTS_GLOB = "*_stationary_points.extxyz"
 MINIMA_GLOB = "*_reconverged_minima.extxyz"
@@ -482,8 +494,9 @@ def residual_forces() -> dict[str, list]:
     """
     Get the model's own force at each reference stationary point.
 
-    DFT forces are zero at these geometries by construction, so there is no
-    reference to compare against: what the model reports is a residual, saying
+    DFT forces are zero at these geometries to within the reference's
+    convergence (an RMS of 2.6 meV/Å), so there is no reference to compare
+    against: what the model reports is a residual, saying
     how far the DFT structure is from being stationary under the model.
 
     One value per structure, the RMS over its force components, which against a
@@ -532,11 +545,12 @@ def get_force_rmse(residual_forces: dict[str, list]) -> dict[str, float]:
     """
     Get the force RMSE over every component at the stationary points.
 
-    DFT's force is zero at each of these geometries, so the error is the
-    model's own force. Pooled over every component of every structure rather
-    than averaged over the per-structure values: a structure of ethanol has 27
-    components and one of azobenzene 72, so averaging per structure would
-    weight the small molecules more heavily than their share of the data.
+    DFT's force is zero at each of these geometries to within convergence, so
+    the error is the model's own force. Pooled over every component of every
+    structure rather than averaged over the per-structure values: a structure
+    of ethanol has 27 components and one of azobenzene 72, so averaging per
+    structure would weight the small molecules more heavily than their share of
+    the data.
 
     Parameters
     ----------
@@ -567,14 +581,15 @@ def minima_drift() -> dict[str, list]:
     """
     Get the distance each reference minimum travels under the model.
 
-    A relaxation that stopped on the iteration limit contributes NaN rather
-    than a distance, because how far it got is not a measurement of where the
-    model's minimum is.
+    A relaxation that did not end at a minimum contributes NaN rather than a
+    distance: how far it got is not a measurement of where the model's minimum
+    is. The drift metrics count it as ``FAILED_DRIFT`` (see
+    ``_summarise_drift``); the violin plot leaves it out.
 
     Returns
     -------
     dict[str, list]
-        Per-structure drift in Å.
+        Per-structure drift in Å, NaN where the relaxation did not converge.
     """
     return {
         model_name: _values(
@@ -600,16 +615,8 @@ def saddle_drift() -> dict[str, list]:
     """
     Get the distance each reference saddle travels under the model.
 
-    Saddles the search did not reach within its step budget are left out of
-    this distribution and counted by ``Saddles converged`` instead.
-
-    They are left out rather than carried through as NaN because NaN would make
-    the median and 90th percentile NaN for any model that misses a single
-    saddle, so the metric would seldom produce a number. That is the opposite of
-    the minima, where a single failure should void the result, and the
-    difference is deliberate -- a minimum that will not relax is a broken
-    measurement, while a saddle the model has nowhere near is a finding about
-    the model.
+    A search that did not converge contributes NaN, which the drift metrics
+    count as ``FAILED_DRIFT``, as for the minima.
 
     Returns
     -------
@@ -654,9 +661,13 @@ def _summarise_over_reached(values: dict[str, list], statistic) -> dict[str, flo
     """
     Summarise only the structures that produced a value.
 
-    The counterpart to ``_summarise_over_all``: here a structure the search never
-    reached is left out rather than voiding the metric, and is counted by a
-    separate coverage number instead.
+    The counterpart to ``_summarise_over_all``: here a structure without a value
+    is left out rather than voiding the metric. It serves only where that cannot
+    flatter the Score: Soft mode curvature error, whose structures all have a
+    value unless the Hessian failed, which voids the metric anyway, and Reaction
+    mode overlap, which is not scored because its column would flatter a model
+    with the reaction mode at few saddles. A model whose records are incomplete has
+    no value anywhere, and so still gets NaN.
 
     Parameters
     ----------
@@ -695,6 +706,67 @@ def _p90(values: np.ndarray) -> float:
     return float(np.percentile(values, 90))
 
 
+def _summarise_drift(
+    drift: dict[str, list],
+    pattern: str,
+    statistic: Callable[[np.ndarray], float],
+    metric: str,
+) -> dict[str, float]:
+    """
+    Summarise each model's drift over every reference structure.
+
+    Through ``drift_summary``: each drift capped at the metric's bad threshold,
+    and a structure the protocol did not reach counted as ``FAILED_DRIFT``. A
+    model whose records are incomplete still gets NaN, as everywhere else.
+
+    Parameters
+    ----------
+    drift
+        Per-structure drift for each model.
+    pattern
+        The glob of the records the drift comes from.
+    statistic
+        ``numpy.median`` or ``_p90``.
+    metric
+        The metric's name in ``metrics.yml``, whose bad threshold is the cap.
+
+    Returns
+    -------
+    dict[str, float]
+        One number per model, in Å.
+    """
+    cap = DEFAULT_THRESHOLDS[metric]["bad"]
+    return {
+        model_name: np.nan
+        if _records(model_name, pattern) is None
+        else drift_summary(drift[model_name], statistic, cap, FAILED_DRIFT)
+        for model_name in MODELS
+    }
+
+
+@pytest.fixture
+def get_minima_converged() -> dict[str, float]:
+    """
+    Get the fraction of reference minima whose relaxation ends at a minimum.
+
+    A relaxation that does not end there records no drift: scipy did not report
+    convergence (the iteration limit, or a line search that could go no
+    further), the model raised, or topsearch's curvature check rejected the end
+    point, as it does where a hole in the model has pulled two atoms onto each
+    other. The drift metrics count each such minimum as ``FAILED_DRIFT``; this
+    says how many there are.
+
+    Returns
+    -------
+    dict[str, float]
+        Fraction for each model.
+    """
+    return _per_model(
+        MINIMA_GLOB,
+        lambda records: float(np.mean([np.isfinite(a.info["drift"]) for a in records])),
+    )
+
+
 @pytest.fixture
 def get_minima_drift_median(minima_drift: dict[str, list]) -> dict[str, float]:
     """
@@ -708,9 +780,11 @@ def get_minima_drift_median(minima_drift: dict[str, list]) -> dict[str, float]:
     Returns
     -------
     dict[str, float]
-        Median in Å for each model.
+        Median in Å over every reference minimum (see ``_summarise_drift``).
     """
-    return _summarise_over_all(minima_drift, np.median)
+    return _summarise_drift(
+        minima_drift, MINIMA_GLOB, np.median, "Reconverged minima RMSD (median)"
+    )
 
 
 @pytest.fixture
@@ -728,9 +802,11 @@ def get_minima_drift_p90(minima_drift: dict[str, list]) -> dict[str, float]:
     Returns
     -------
     dict[str, float]
-        90th percentile in Å for each model.
+        90th percentile in Å over every reference minimum.
     """
-    return _summarise_over_all(minima_drift, _p90)
+    return _summarise_drift(
+        minima_drift, MINIMA_GLOB, _p90, "Reconverged minima RMSD (90th pct)"
+    )
 
 
 @pytest.fixture
@@ -738,9 +814,8 @@ def get_saddles_converged() -> dict[str, float]:
     """
     Get the fraction of reference saddles the search reaches.
 
-    The denominator is every reference saddle, not the ones that converged, so
-    this and the drift metrics cannot be read as flattering each other: a model
-    that reaches only a handful cannot hide behind their small drift.
+    The drift metrics count each saddle not reached as ``FAILED_DRIFT``; this
+    says how many there are.
 
     Returns
     -------
@@ -756,7 +831,7 @@ def get_saddles_converged() -> dict[str, float]:
 @pytest.fixture
 def get_saddle_drift_median(saddle_drift: dict[str, list]) -> dict[str, float]:
     """
-    Get the median distance a reached saddle sits from the reference one.
+    Get the median distance a reference saddle travels when reconverged.
 
     Parameters
     ----------
@@ -766,15 +841,17 @@ def get_saddle_drift_median(saddle_drift: dict[str, list]) -> dict[str, float]:
     Returns
     -------
     dict[str, float]
-        Median in Å over the saddles that converged.
+        Median in Å over every reference saddle (see ``_summarise_drift``).
     """
-    return _summarise_over_reached(saddle_drift, np.median)
+    return _summarise_drift(
+        saddle_drift, SADDLES_GLOB, np.median, "Reconverged saddle RMSD (median)"
+    )
 
 
 @pytest.fixture
 def get_saddle_drift_p90(saddle_drift: dict[str, list]) -> dict[str, float]:
     """
-    Get the 90th percentile distance of a reached saddle from the reference one.
+    Get the 90th percentile of the distance a reference saddle travels.
 
     Read against the median: well above it means a few saddles landed a long
     way off.
@@ -787,9 +864,11 @@ def get_saddle_drift_p90(saddle_drift: dict[str, list]) -> dict[str, float]:
     Returns
     -------
     dict[str, float]
-        90th percentile in Å over the saddles that converged.
+        90th percentile in Å over every reference saddle.
     """
-    return _summarise_over_reached(saddle_drift, _p90)
+    return _summarise_drift(
+        saddle_drift, SADDLES_GLOB, _p90, "Reconverged saddle RMSD (90th pct)"
+    )
 
 
 @pytest.fixture
@@ -797,20 +876,29 @@ def get_connectivity() -> dict[str, float]:
     """
     Get the fraction of reference saddles that join the same two minima.
 
-    Over every reference saddle rather than only the reconverged ones. A saddle
-    can sit in the right place and still rewire the network, which changes the
-    kinetics the landscape implies while leaving every structure looking right.
+    Over every reference saddle rather than only the reconverged ones, but for
+    ``UNCONNECTABLE_SADDLES``. A saddle can sit in the right place and still
+    rewire the network, which changes the kinetics the landscape implies while
+    leaving every structure looking right.
 
     Returns
     -------
     dict[str, float]
         Fraction for each model.
+
+    Raises
+    ------
+    RuntimeError
+        If the reference lacks a saddle that is to be left out, as it would
+        after a release that renumbers them.
     """
+    reference = _reference(SADDLES_GLOB)
+    missing = [s for s in UNCONNECTABLE_SADDLES if structure_id(*s) not in reference]
+    if missing:
+        raise RuntimeError(f"The reference saddles lack {missing}, to be left out.")
     return _per_model(
         SADDLES_GLOB,
-        lambda records: float(
-            np.mean([bool(a.info["connectivity_preserved"]) for a in records])
-        ),
+        lambda records: connectivity_fraction(records, UNCONNECTABLE_SADDLES),
     )
 
 
@@ -1018,11 +1106,12 @@ def get_reaction_curvature(
     """
     Get the median agreement of the curvature along the reaction coordinate.
 
-    Over the saddles where the model has the reaction mode. How many those are
-    is ``Reaction modes present``, so the two are read together: this says how
-    wrong the barrier shape is where the model sees the barrier at all. Each
-    ratio is folded by ``ratio_agreement`` before the median; the violin plot
-    keeps the raw ratios, which show whether a model errs sharp or flat.
+    Over every reference saddle, through ``saddle_agreements``: each ratio is
+    folded by ``ratio_agreement``, and a saddle where the model does not have
+    the reaction mode counts as 0, so losing a barrier top never improves the
+    number. ``Reaction modes present`` says how many such saddles there are. The
+    violin plot keeps the raw ratios, which show whether a model errs sharp or
+    flat.
 
     Parameters
     ----------
@@ -1037,11 +1126,11 @@ def get_reaction_curvature(
         Median of ``min(r, 1/r)``, 1 meaning agreement; NaN for a model whose
         Hessian failed anywhere.
     """
-    agreements = {
-        model_name: [ratio_agreement(ratio) for ratio in ratios]
+    results = {
+        model_name: float(np.median(saddle_agreements(ratios, HESSIAN_INFO["kind"])))
         for model_name, ratios in reaction_curvatures.items()
     }
-    return _void_failed(_summarise_over_reached(agreements, np.median), failed_hessians)
+    return _void_failed(results, failed_hessians)
 
 
 @pytest.fixture
@@ -1051,12 +1140,12 @@ def get_reaction_modes_present(
     """
     Get the fraction of reference saddles where the model has a reaction mode.
 
-    As ``has_reaction_mode`` defines it: the saddles the two reaction mode
-    metrics are taken over, so this says how many they describe. It is a
-    snapshot, unlike ``Saddles converged``, which counts searches that walk
-    from the DFT geometry to a saddle of the model's own, and the two can
-    differ widely: on the reference runs mace-mp-0a converges 40 of the 67
-    saddles but has the reaction mode at 3.
+    As ``has_reaction_mode`` defines it. Reaction mode curvature counts each
+    saddle without it as 0, and Reaction mode overlap is taken over the saddles
+    with it; this says how many there are. It is a snapshot, unlike ``Saddles
+    converged``, which counts searches that walk from the DFT geometry to a
+    saddle of the model's own, and the two can differ widely: on Landscape17 v3
+    mace-mp-0a converges 66 of the 67 saddles but has the reaction mode at 2.
 
     Parameters
     ----------
@@ -1095,9 +1184,10 @@ def stiffness() -> dict[str, list]:
     Get how much stiffer than DFT each structure's curvature is.
 
     Plotted signed rather than as its size, because the direction matters:
-    every model measured so far is soft, not stiff -- MACE-OFF by 6 to 8%,
-    GFN2-xTB by 15% -- and a plot of the size alone would hide that they all
-    err the same way.
+    on Landscape17 v3 the median structure is softer than DFT for every MACE
+    model tested -- mace-mp-0a by 10%, the others by at most 0.24% -- but
+    mace-mh-1-omol is stiffer at 45 of its 96 structures, and a plot of the size
+    alone would hide which way each errs.
 
     Returns
     -------
@@ -1209,6 +1299,7 @@ def get_stiffness_error(
 def metrics(
     get_energy_rmse: dict[str, float],
     get_force_rmse: dict[str, float],
+    get_minima_converged: dict[str, float],
     get_minima_drift_median: dict[str, float],
     get_minima_drift_p90: dict[str, float],
     get_saddles_converged: dict[str, float],
@@ -1232,6 +1323,8 @@ def metrics(
         Energy RMSE at the stationary points.
     get_force_rmse
         Force RMSE at the stationary points.
+    get_minima_converged
+        Fraction of reference minima whose relaxation ends at a minimum.
     get_minima_drift_median
         Median distance a reference minimum travels.
     get_minima_drift_p90
@@ -1239,9 +1332,9 @@ def metrics(
     get_saddles_converged
         Fraction of reference saddles the search reaches.
     get_saddle_drift_median
-        Median distance a reached saddle sits from the reference one.
+        Median distance a reference saddle travels.
     get_saddle_drift_p90
-        90th percentile distance of a reached saddle from the reference one.
+        90th percentile of the distance a reference saddle travels.
     get_connectivity
         Fraction of reference saddles joining the same two minima.
     get_mode_overlap
@@ -1267,6 +1360,7 @@ def metrics(
     return {
         "Energy RMSE": get_energy_rmse,
         "Force RMSE": get_force_rmse,
+        "Minima converged": get_minima_converged,
         "Reconverged minima RMSD (median)": get_minima_drift_median,
         "Reconverged minima RMSD (90th pct)": get_minima_drift_p90,
         "Saddles converged": get_saddles_converged,

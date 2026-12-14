@@ -11,6 +11,7 @@ Benchmarks
     biomolecules
     bulk_crystal
     carbon
+    clusters
     conformers
     defects
     electric_field

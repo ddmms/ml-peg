@@ -121,15 +121,6 @@ vivace = [
     "cuequivariance ==0.8.1; sys_platform != 'linux'",
     "cuequivariance-torch ==0.8.1; sys_platform != 'linux'",
 ]
-# Landscape exploration and saddle search, for the `landscapes` benchmarks.
-# The topsearch fork is not on PyPI, so it is pinned to a tag rather than a
-# version, and Sella is pinned exactly, as its steps decide which saddles are
-# found. The benchmarks skip via importorskip if either is absent, so this
-# extra is only needed to run them.
-topsearch = [
-    "sella==2.6.0",
-    "topsearch @ git+https://github.com/VladCarare/topography-searcher@v0.1.8",
-]
 
 [project.scripts]
 ml_peg = "ml_peg.cli.cli:app"
@@ -159,6 +150,22 @@ thermal-conductivity = [
 #      notes in docs/source/user_guide/model_notes.yml and drop the pip caveat.
 aimnet = [
     "aimnet[ase]",
+]
+
+# No release carries the original legacy checkpoint, and a Git reference in an extra
+# lands in Requires-Dist, which PyPI rejects, so pin the revision as a group instead.
+so3lr = [
+    "so3lr @ git+https://github.com/general-molecular-simulations/so3lr.git@900a0f04fcf09a3c5d56c6ea33f76f542333f487 ; python_version >= '3.12'",
+]
+
+# Landscape exploration and saddle search, for the `landscapes` benchmarks,
+# which skip via importorskip without them. The topsearch fork is not on PyPI,
+# and a Git reference in an extra lands in Requires-Dist, which PyPI rejects,
+# so pin its tag as a group instead. Sella is pinned exactly, as its steps
+# decide which saddles are found.
+topsearch = [
+    "sella==2.6.0",
+    "topsearch @ git+https://github.com/VladCarare/topography-searcher@v0.1.8",
 ]
 
 dev = [
@@ -268,13 +275,20 @@ default-groups = [
 ]
 
 override-dependencies = [
+    # GLP uses a floating comms branch; mirror SO3LR's tested transitive pin.
+    "comms @ git+https://github.com/sirmarcel/comms.git@496034fd9bbb58d3b82dbe1affd11b33a7537c42",
     # MPICH, required by deepmd-kit's torch extra, has no Windows wheels, and is only
     # loaded by deepmd-kit on Linux and macOS.
     "mpich; sys_platform != 'win32'",
 ]
 
-# aimnet is a group, not an extra, until a fixed release becomes available (see [dependency-groups]).
+# aimnet and so3lr are groups, not extras (see [dependency-groups]).
 conflicts = [
+    # SO3LR requires its pinned JAX-MD fork and JAX <0.11.
+    [
+        { group = "so3lr" },
+        { extra = "mlipaudit" },
+    ],
     # deepmd-kit 3.2.0 pins torch==2.11.0.
     [
         { extra = "tace" },

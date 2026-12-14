@@ -20,6 +20,7 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     ratio_agreement,
     reaction_curvature,
     reaction_overlap,
+    saddle_agreements,
     soft_mode_error,
     stiffness_vs_dft,
 )
@@ -28,6 +29,8 @@ from ml_peg.analysis.landscapes.stationary_points.records import (
     LANDSCAPE17_TRANSITION_STATES,
     check_reference_counts,
     complete_records,
+    connectivity_fraction,
+    drift_summary,
     read_by_id,
 )
 
@@ -176,7 +179,7 @@ def _saddle(model: tuple[float, ...], reaction: float = -1.0) -> Atoms:
     [
         pytest.param((-0.5, *REFERENCE_EIGENVALUES), id="one downhill direction"),
         pytest.param((-0.5, -0.005, 1.0, 10.0), id="second a hundredth as steep"),
-        pytest.param((-0.4588, -0.00117, 1.0, 10.0), id="DFT's paracetamol ts0_1_0"),
+        pytest.param((-0.4588, -0.00117, 1.0, 10.0), id="second 392 times flatter"),
     ],
 )
 def test_a_flat_second_downhill_direction_keeps_the_reaction_mode(
@@ -584,3 +587,108 @@ def test_landscape17_counts_add_up() -> None:
     molecules = set(LANDSCAPE17_MINIMA)
     assert len(molecules) == 6
     assert set(LANDSCAPE17_TRANSITION_STATES) == molecules
+
+
+# The drift metrics' bad threshold, and what a relaxation that failed counts as.
+CAP, FAILED = 0.34, 0.5
+
+
+def _p90(values: np.ndarray) -> float:
+    """
+    Get the 90th percentile, as the analysis takes it.
+
+    Parameters
+    ----------
+    values
+        Per-structure values.
+
+    Returns
+    -------
+    float
+        The 90th percentile.
+    """
+    return float(np.percentile(values, 90))
+
+
+def test_a_failed_relaxation_counts_beyond_the_cap() -> None:
+    """A drift past the cap reads as the cap, and a failure as more."""
+    drifts = [0.01, 0.6, np.nan]
+    assert drift_summary(drifts, np.max, CAP, FAILED) == FAILED
+    assert drift_summary(drifts, np.median, CAP, FAILED) == CAP
+
+
+def test_every_relaxation_failing_gives_the_failure_value() -> None:
+    """A model that converges nothing still gets a drift, so still gets a Score."""
+    assert drift_summary([np.nan] * 29, np.median, CAP, FAILED) == FAILED
+
+
+@pytest.mark.parametrize("statistic", [np.median, _p90], ids=["median", "p90"])
+def test_failing_a_structure_never_improves_the_drift(
+    statistic: Callable[[np.ndarray], float],
+) -> None:
+    """
+    Whichever structure fails, the summary does not go down.
+
+    Parameters
+    ----------
+    statistic
+        The summary the analysis takes.
+    """
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        # Mostly below the cap, so the 90th percentile moves rather than sitting
+        # at it, and a few above it, so the cap is exercised too.
+        drifts = rng.uniform(0.0, 0.36, size=29)
+        before = drift_summary(drifts, statistic, CAP, FAILED)
+        for index in range(29):
+            failed = drifts.copy()
+            failed[index] = np.nan
+            assert drift_summary(failed, statistic, CAP, FAILED) >= before
+
+
+def test_a_failure_value_at_or_below_the_cap_is_refused() -> None:
+    """A failure must read as worse than any drift, or failing could pay."""
+    with pytest.raises(ValueError, match="above the cap"):
+        drift_summary([0.1], np.median, CAP, CAP)
+
+
+def _saddle_record(molecule: str, label: str, preserved: bool) -> Atoms:
+    """
+    Build a saddle record carrying whether its connection was preserved.
+
+    Parameters
+    ----------
+    molecule
+        The molecule's key.
+    label
+        The saddle's label.
+    preserved
+        Whether the model's saddle joins the reference's two minima.
+
+    Returns
+    -------
+    Atoms
+        A one-atom stand-in with the record's info.
+    """
+    atoms = Atoms("H")
+    atoms.info.update(molecule=molecule, label=label, connectivity_preserved=preserved)
+    return atoms
+
+
+def test_an_excluded_saddle_counts_neither_way_in_connectivity() -> None:
+    """Only the excluded molecule's saddle drops out, not a namesake elsewhere."""
+    records = [
+        _saddle_record("azobenzene", "ts0_1_0", True),
+        _saddle_record("azobenzene", "ts0_0_0", False),
+        _saddle_record("aspirin", "ts0_1_0", True),
+    ]
+    excluded = frozenset({("azobenzene", "ts0_1_0")})
+    assert connectivity_fraction(records, excluded) == 0.5
+    assert connectivity_fraction(records, frozenset()) == 2 / 3
+
+
+def test_a_saddle_without_the_reaction_mode_counts_as_no_agreement() -> None:
+    """Minima drop out, and a saddle the model has no barrier top at scores 0."""
+    ratios = [np.nan, 2.0, 0.5, np.nan]
+    kinds = ["minimum", "transition_state", "transition_state", "transition_state"]
+    assert list(saddle_agreements(ratios, kinds)) == [0.5, 0.5, 0.0]

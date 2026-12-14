@@ -9,16 +9,23 @@ that happens to exist, and a gap cannot shift one structure's value onto another
 
 The reference is itself a set of outputs, the mock's, so ``check_reference_counts``
 checks it against Landscape17's per-molecule counts first.
+
+A complete set of records can still hold structures the protocol did not reach,
+recorded with a NaN drift; ``drift_summary`` counts those against the model.
+``connectivity_fraction`` leaves out the saddles whose connection no search can
+be expected to show.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from warnings import warn
 
 from ase import Atoms
 from ase.io import read
+import numpy as np
 
 # Landscape17 v3, at the OMol25 level of theory, per molecule, as its min.data
 # and ts.data list it.
@@ -168,3 +175,76 @@ def check_reference_counts(
             f"{description} differ from the expected counts: {'; '.join(wrong)}. "
             "Please rerun the mock calculation."
         )
+
+
+def drift_summary(
+    drifts: Sequence[float],
+    statistic: Callable[[np.ndarray], float],
+    cap: float,
+    failed: float,
+) -> float:
+    """
+    Summarise a model's drift over every reference structure, failures included.
+
+    Each drift is capped at ``cap``, and each NaN -- a relaxation or search that
+    did not converge -- counts as ``failed``, above the cap.
+    Leaving failures out instead would let a model drop its worst structures
+    from the percentiles by failing them. This way a failure is always the
+    largest value, so failing never improves the summary, and a summary above
+    ``cap`` can only come from failures.
+
+    Parameters
+    ----------
+    drifts
+        Per-structure drift, NaN where the structure was not reached.
+    statistic
+        The summary to take, such as ``numpy.median``.
+    cap
+        The drift metrics' bad threshold, in Å.
+    failed
+        What a structure not reached counts as, in Å.
+
+    Returns
+    -------
+    float
+        The summary over every structure.
+
+    Raises
+    ------
+    ValueError
+        If ``failed`` is not above ``cap``.
+    """
+    if not failed > cap:
+        raise ValueError(f"A failure ({failed}) must count above the cap ({cap}).")
+    values = np.asarray(drifts, dtype=float)
+    reached = np.isfinite(values)
+    return float(statistic(np.where(reached, np.minimum(values, cap), failed)))
+
+
+def connectivity_fraction(
+    records: Sequence[Atoms], excluded: frozenset[tuple[str, str]]
+) -> float:
+    """
+    Get the fraction of saddles whose connection the model preserves.
+
+    Over every saddle record but those excluded, which count neither way.
+
+    Parameters
+    ----------
+    records
+        One model's saddle records, each carrying its ``molecule``, ``label``
+        and ``connectivity_preserved``.
+    excluded
+        ``(molecule, label)`` of each saddle to leave out.
+
+    Returns
+    -------
+    float
+        The fraction of the remaining saddles.
+    """
+    kept = [
+        bool(atoms.info["connectivity_preserved"])
+        for atoms in records
+        if (atoms.info["molecule"], atoms.info["label"]) not in excluded
+    ]
+    return float(np.mean(kept))

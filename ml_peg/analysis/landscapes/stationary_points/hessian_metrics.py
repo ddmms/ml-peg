@@ -11,6 +11,8 @@ so their tests run anywhere, CI included.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ase import Atoms
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -38,10 +40,11 @@ def hessian_failed(atoms: Atoms) -> bool:
 
 
 # A second downhill direction is allowed if it is at most this fraction as steep
-# as the reaction mode: two orders of magnitude flatter. DFT's own second
-# negative eigenvalues are 393 to 6,270 times flatter than its reaction modes, so
-# DFT against itself has the reaction mode at all 67 saddles; allowing none would
-# fail it at two.
+# as the reaction mode: two orders of magnitude flatter. It is a tolerance for a
+# nearly flat direction rather than a measured threshold: on Landscape17 v3 DFT
+# has a single downhill direction at every saddle, and the allowance changes no
+# count for the five MACE models tested. The nearest case, mace-mh-1-omol at
+# azobenzene ts0_1_0, is 1/90 as steep, and fails it.
 SECOND_DOWNHILL_FRACTION = 0.01
 
 
@@ -54,7 +57,7 @@ def has_reaction_mode(atoms: Atoms) -> bool:
     steep. Downhill along the matched mode alone is not enough, since a surface
     that curves downhill in several directions has that too: mace-mp-0a is
     downhill along it at all 67 reference saddles but has the reaction mode at
-    3, with a second downhill direction typically 1.6 times flatter.
+    2, with a second downhill direction typically 1.6 times flatter.
 
     Parameters
     ----------
@@ -80,10 +83,11 @@ def has_reaction_mode(atoms: Atoms) -> bool:
 # topsearch's own check_valid_ts puts on a reaction mode -- and any second
 # negative curvature is at most SECOND_MODE_RATIO of it; a minimum has no
 # curvature below -REACTION_MODE at all. The rule Landscape17 was built with:
-# two negative modes are one saddle when one dominates. The DFT reference
-# itself has a second mode of -0.0012 against -0.459 at paracetamol ts0_1_0, a
-# ratio of 0.003. It judges a structure a search has reached; has_reaction_mode
-# asks something else, of the DFT geometry.
+# two negative modes are one saddle when one dominates. mace-off-23-L's saddle at
+# paracetamol ts0_1_0 has a second mode of -0.0008 against -0.458, a ratio of
+# 0.002, and is accepted; mace-mh-1-omol's at malonaldehyde ts0_2_0, -0.013
+# against -0.065, a ratio of 0.2, is not. It judges a structure a search has
+# reached; has_reaction_mode asks something else, of the DFT geometry.
 REACTION_MODE = 1e-3
 SECOND_MODE_RATIO = 0.1
 
@@ -115,10 +119,10 @@ def reaction_overlap(atoms: Atoms) -> float:
     Counted only where ``has_reaction_mode``. Without its downhill condition
     the overlap is taken against a mode the model considers uphill, which credits
     it for agreeing about a reaction it does not believe has a barrier: on
-    MACE-OFF, ethanol ts0_1_0 overlaps 0.98 while the model's lowest eigenvalue
-    there is +0.10. Those 32 of 67 structures scored 0.974 against the 35 real
-    ones at 0.989, so including them moved the metric barely at all while
-    halving what it described.
+    mace-off-23-L, malonaldehyde ts2_2_0 overlaps 0.99997 while the model's
+    lowest eigenvalue there is +0.060. Including such structures would barely
+    move the number, but it would then describe saddles the model does not
+    have.
 
     Parameters
     ----------
@@ -147,12 +151,13 @@ def stiffness_vs_dft(atoms: Atoms) -> float:
     the ten stiffest modes of aspirin carry 76% of the fit.
 
     Weighting every mode equally instead was tried and is worse. The softest
-    modes have reference eigenvalues near zero -- 1% of them below 0.05 eV/A^2
-    -- so a small absolute error becomes an enormous ratio, and the resulting
-    statistic is governed by where the cutoff is put rather than by the model:
-    over the soft half it reads 1.12 with no floor and 1.00 with a floor of
-    2 eV/A^2, while the stiff half holds at 0.959 to 0.953 throughout. The
-    ratio-weighted version measures the cutoff; this one measures the model.
+    modes have reference eigenvalues near zero -- 1.6% of them below
+    0.05 eV/A^2 -- so a small absolute error becomes an enormous ratio, and the
+    resulting statistic is governed by where the cutoff is put rather than by
+    the model: on mace-off-23-L, over the soft half it reads 1.15 with no floor
+    and 1.02 with a floor of 2 eV/A^2, while the stiff half holds at 1.000 to
+    0.999 throughout. The ratio-weighted version measures the cutoff; this one
+    measures the model.
 
     Parameters
     ----------
@@ -162,8 +167,8 @@ def stiffness_vs_dft(atoms: Atoms) -> float:
     Returns
     -------
     float
-        The slope's distance from 1, in percent: 0 is agreement, and -6.5
-        means 6.5% softer than DFT. NaN where the model's Hessian failed.
+        The slope's distance from 1, in percent: 0 is agreement, and -0.1
+        means 0.1% softer than DFT. NaN where the model's Hessian failed.
     """
     if hessian_failed(atoms):
         return np.nan
@@ -171,9 +176,11 @@ def stiffness_vs_dft(atoms: Atoms) -> float:
     model = np.asarray(atoms.info["model_eigenvalues"], dtype=float)
     # Real modes only. At a saddle the negative eigenvalue is the reaction
     # coordinate, which has its own metric, and leaving it here would put one
-    # mode in two. It makes no numerical difference -- the slope agrees to six
-    # decimals either way, since its weight is 3e-5 of the stiffest mode's --
-    # so this is about the metrics not overlapping, not about the number.
+    # mode in two. It makes no difference to the metric -- the median slope
+    # agrees to six decimals either way and a single structure's to three, since
+    # its weight is typically under 1e-6 of the stiffest mode's (2.3e-3 at most,
+    # at azobenzene ts0_1_0) -- so this is about the metrics not overlapping,
+    # not about the number.
     real = reference > 0
     reference, model = reference[real], model[real]
     slope = np.dot(reference, model) / np.dot(reference, reference)
@@ -185,12 +192,14 @@ def soft_mode_error(atoms: Atoms) -> float:
     Get the model's curvature error on the softest modes, in absolute terms.
 
     Absolute rather than relative, because a ratio is unusable here. The
-    softest modes have reference eigenvalues near zero -- paracetamol's
-    lowest is 0.0026 eV/A^2 -- so an error of 0.18 eV/A^2, small beside the
-    16 eV/A^2 the model is out on its stiffest mode, reads as a factor of 67.
+    softest modes have reference eigenvalues near zero -- paracetamol min00's
+    lowest is 0.0026 eV/A^2 -- so mace-off-23-L's error of 0.05 eV/A^2 there,
+    0.03% of the stiffest curvature (154 eV/A^2), reads as a factor of 20.
     Averaging such ratios produces a number that tracks wherever the near-zero
-    modes are cut off: 1.19 with no floor against 1.01 at 2 eV/A^2. The
-    absolute error holds at 0.076, 0.074, 0.075 across the same range.
+    modes are cut off: on mace-off-23-L, 1.22 with no floor against 1.02 at
+    2 eV/A^2, so the ratio's deviation from 1 shrinks elevenfold, while the
+    absolute error moves only from 0.072 to 0.093, as the higher floor moves the
+    softest third onto stiffer modes.
 
     The softest third is taken because that is where a landscape lives: the
     torsions that decide barrier heights and whether two minima are distinct,
@@ -233,16 +242,16 @@ def reaction_curvature(atoms: Atoms) -> float:
     imaginary frequency that enters the tunnelling correction and the
     transition state theory prefactor, not that frequency itself. A ratio is
     usable here, unlike for the soft modes, because the
-    reference imaginary eigenvalue is rarely near zero: it ranges from -0.0034
-    to -9.18 eV/A^2 (median -0.16), and only one barrier top, paracetamol
+    reference imaginary eigenvalue is rarely near zero: it ranges from -0.0045
+    to -9.39 eV/A^2 (median -0.13), and only one barrier top, paracetamol
     ts2_3_2, is almost flat. The median over saddles does not follow a single
     extreme ratio.
 
     NaN unless ``has_reaction_mode``. Where the model does not have the
     reaction mode at the DFT geometry there is no barrier-top curvature to
     compare, and that is not a small disagreement but a statement that the
-    model does not see this barrier top -- counted by ``Reaction modes
-    present``.
+    model does not see this barrier top: ``saddle_agreements`` counts it as 0,
+    and ``Reaction modes present`` counts how many there are.
 
     Parameters
     ----------
@@ -270,7 +279,7 @@ def ratio_agreement(ratio: float) -> float:
     The fold ``min(r, 1/r)``, so a barrier top a factor of 2 too sharp and one
     a factor of 2 too flat both read 0.5. The raw ratio could not be scored
     directly: a score treats higher as better, which credited any curvature
-    sharper than DFT's with full marks -- MACE-MP-0a, 2.3 times too sharp,
+    sharper than DFT's with full marks -- mace-mp-0a, 2.4 times too sharp,
     scored 1.0. Applied to each structure before the median, so a model that
     errs both ways cannot average out to look right.
 
@@ -285,6 +294,37 @@ def ratio_agreement(ratio: float) -> float:
         Between 0 and 1, 1 meaning agreement; NaN where the ratio is.
     """
     return min(ratio, 1.0 / ratio) if np.isfinite(ratio) else np.nan
+
+
+def saddle_agreements(ratios: Sequence[float], kinds: Sequence[str]) -> np.ndarray:
+    """
+    Fold every saddle's curvature ratio, counting a missing reaction mode as 0.
+
+    A saddle where the model does not have the reaction mode has no barrier top
+    to compare, and it scores 0, the least agreement, rather than being left
+    out: leaving it out would let a model that loses the reaction mode at its
+    hardest saddles score better than one that keeps it. Minima drop out.
+
+    Parameters
+    ----------
+    ratios
+        Per-structure ratio from ``reaction_curvature``, NaN at minima and where
+        the model does not have the reaction mode.
+    kinds
+        Each structure's kind, ``minimum`` or ``transition_state``.
+
+    Returns
+    -------
+    numpy.ndarray
+        One agreement per saddle, from 0 to 1.
+    """
+    return np.array(
+        [
+            ratio_agreement(ratio) if np.isfinite(ratio) else 0.0
+            for ratio, kind in zip(ratios, kinds, strict=True)
+            if kind == "transition_state"
+        ]
+    )
 
 
 def internal_basis(atoms: Atoms) -> np.ndarray:
