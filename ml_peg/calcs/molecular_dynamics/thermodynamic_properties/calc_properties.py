@@ -176,6 +176,11 @@ def run_md(
     phase
         Phase to simulate ('gas' or 'liq'). Drives the NPT/NVT logics.
     """
+    # Mark incomplete or failed MD runs, following the approach
+    # used in the bulk_water benchmark.
+    failed_marker = Path(log_file).with_suffix(".failed")
+    failed_marker.touch()
+
     nsteps = 0
     if Path(traj_file).exists():
         try:
@@ -279,7 +284,8 @@ def run_md(
         dyn.run(steps=remaining_steps)
     except Exception as exc:
         warn(f"Error running MD: {exc}", stacklevel=2)
-        dyn.atoms.info["energy"] = np.nan
+    else:
+        failed_marker.unlink()
     finally:
         if tqdm is not None:
             pbar.close()
