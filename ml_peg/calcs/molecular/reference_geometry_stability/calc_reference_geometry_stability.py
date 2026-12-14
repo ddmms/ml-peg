@@ -32,7 +32,7 @@ OUT_PATH = Path(__file__).parent / "outputs"
 
 
 @pytest.mark.medium
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_reference_geometry_stability(mlip: tuple[str, Any]) -> None:
     """

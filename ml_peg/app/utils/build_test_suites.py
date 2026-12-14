@@ -1,4 +1,4 @@
-"""Framework page and summary-table builders for the ML-PEG app."""
+"""Test suite page and summary-table builders for the ML-PEG app."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from ml_peg.app.utils.build_components import (
     table_wrapper_style,
 )
 from ml_peg.app.utils.icons import GITHUB_ICON
-from ml_peg.app.utils.utils import get_framework_config
+from ml_peg.app.utils.utils import get_test_suite_config
 from ml_peg.utils.bibtex import BibTeXExport, combine_bibtex
 
 
@@ -27,7 +27,7 @@ class CategoryTest(TypedDict):
     """One benchmark's entry within a category view."""
 
     name: str
-    framework_ids: list[str]
+    test_suite_ids: list[str]
     layout: Div
     key: str
     speed: str | None
@@ -44,52 +44,52 @@ class CategoryView(TypedDict):
     tests: list[CategoryTest]
 
 
-class _FrameworkViewRequired(TypedDict):
-    """Keys always present in a framework page view."""
+class _TestSuiteViewRequired(TypedDict):
+    """Keys always present in a test suite page view."""
 
-    framework_id: str
+    test_suite_id: str
     label: str
     speeds: dict[str, str | None]
     bibtex: BibTeXExport
-    # Each benchmark is kept as a (name, layout) pair so the framework page can
-    # wrap it in a lazy-mounted collapsible card (see build_framework_page_layout).
+    # Each benchmark is kept as a (name, layout) pair so the test suite page can
+    # wrap it in a lazy-mounted collapsible card (see build_test_suite_page_layout).
     benchmarks_by_category: dict[str, list[tuple[str, Div]]]
 
 
-class FrameworkView(_FrameworkViewRequired, total=False):
+class TestSuiteView(_TestSuiteViewRequired, total=False):
     """
-    Data needed to build a single framework page.
+    Data needed to build a single test suite page.
 
     Inherits the required keys and adds the summary table and weight controls,
-    which are only set once the framework's summary table has been built.
+    which are only set once the test_suite's summary table has been built.
     """
 
     summary_table: DataTable
     weight_components: Div
 
 
-def build_framework_views(
+def build_test_suite_views(
     category_views: dict[str, CategoryView],
-    framework_ids: set[str],
-) -> dict[str, FrameworkView]:
+    test_suite_ids: set[str],
+) -> dict[str, TestSuiteView]:
     """
-    Build extra framework-focused page metadata for non-default frameworks.
+    Build extra test-suite-focused page metadata for non-default test suites.
 
     Parameters
     ----------
     category_views
         Category metadata including benchmark layout components.
-    framework_ids
-        All framework IDs discovered from benchmark apps.
+    test_suite_ids
+        All test suite IDs discovered from benchmark apps.
 
     Returns
     -------
-    dict[str, FrameworkView]
-        Mapping of framework ID to grouped benchmark layouts by category.
+    dict[str, TestSuiteView]
+        Mapping of test suite ID to grouped benchmark layouts by category.
     """
-    framework_views: dict[str, FrameworkView] = {}
-    for framework_id in sorted(framework_ids):
-        if framework_id == "ml_peg":
+    test_suite_views: dict[str, TestSuiteView] = {}
+    for test_suite_id in sorted(test_suite_ids):
+        if test_suite_id == "ml_peg":
             continue
 
         benchmarks_by_category: dict[str, list[tuple[str, Div]]] = {}
@@ -99,7 +99,7 @@ def build_framework_views(
             matching = [
                 test
                 for test in category_view["tests"]
-                if framework_id in test["framework_ids"]
+                if test_suite_id in test["test_suite_ids"]
             ]
             if matching:
                 exports.extend(test.get("bibtex", BibTeXExport()) for test in matching)
@@ -109,58 +109,58 @@ def build_framework_views(
                 speeds.update({test["key"]: test["speed"] for test in matching})
 
         if benchmarks_by_category:
-            framework_views[framework_id] = {
-                "framework_id": framework_id,
-                "label": get_framework_config(framework_id)["label"],
+            test_suite_views[test_suite_id] = {
+                "test_suite_id": test_suite_id,
+                "label": get_test_suite_config(test_suite_id)["label"],
                 "benchmarks_by_category": benchmarks_by_category,
                 "speeds": speeds,
                 "bibtex": combine_bibtex(exports),
             }
 
-    return framework_views
+    return test_suite_views
 
 
-def build_framework_summary_tables(
+def build_test_suite_summary_tables(
     all_tables: dict[str, dict[str, DataTable]],
-    all_frameworks: dict[str, dict[str, str]],
-    framework_views: dict[str, FrameworkView],
+    all_test_suites: dict[str, dict[str, str]],
+    test_suite_views: dict[str, TestSuiteView],
 ) -> tuple[dict[str, DataTable], dict[str, dict[str, DataTable]]]:
     """
-    Build a per-framework summary table for each framework page.
+    Build a per-test-suite summary table for each test suite page.
 
     Parameters
     ----------
     all_tables
         Benchmark tables grouped by category.
-    all_frameworks
-        Framework ids for each benchmark, grouped by category.
-    framework_views
-        Framework page metadata, keyed by the frameworks to build tables for.
-        ``ml_peg`` and empty frameworks are already excluded.
+    all_test_suites
+        Test suite ids for each benchmark, grouped by category.
+    test_suite_views
+        Test suite page metadata, keyed by the test suites to build tables for.
+        ``ml_peg`` and empty test suites are already excluded.
 
     Returns
     -------
     tuple[dict[str, DataTable], dict[str, dict[str, DataTable]]]
-        Per-framework summary tables keyed by framework id, and the
-        {framework_id: {benchmark_name: benchmark_table}} grouping.
+        Per-test-suite summary tables keyed by test suite id, and the
+        {test_suite_id: {benchmark_name: benchmark_table}} grouping.
     """
-    framework_tables: dict[str, DataTable] = {}
-    framework_grouping: dict[str, dict[str, DataTable]] = {}
+    test_suite_tables: dict[str, DataTable] = {}
+    test_suite_grouping: dict[str, dict[str, DataTable]] = {}
 
-    for framework_id in framework_views:
-        # Gather benchmark tables tagged with this framework (deterministic order)
+    for test_suite_id in test_suite_views:
+        # Gather benchmark tables tagged with this test suite (deterministic order)
         benchmarks: dict[str, DataTable] = {}
         for category in sorted(all_tables):
             for test_name in sorted(all_tables[category]):
-                if framework_id in all_frameworks[category][test_name]:
+                if test_suite_id in all_test_suites[category][test_name]:
                     benchmarks[test_name] = all_tables[category][test_name]
         if not benchmarks:
             continue
 
         summary_table = build_summary_table(
             benchmarks,
-            table_id=f"{framework_id}-framework-summary-table",
-            description=str(framework_views[framework_id]["label"]),
+            table_id=f"{test_suite_id}-test-suite-summary-table",
+            description=str(test_suite_views[test_suite_id]["label"]),
         )
         weight_components = build_weight_components(
             header="Weights",
@@ -168,25 +168,25 @@ def build_framework_summary_tables(
             include_download_controls=False,
             column_widths=getattr(summary_table, "column_widths", None),
         )
-        framework_views[framework_id]["summary_table"] = summary_table
-        framework_views[framework_id]["weight_components"] = weight_components
-        framework_tables[framework_id] = summary_table
-        framework_grouping[framework_id] = benchmarks
+        test_suite_views[test_suite_id]["summary_table"] = summary_table
+        test_suite_views[test_suite_id]["weight_components"] = weight_components
+        test_suite_tables[test_suite_id] = summary_table
+        test_suite_grouping[test_suite_id] = benchmarks
 
-    return framework_tables, framework_grouping
+    return test_suite_tables, test_suite_grouping
 
 
-def build_framework_page_layout(
-    framework_view: FrameworkView,
+def build_test_suite_page_layout(
+    test_suite_view: TestSuiteView,
     expand_pref: str | None = None,
 ) -> Div:
     """
-    Build a framework-focused page with its summary table and benchmark sections.
+    Build a test-suite-focused page with its summary table and benchmark sections.
 
     Parameters
     ----------
-    framework_view
-        Framework page metadata with grouped benchmark layouts by category.
+    test_suite_view
+        Test suite page metadata with grouped benchmark layouts by category.
     expand_pref
         Persisted preference: ``"expanded"`` opens every card, ``"collapsed"``
         closes every card, and ``None`` opens only the first card on the page.
@@ -194,13 +194,13 @@ def build_framework_page_layout(
     Returns
     -------
     Div
-        Framework page layout.
+        Test suite page layout.
     """
-    framework_label = framework_view["label"]
-    benchmarks_by_category = framework_view["benchmarks_by_category"]
-    config = get_framework_config(framework_view["framework_id"])
-    summary_table = framework_view.get("summary_table")
-    weight_components = framework_view.get("weight_components")
+    test_suite_label = test_suite_view["label"]
+    benchmarks_by_category = test_suite_view["benchmarks_by_category"]
+    config = get_test_suite_config(test_suite_view["test_suite_id"])
+    summary_table = test_suite_view.get("summary_table")
+    weight_components = test_suite_view.get("weight_components")
 
     link_style = {
         "display": "inline-flex",
@@ -272,7 +272,7 @@ def build_framework_page_layout(
             )
         )
 
-    # Wrap each benchmark in a lazy-mounted collapsible card so heavy framework
+    # Wrap each benchmark in a lazy-mounted collapsible card so heavy test suite
     # pages (e.g. MACE-POLAR-1 with many benchmarks) hydrate instantly instead of
     # rendering every benchmark up front. Only the first card on the page opens by
     # default, unless the user has saved an expanded or collapsed preference.
@@ -314,12 +314,12 @@ def build_framework_page_layout(
         # Same grid class as category pages: an implicit `auto` track sizes to
         # max-content, so a wide benchmark table would stretch the track and the
         # .mlpeg-table-scroll wrapper inside it would have nothing to scroll
-        # against — the framework pages kept the inline grid and missed that.
+        # against — the test suite pages kept the inline grid and missed that.
         sections.append(Div(cards, className="mlpeg-benchmark-grid"))
 
     summary_block = []
     if summary_table is not None:
-        # Wrap in the same scroll-card as category pages so a wide framework
+        # Wrap in the same scroll-card as category pages so a wide test suite
         # summary (e.g. MACE-POLAR-1's many benchmark columns) scrolls inside
         # its card instead of spanning the whole page.
         summary_block = [
@@ -342,10 +342,10 @@ def build_framework_page_layout(
 
     return Div(
         [
-            H1(f"{framework_label} Benchmarks"),
+            H1(f"{test_suite_label} Benchmarks"),
             build_bibtex_controls(
-                framework_view.get("bibtex", BibTeXExport()),
-                framework_view["framework_id"],
+                test_suite_view.get("bibtex", BibTeXExport()),
+                test_suite_view["test_suite_id"],
                 scope="All source references. Model and element filters do not apply.",
             ),
             *description_box_block,
@@ -364,7 +364,7 @@ def build_framework_page_layout(
                 },
             ),
             *summary_block,
-            build_speed_panel(framework_view["speeds"]),
+            build_speed_panel(test_suite_view["speeds"]),
             build_collapse_controls(),
             *sections,
         ]
