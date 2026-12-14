@@ -198,5 +198,4 @@ def thermodynamic_properties_app_factory(
             Div(id=f"{benchmark_name}-struct-placeholder"),
         ],
         info_path=data_path / "info.json",
-        framework_ids="ml_peg",
     )
