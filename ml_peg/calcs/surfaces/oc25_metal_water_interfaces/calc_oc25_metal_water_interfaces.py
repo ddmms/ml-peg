@@ -91,8 +91,10 @@ def test_oc25_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None
     masses[hydrogens] = start_config.info["ref_h_mass"]
     start_config.set_masses(masses)
 
-    # Fix bottom layers of slab
-    start_config.set_constraint(FixAtoms(start_config.info["fix_indices"]))
+    # Fix bottom layers of slab; a plain list, as fairchem rejects arrays in info
+    fix_indices = [int(i) for i in start_config.info["fix_indices"]]
+    start_config.info["fix_indices"] = fix_indices
+    start_config.set_constraint(FixAtoms(fix_indices))
 
     start_config.pbc = [True, True, False]
     start_config.info["charge"] = 0
