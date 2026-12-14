@@ -481,6 +481,7 @@ def analyse_cluster_forces(
         plot()
 
     @build_table(
+        calc_path=calc_path,
         filename=out_path / "cluster_forces_metrics_table.json",
         metric_tooltips=metric_tooltips,
         thresholds=thresholds,

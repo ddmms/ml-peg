@@ -24,6 +24,7 @@ MODEL_KEYS = frozenset(
         "trained_on_dispersion",
         "dispersion_kwargs",
         "kwargs",
+        "performance_kwargs",
     }
 )
 
@@ -182,6 +183,14 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
             f"Valid keys are: {', '.join(sorted(DISPERSION_KWARGS))}"
         )
 
+    # Named rather than inferred, as only the model knows which of its kwargs
+    # select an implementation rather than what is computed
+    performance_kwargs = cfg.get("performance_kwargs") or []
+    if unknown := sorted(set(performance_kwargs) - set(cfg.get("kwargs") or {})):
+        raise ValueError(
+            f"'{name}' lists performance_kwargs it does not set: {', '.join(unknown)}"
+        )
+
     # Dispersion is only added for models not already trained with it
     if cfg["trained_on_dispersion"] and set(dispersion_kwargs) - {"label"}:
         warn(
@@ -191,12 +200,11 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
         )
 
 
-@lru_cache(maxsize=1)
 def _load_models_yaml(
     filepath: Path | str | None = None,
 ) -> dict[str, Any]:
     """
-    Load and cache models.yml to prevent repeated expensive YAML parsing.
+    Load models.yml, caching it to prevent repeated expensive YAML parsing.
 
     Parameters
     ----------
@@ -208,7 +216,25 @@ def _load_models_yaml(
     dict[str, Any]
         Parsed models.yml registry.
     """
-    filepath = filepath if filepath else default_models_file()
+    # Resolved before caching, so a change to the default is not hidden
+    return _read_models_yaml(Path(filepath or default_models_file()).resolve())
+
+
+@lru_cache(maxsize=8)
+def _read_models_yaml(filepath: Path) -> dict[str, Any]:
+    """
+    Parse a models file, cached by its resolved path.
+
+    Parameters
+    ----------
+    filepath
+        Absolute path to YAML file with models.
+
+    Returns
+    -------
+    dict[str, Any]
+        Parsed models registry.
+    """
     with open(filepath, encoding="utf8") as file:
         return yaml.safe_load(file) or {}
 

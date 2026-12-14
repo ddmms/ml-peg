@@ -20,6 +20,9 @@ MODELS = load_models(current_models)
 # Local directory to store output data
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # MD settings
 TEMPERATURE = 250  # Kelvin
 FRICTION = 0.05  # Langevin friction coefficient
