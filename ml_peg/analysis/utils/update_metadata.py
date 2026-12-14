@@ -7,7 +7,11 @@ from pathlib import Path
 from warnings import warn
 
 from ml_peg.analysis import ANALYSIS_ROOT
-from ml_peg.analysis.utils.utils import calc_table_scores, load_metrics_config
+from ml_peg.analysis.utils.utils import (
+    calc_table_scores,
+    dump_json,
+    load_metrics_config,
+)
 from ml_peg.app import APP_ROOT
 
 # Keys identifying a saved benchmark table, as written by `build_table`
@@ -130,8 +134,7 @@ def update_table_metadata(table_path: Path, metrics_path: Path) -> None:
         for metric in metrics
     }
 
-    with table_path.open("w") as fp:
-        json.dump(table, fp)
+    dump_json(table, table_path)
 
     print(f"Updated metadata and scores in {table_path}")
 

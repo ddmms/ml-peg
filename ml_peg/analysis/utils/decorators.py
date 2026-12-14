@@ -30,6 +30,7 @@ from ml_peg.analysis.utils.utils import (
     DENSITY_MAX_POINTS_PER_CELL,
     DENSITY_SAMPLE_SEED,
     calc_table_scores,
+    dump_json,
     sample_density_grid,
     symlog_transform,
 )
@@ -2697,23 +2698,21 @@ def build_table(
                 for original_name, display_name in display_names.items()
             }
 
-            Path(filename).parent.mkdir(parents=True, exist_ok=True)
-            with open(filename, "w") as fp:
-                dump(
-                    {
-                        "data": table.data,
-                        "columns": table.columns,
-                        "tooltip_header": tooltip_header,
-                        "thresholds": thresholds,
-                        "weights": metric_weights,
-                        "model_levels_of_theory": model_levels,
-                        "metric_levels_of_theory": metric_levels,
-                        "model_configs": model_configs,
-                        "model_name_map": model_name_map,
-                        "model_run_states": run_states,
-                    },
-                    fp,
-                )
+            dump_json(
+                {
+                    "data": table.data,
+                    "columns": table.columns,
+                    "tooltip_header": tooltip_header,
+                    "thresholds": thresholds,
+                    "weights": metric_weights,
+                    "model_levels_of_theory": model_levels,
+                    "metric_levels_of_theory": metric_levels,
+                    "model_configs": model_configs,
+                    "model_name_map": model_name_map,
+                    "model_run_states": run_states,
+                },
+                filename,
+            )
 
             return results
 

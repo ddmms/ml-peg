@@ -48,6 +48,34 @@ ZERO_WEIGHT_OPACITY = 0.4
 TABLE_CELL_ALPHA = 0.85
 
 
+def dump_json(data: Any, filename: Path | str) -> None:
+    """
+    Save data as json, without overwriting the saved file if writing fails.
+
+    Data is written to a temporary file in the same directory, which replaces the
+    saved file only once it has been written successfully. Saved tables preserve
+    results that cannot be recovered without rerunning the analysis, so a failed
+    write must leave them intact.
+
+    Parameters
+    ----------
+    data
+        Data to save.
+    filename
+        Filename to save data as.
+    """
+    path = Path(filename)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = path.with_name(f"{path.name}.tmp")
+    try:
+        with tmp_path.open("w", encoding="utf8") as file:
+            json.dump(data, file)
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def build_dispersion_name_map(
     models: Iterable[str] | None = None,
     suffix: str = "-D3",
