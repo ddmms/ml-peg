@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 
 from dash import Input, Output, State, callback, dcc, html, no_update
+from dash.exceptions import PreventUpdate
 from dash.html import Div
 import matplotlib.pyplot as plt
 
@@ -16,6 +17,7 @@ from ml_peg.app.utils.build_callbacks import plot_with_download_controls
 from ml_peg.app.utils.load import read_plot
 from ml_peg.app.utils.plot_helpers import INSTRUCTION_STYLE, TABLE_HINT
 from ml_peg.app.utils.register_callbacks import register_plot_download_callbacks
+from ml_peg.app.utils.utils import is_hide_cell
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -199,6 +201,9 @@ class CopperWaterInterfaceApp(BaseApp):
             hint = Div(TABLE_HINT, style=INSTRUCTION_STYLE)
             if not active_cell:
                 return hint, no_update, None
+            # Rows carry no "hide" key, so this would show "No data available".
+            if is_hide_cell(active_cell):
+                raise PreventUpdate
 
             column_id = active_cell.get("column_id", None)
             row_id = active_cell.get("row_id", None)
