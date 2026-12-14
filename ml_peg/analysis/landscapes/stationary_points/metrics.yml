@@ -47,8 +47,12 @@ metrics:
   # closest two distinct reference minima (paracetamol 2 and 3); past it, a
   # structure that drifted cannot be told from one that landed on another
   # minimum, and 21 of the 29 minima have another within 0.5 Å. good: 0.01 Å,
-  # room for the geometry differences of a model trained at another level of
-  # theory; the search itself repeats to 2e-5 Å.
+  # a judgement call. mace-omol, trained at the reference's own level of theory,
+  # meets it at the median minimum (0.007 Å) but not at the median saddle
+  # (0.032 Å): the reference's saddles and the search both stop at forces of
+  # about 1e-2 eV/Å, which pins a saddle only loosely along its soft modes, and
+  # drifts tend to be largest at the softest saddles. The search itself repeats
+  # to 2e-5 Å.
   Reconverged minima RMSD (median):
     good: 0.01
     bad: 0.34
@@ -61,16 +65,18 @@ metrics:
     unit: Å
     tooltip: "90th percentile of the same distribution, distinguishing a model that holds most minima well but loses a few from one that is uniformly imprecise."
     level_of_theory: ωB97M-V/def2-TZVPD
-  # The two coverage fractions. A perfect model of the reference scores 1 by
-  # construction: every search starts at its own saddle, so it converges at once
-  # and joins the same two minima. good sits a little below that as a judgement
-  # call, 0.95 and 0.9, leaving room for a model trained at another level of
-  # theory, whose surface may have lost or moved a few of these saddles; it is not
-  # measured. bad: 0, what a model that finds nothing scores; joining the right
-  # two minima by chance is negligible. The saddle drift metrics count a saddle
-  # never reached as 0.5 Å; Saddles converged says how many there are.
+  # The two coverage fractions. good: 1, with no slack, as for Minima converged
+  # and Reaction modes present: a perfect model of the reference scores 1 by
+  # construction, since every search starts at its own saddle, converges at once
+  # and joins the same two minima. Repeat runs of mace-omol change at most one
+  # of the 66 connections. A model trained at another level of theory may lose a
+  # little here, and rightly: reconverging the reference from ωB97X/6-31G(d) to
+  # this level kept all 67 saddles but changed the minima 4 of them join. bad: 0,
+  # what a model that finds nothing scores; joining the right two minima by
+  # chance is negligible. The saddle drift metrics count a saddle never reached
+  # as 0.5 Å; Saddles converged says how many there are.
   Saddles converged:
-    good: 0.95
+    good: 1.0
     bad: 0.0
     unit: fraction
     tooltip: "Fraction of all 67 reference transition states where Sella reaches a first-order saddle within the step budget."
@@ -88,7 +94,7 @@ metrics:
     tooltip: "90th percentile of the same distribution."
     level_of_theory: ωB97M-V/def2-TZVPD
   Connectivity preserved:
-    good: 0.9
+    good: 1.0
     bad: 0.0
     unit: fraction
     tooltip: "Fraction of 66 of the 67 reference transition states whose steepest-descent paths reach the same two minima as DFT, both relaxing into true minima. Azobenzene's ts0_1_0, a mirror-symmetric nitrogen inversion whose descents are decided by numerical noise, is left out. A saddle can sit in the right place and still rewire the network."

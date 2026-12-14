@@ -161,13 +161,17 @@ The thresholds come from the reference wherever it supplies one:
 * **Drift** (minima and saddle RMSD, median and 90th percentile). *Bad* is
   0.34 Å, the separation of the closest two distinct reference minima: past it,
   a structure that drifted cannot be told from one that landed on another
-  minimum. *Good* is 0.01 Å, room for the geometry differences of a model
-  trained at another level of theory; the search itself repeats to 2e-5 Å.
-* **Coverage** (saddles converged, connectivity preserved). A perfect model of
-  the reference scores 1 by construction, since every search starts at its own
-  saddle. *Good* is 0.95 and 0.9, a judgement call leaving room for a model
-  trained at another level of theory, whose surface may have lost or moved a
-  few of these saddles. *Bad* is 0, what a model that finds nothing scores.
+  minimum. *Good* is 0.01 Å, a judgement call. A model trained at the
+  reference's own level of theory meets it at the median minimum but not at the
+  median saddle: the reference's saddles and the search both stop at forces of
+  about 1e-2 eV/Å, which pins a saddle only loosely along its soft modes. The
+  search itself repeats to 2e-5 Å.
+* **Coverage** (saddles converged, connectivity preserved). *Good* is 1, with
+  no slack: a perfect model of the reference scores 1 by construction, since
+  every search starts at its own saddle. A model trained at another level of
+  theory may lose a little here, and rightly: reconverging the reference from
+  ωB97X/6-31G(d) to this level kept all 67 saddles but changed the minima 4 of
+  them join. *Bad* is 0, what a model that finds nothing scores.
 * **Minima converged.** *Good* is 1, with no slack: a model that has lost a
   reference minimum still relaxes to one of its own, and its drift records the
   loss. *Bad* is 0.
