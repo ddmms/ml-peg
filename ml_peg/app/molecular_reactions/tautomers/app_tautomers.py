@@ -62,7 +62,7 @@ def get_app() -> TautomersApp:
     """
     return TautomersApp(
         name=BENCHMARK_NAME,
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in predicting relative energies of tautomer pairs. "
             "Reference data from the Tautobase dataset."

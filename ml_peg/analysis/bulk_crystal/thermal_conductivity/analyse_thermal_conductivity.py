@@ -21,7 +21,7 @@ from ml_peg.analysis.utils.decorators import (
 )
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
 from ml_peg.app import APP_ROOT
-from ml_peg.app.utils.plot_helpers import build_violin_distribution
+from ml_peg.app.utils.plot_helpers import add_parity_line, build_violin_distribution
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.bulk_crystal.thermal_conductivity import thermal_conductivity as tc
 from ml_peg.calcs.utils.utils import download_s3_data
@@ -442,8 +442,8 @@ def kappa_stats() -> dict[str, pd.DataFrame]:
 @plot_parity(
     filename=OUT_PATH / "figure_thermal_conductivity.json",
     title="Thermal Conductivity Parity Plot",
-    x_label="log Predicted κ (W/mK)",
-    y_label="log Reference κ (W/mK)",
+    x_label="log Reference κ (W/mK)",
+    y_label="log Predicted κ (W/mK)",
     hoverdata={
         "System": SYSTEM_NAMES,
         "System ID": SYSTEM_IDS,
@@ -486,8 +486,8 @@ def conductivity(kappa_stats: dict[str, pd.DataFrame]) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_fast_thermal_conductivity.json",
     title="Fast Thermal Conductivity Parity Plot",
-    x_label="log Predicted κ (W/mK)",
-    y_label="log Reference κ (W/mK)",
+    x_label="log Reference κ (W/mK)",
+    y_label="log Predicted κ (W/mK)",
     hoverdata={
         "System": SYSTEM_NAMES,
         "System ID": SYSTEM_IDS,
@@ -897,28 +897,26 @@ def status_parity(kappa_stats: dict[str, pd.DataFrame]) -> None:
             sel = mask & np.isfinite(pred) & np.isfinite(ref) & pred.gt(0) & ref.gt(0)
             fig.add_trace(
                 go.Scatter(
-                    x=[float(v) for v in pred[sel]],
-                    y=[float(v) for v in ref[sel]],
+                    x=[float(v) for v in ref[sel]],
+                    y=[float(v) for v in pred[sel]],
                     mode="markers",
                     name=label,
                     marker={"color": colour},
                     text=[str(i) for i in pred[sel].index],
                     customdata=[[str(i)] for i in pred[sel].index],
                     hovertemplate=(
-                        "Material: %{text}<br>Predicted κ: %{x:.3g}<br>"
-                        "Reference κ: %{y:.3g}<extra></extra>"
+                        "Material: %{text}<br>Reference κ: %{x:.3g}<br>"
+                        "Predicted κ: %{y:.3g}<extra></extra>"
                     ),
                 )
             )
 
-        positive = [v for v in list(ref) + list(pred) if np.isfinite(v) and v > 0]
-        lims = [min(positive), max(positive)] if positive else [1e-3, 1.0]
-        fig.add_trace(go.Scatter(x=lims, y=lims, mode="lines", showlegend=False))
+        add_parity_line(fig, log=True)
 
         fig.update_layout(
             title={"text": f"{model_name}: stability status"},
-            xaxis={"title": {"text": "log Predicted κ (W/mK)"}, "type": "log"},
-            yaxis={"title": {"text": "log Reference κ (W/mK)"}, "type": "log"},
+            xaxis={"title": {"text": "log Reference κ (W/mK)"}, "type": "log"},
+            yaxis={"title": {"text": "log Predicted κ (W/mK)"}, "type": "log"},
         )
         n_failed = int(imag.isna().sum())
         if n_failed:

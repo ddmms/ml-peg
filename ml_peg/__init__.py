@@ -1,4 +1,4 @@
-"""Testing framework for machine learnt interatomic potentials."""
+"""Test suite for machine learnt interatomic potentials."""
 
 from __future__ import annotations
 

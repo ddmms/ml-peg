@@ -613,8 +613,8 @@ def metrics(
 @pytest.fixture
 @cell_to_scatter(
     filename=SCATTER_FILENAME,
-    x_label="Predicted",
-    y_label="Reference",
+    x_label="Reference",
+    y_label="Predicted",
 )
 def interactive_dataset(phonon_stats: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """
@@ -655,7 +655,7 @@ def interactive_dataset(phonon_stats: dict[str, dict[str, Any]]) -> dict[str, An
     return dataset
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 def test_phonons(metrics, interactive_dataset) -> None:
     """
     Exercise the phonon fixtures to ensure they build without errors.

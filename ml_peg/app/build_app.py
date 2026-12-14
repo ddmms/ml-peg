@@ -30,6 +30,12 @@ from ml_peg.app.filters import (
 )
 from ml_peg.app.utils.bug_report import register_bug_report_callbacks
 from ml_peg.app.utils.build_bibtex import build_bibtex_controls
+from ml_peg.app.utils.build_collections import (
+    COLLECTION_PATH,
+    COLLECTION_TITLE,
+    Collection,
+    build_collection,
+)
 from ml_peg.app.utils.build_components import (
     build_benchmark_card,
     build_collapse_controls,
@@ -43,12 +49,16 @@ from ml_peg.app.utils.build_components import (
     build_weight_components,
     table_wrapper_style,
 )
-from ml_peg.app.utils.build_frameworks import (
-    build_framework_page_layout,
-    build_framework_summary_tables,
-    build_framework_views,
+from ml_peg.app.utils.build_test_suites import (
+    build_test_suite_page_layout,
+    build_test_suite_summary_tables,
+    build_test_suite_views,
 )
 from ml_peg.app.utils.global_weights import build_global_weights
+from ml_peg.app.utils.model_order import (
+    build_model_order_controls,
+    register_model_order_callbacks,
+)
 from ml_peg.app.utils.onboarding import (
     build_onboarding_modal,
     register_onboarding_callbacks,
@@ -61,6 +71,7 @@ from ml_peg.app.utils.register_callbacks import (
 from ml_peg.app.utils.search import (
     build_search_box,
     build_search_entries,
+    metric_metadata,
     register_search_callbacks,
 )
 from ml_peg.app.utils.settings import register_settings_callbacks
@@ -71,9 +82,11 @@ from ml_peg.app.utils.storage import (
 )
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
-    framework_sort_key,
-    get_framework_config,
+    HIDE_COLUMN_WIDTH,
+    default_weight_store_data,
     get_mlip_column_width,
+    get_test_suite_config,
+    test_suite_sort_key,
 )
 from ml_peg.app.utils.weight_presets import (
     build_weight_preset_selector,
@@ -140,80 +153,46 @@ def _category_to_path(category_name: str) -> str:
     return f"/category/{slug}"
 
 
-def _framework_to_path(framework_id: str) -> str:
+def _test_suite_to_path(test_suite_id: str) -> str:
     """
-    Convert a framework identifier to a stable URL path.
+    Convert a test suite identifier to a stable URL path.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier to convert.
+    test_suite_id
+        Test suite identifier to convert.
 
     Returns
     -------
     str
-        URL path corresponding to framework.
+        URL path corresponding to test suite.
     """
     slug = "".join(
-        character.lower() if character.isalnum() else "-" for character in framework_id
+        character.lower() if character.isalnum() else "-" for character in test_suite_id
     )
     slug = "-".join(part for part in slug.split("-") if part)
     if not slug:
-        raise ValueError(f"Unable to construct path for framework {framework_id}")
-    return f"/framework/{slug}"
+        raise ValueError(f"Unable to construct path for test suite {test_suite_id}")
+    return f"/test-suite/{slug}"
 
 
-def _default_weight_store_data(table: DataTable) -> dict[str, float]:
+def _test_suite_sidebar_label(test_suite_id: str, label: str) -> Div:
     """
-    Build initial weight-store data for globally mounted summary tables.
+    Build a test suite sidebar label with an optional logo.
 
     Parameters
     ----------
-    table
-        Category-summary or overall-summary table whose configurable columns need
-        explicit stored weights when the page controls are rendered elsewhere.
-
-    Returns
-    -------
-    dict[str, float]
-        Weight mapping containing one entry for every non-reserved table column
-        (i.e. not Score etc).
-        This is used when the category and overall summary weight stores are
-        kept at the top level of the app, rather than inside an individual
-        page, so updates made from framework pages can still propagate even if
-        the corresponding category page is not open. For example, if a user
-        changes benchmark weights from the MLIP Arena page, the category
-        summary still needs a complete set of weights available so it can be
-        recomputed immediately. Missing values are filled with ``1.0`` so reset
-        and input-sync callbacks always see a complete dictionary in the
-        backing ``dcc.Store``.
-    """
-    reserved = {"MLIP", "Score", "id", "link"}
-    weights = dict(getattr(table, "weights", None) or {})
-    for column in table.columns:
-        column_id = column.get("id")
-        if column_id not in reserved:
-            weights.setdefault(column_id, 1.0)
-    return weights
-
-
-def _framework_sidebar_label(framework_id: str, label: str) -> Div:
-    """
-    Build a framework sidebar label with an optional logo.
-
-    Parameters
-    ----------
-    framework_id
-        Framework identifier used to look up logo metadata.
+    test_suite_id
+        Test suite identifier used to look up logo metadata.
     label
-        Visible framework label shown in the sidebar.
+        Visible test suite label shown in the sidebar.
 
     Returns
     -------
     Div
         Sidebar label content with optional logo and text.
     """
-    config = get_framework_config(framework_id)
+    config = get_test_suite_config(test_suite_id)
     logo = config.get("logo")
     icon = config.get("icon")
     children = []
@@ -242,8 +221,8 @@ def _framework_sidebar_label(framework_id: str, label: str) -> Div:
 def build_sidebar(
     pathname: str | None,
     category_paths: dict[str, str],
-    framework_paths: dict[str, str] | None = None,
-    framework_labels: dict[str, str] | None = None,
+    test_suite_paths: dict[str, str] | None = None,
+    test_suite_labels: dict[str, str] | None = None,
 ) -> list[Details]:
     """
     Build sidebar navigation children with active-link highlighting.
@@ -254,10 +233,10 @@ def build_sidebar(
         Current URL pathname.
     category_paths
         Mapping of category name to its URL path.
-    framework_paths
-        Optional mapping of framework ID to its URL path.
-    framework_labels
-        Optional mapping of framework ID to display label.
+    test_suite_paths
+        Optional mapping of test suite ID to its URL path.
+    test_suite_labels
+        Optional mapping of test suite ID to display label.
 
     Returns
     -------
@@ -286,6 +265,12 @@ def build_sidebar(
                             "Summary",
                             href="/",
                             style=_nav_link_style(summary_active),
+                            className="sidebar-link",
+                        ),
+                        Link(
+                            COLLECTION_TITLE,
+                            href=COLLECTION_PATH,
+                            style=_nav_link_style(current_path == COLLECTION_PATH),
                             className="sidebar-link",
                         ),
                     ]
@@ -322,12 +307,12 @@ def build_sidebar(
         ),
     ]
 
-    if framework_paths and framework_labels:
+    if test_suite_paths and test_suite_labels:
         sidebar_sections.append(
             Details(
                 [
                     Summary(
-                        "Frameworks",
+                        "Test Suites",
                         style={
                             "fontWeight": "600",
                             "fontSize": "11px",
@@ -340,14 +325,16 @@ def build_sidebar(
                     Div(
                         [
                             Link(
-                                _framework_sidebar_label(
-                                    framework_id, framework_labels[framework_id]
+                                _test_suite_sidebar_label(
+                                    test_suite_id, test_suite_labels[test_suite_id]
                                 ),
-                                href=framework_path,
-                                style=_nav_link_style(current_path == framework_path),
+                                href=test_suite_path,
+                                style=_nav_link_style(current_path == test_suite_path),
                                 className="sidebar-link",
                             )
-                            for framework_id, framework_path in framework_paths.items()
+                            for test_suite_id, test_suite_path in (
+                                test_suite_paths.items()
+                            )
                         ]
                     ),
                 ],
@@ -366,6 +353,7 @@ def get_all_tests(
     dict[str, dict[str, list[Div]]],
     dict[str, dict[str, DataTable]],
     dict[str, dict[str, str]],
+    dict[str, dict[str, str]],
 ]:
     """
     Get layout and register callbacks for all categories.
@@ -380,7 +368,8 @@ def get_all_tests(
     Returns
     -------
     tuple
-        Apps by test name, and layouts, tables, and framework IDs for all categories.
+        Apps by test name, and layouts, tables, test suite IDs, and display names
+        for all categories.
     """
     # Find Python files e.g. app_OC157.py in mlip_tesing.app module.
     # We will get the category from the parent's parent directory
@@ -389,7 +378,9 @@ def get_all_tests(
     apps = {}
     layouts = {}
     tables = {}
-    frameworks = {}
+    test_suites = {}
+    # Benchmark directory name -> app display name, which keys the summary columns
+    names: dict[str, dict[str, str]] = {}
 
     # Build all layouts, and register all callbacks to main app.
     for test in tests:
@@ -407,11 +398,13 @@ def get_all_tests(
             if category_name not in layouts:
                 layouts[category_name] = {}
                 tables[category_name] = {}
-                frameworks[category_name] = {}
+                test_suites[category_name] = {}
+                names[category_name] = {}
 
             layouts[category_name][test_app.name] = test_app.layout
             tables[category_name][test_app.name] = test_app.table
-            frameworks[category_name][test_app.name] = test_app.framework_ids
+            test_suites[category_name][test_app.name] = test_app.test_suite_ids
+            names[category_name][test_name] = test_app.name
 
         except FileNotFoundError as err:
             warnings.warn(
@@ -432,7 +425,7 @@ def get_all_tests(
             )
             continue
 
-    return apps, layouts, tables, frameworks
+    return apps, layouts, tables, test_suites, names
 
 
 def _collect_benchmark_speeds(
@@ -461,7 +454,8 @@ def _collect_benchmark_speeds(
 def build_category(
     all_layouts: dict[str, dict[str, list[Div]]],
     all_tables: dict[str, dict[str, DataTable]],
-    all_frameworks: dict[str, dict[str, str]],
+    all_test_suites: dict[str, dict[str, str]],
+    all_names: dict[str, dict[str, str]],
 ) -> tuple[
     dict[str, dict[str, object]],
     dict[str, DataTable],
@@ -477,20 +471,22 @@ def build_category(
         Layouts of all tests, grouped by category.
     all_tables
         Tables for all tests, grouped by category.
-    all_frameworks
-        Framework IDs for all tests, grouped by category.
+    all_test_suites
+        Test suite IDs for all tests, grouped by category.
+    all_names
+        Display name of each benchmark directory, grouped by category.
 
     Returns
     -------
     tuple
         Category view metadata, category summary tables, category weights, and all
-        discovered framework IDs.
+        discovered test suite IDs.
     """
     category_views = {}
     category_tables = {}
     category_weights = {}
     category_to_title = {}
-    framework_ids: set[str] = set()
+    test_suite_ids: set[str] = set()
 
     # `category` corresponds to the category's directory name
     # We will use the loaded `category_title` for IDs/dictionary keys returned
@@ -511,13 +507,29 @@ def build_category(
 
         category_to_title[category] = category_title
 
+        # Summary columns are keyed by display name, `benchmark_weights` by directory
+        display_names = all_names.get(category, {})
+        summary_weights = {
+            f"{display_names[key]} Score": value
+            for key, value in benchmark_weights.items()
+            if key in display_names
+        }
+
         # Build category summary table
         summary_table = build_summary_table(
             dict(sorted(all_tables[category].items())),
             table_id=f"{category_title}-summary-table",
             description=category_descrip,
-            weights={f"{key} Score": value for key, value in benchmark_weights.items()},
+            weights=summary_weights,
         )
+
+        # A category whose benchmarks are all zero-weighted has no score of its own,
+        # so it must not block the total score either.
+        benchmark_columns = {f"{name} Score" for name in all_tables[category]}
+        if benchmark_columns and all(
+            summary_weights.get(column, 1.0) == 0 for column in benchmark_columns
+        ):
+            category_weight = 0
 
         # Store category weight for overall summary
         category_weights[f"{category_title} Score"] = category_weight
@@ -534,20 +546,21 @@ def build_category(
 
         test_entries = []
         for test_name in sorted(all_layouts[category]):
-            test_framework_ids = all_frameworks[category][test_name]
-            framework_ids.update(test_framework_ids)
+            benchmark_test_suite_ids = all_test_suites[category][test_name]
+            test_suite_ids.update(benchmark_test_suite_ids)
             table = all_tables[category][test_name]
             test_entries.append(
                 {
                     "name": test_name,
                     "description": getattr(table, "description", "") or "",
-                    "framework_ids": test_framework_ids,
+                    "test_suite_ids": benchmark_test_suite_ids,
                     "layout": all_layouts[category][test_name],
                     "key": test_name,
                     "speed": getattr(table, "speed", None),
+                    "metric_metadata": metric_metadata(table),
                     "bibtex": collect_bibtex(
                         getattr(table, "citation_credits", None),
-                        test_framework_ids,
+                        benchmark_test_suite_ids,
                         label=test_name,
                     ),
                 }
@@ -567,7 +580,7 @@ def build_category(
         all_tables, category_to_title, table_id_suffix="-summary-table"
     )
 
-    return category_views, category_tables, category_weights, framework_ids
+    return category_views, category_tables, category_weights, test_suite_ids
 
 
 def build_category_page_layout(
@@ -660,13 +673,14 @@ def build_category_page_layout(
 def build_nav(
     full_app: Dash,
     category_views: dict[str, dict[str, object]],
-    framework_views: dict[str, dict[str, object]],
+    test_suite_views: dict[str, dict[str, object]],
     summary_table: DataTable,
     weight_components: Div,
     all_apps: dict[str, Dash],
     benchmark_speeds: dict[str, str | None],
-    combined_framework_table: DataTable | None = None,
-    framework_weight_components: Div | None = None,
+    collection: Collection | None = None,
+    combined_test_suite_table: DataTable | None = None,
+    test_suite_weight_components: Div | None = None,
 ) -> None:
     """
     Build page layouts and sidebar navigation.
@@ -677,8 +691,8 @@ def build_nav(
         Full application with all sub-apps.
     category_views
         Category metadata required to render page content.
-    framework_views
-        Framework page metadata for extra grouped benchmark pages.
+    test_suite_views
+        Test suite page metadata for extra grouped benchmark pages.
     summary_table
         Summary table with score from each category.
     weight_components
@@ -687,25 +701,28 @@ def build_nav(
         Dictionary of all test apps.
     benchmark_speeds
         Speed level of each benchmark, used for the summary cost panel.
-    combined_framework_table
-        Frameworks summary table shown on the home page, or None when there are
-        no external frameworks.
-    framework_weight_components
-        Weight controls for the combined framework summary table, or None.
+    collection
+        Parts of the collection page. Default is None, which leaves the
+        collection page out of the app.
+    combined_test_suite_table
+        Test suites summary table shown on the home page, or None when there are
+        no external test suites.
+    test_suite_weight_components
+        Weight controls for the combined test suite summary table, or None.
     """
     category_paths = {
         category_name: _category_to_path(category_name)
         for category_name in sorted(category_views)
     }
-    # Frameworks first, then papers, alphabetical by label within each
-    framework_order = sorted(framework_views, key=framework_sort_key)
-    framework_paths = {
-        framework_id: _framework_to_path(framework_id)
-        for framework_id in framework_order
+    # Test suites first, then papers, alphabetical by label within each
+    test_suite_order = sorted(test_suite_views, key=test_suite_sort_key)
+    test_suite_paths = {
+        test_suite_id: _test_suite_to_path(test_suite_id)
+        for test_suite_id in test_suite_order
     }
-    framework_labels = {
-        framework_id: framework_views[framework_id]["label"]
-        for framework_id in framework_order
+    test_suite_labels = {
+        test_suite_id: test_suite_views[test_suite_id]["label"]
+        for test_suite_id in test_suite_order
     }
 
     _summary_label_style = {
@@ -727,7 +744,7 @@ def build_nav(
             Div(
                 id="sidebar-nav",
                 children=build_sidebar(
-                    "/", category_paths, framework_paths, framework_labels
+                    "/", category_paths, test_suite_paths, test_suite_labels
                 ),
                 **{"role": "navigation", "aria-label": "Benchmark navigation"},
             ),
@@ -736,8 +753,8 @@ def build_nav(
     )
 
     path_to_category = {path: category for category, path in category_paths.items()}
-    path_to_framework = {
-        path: framework_id for framework_id, path in framework_paths.items()
+    path_to_test_suite = {
+        path: test_suite_id for test_suite_id, path in test_suite_paths.items()
     }
     category_state_stores = []
     for category_view in category_views.values():
@@ -752,18 +769,18 @@ def build_nav(
                 Store(
                     id=f"{summary_table_component.id}-weight-store",
                     storage_type="session",
-                    data=_default_weight_store_data(summary_table_component),
+                    data=default_weight_store_data(summary_table_component),
                 ),
             ]
         )
 
-    # Computed + weight stores for each per-framework summary table
-    framework_state_stores = []
-    for framework_view in framework_views.values():
-        fw_table = framework_view.get("summary_table")
+    # Computed + weight stores for each per-test-suite summary table
+    test_suite_state_stores = []
+    for test_suite_view in test_suite_views.values():
+        fw_table = test_suite_view.get("summary_table")
         if fw_table is None:
             continue
-        framework_state_stores.extend(
+        test_suite_state_stores.extend(
             [
                 Store(
                     id=f"{fw_table.id}-computed-store",
@@ -773,10 +790,12 @@ def build_nav(
                 Store(
                     id=f"{fw_table.id}-weight-store",
                     storage_type="session",
-                    data=_default_weight_store_data(fw_table),
+                    data=default_weight_store_data(fw_table),
                 ),
             ]
         )
+
+    collection_state_stores = collection.stores if collection is not None else []
 
     test_state_stores = []
     for app in all_apps.values():
@@ -786,7 +805,7 @@ def build_nav(
         Store(
             id="summary-table-weight-store",
             storage_type="session",
-            data=_default_weight_store_data(summary_table),
+            data=default_weight_store_data(summary_table),
         ),
         Store(id="cmap-store", storage_type="local", data=DEFAULT_COLORMAP),
         # NOTE: the no-flash script in run_app.py reads this store's value
@@ -800,15 +819,16 @@ def build_nav(
         Store(id="font-store", storage_type="local"),
         Store(id="bench-expand-store", storage_type="local"),
         *category_state_stores,
-        *framework_state_stores,
+        *test_suite_state_stores,
+        *collection_state_stores,
         *test_state_stores,
     ]
-    if combined_framework_table is not None:
+    if combined_test_suite_table is not None:
         global_state_stores.append(
             Store(
-                id="framework-summary-table-weight-store",
+                id="test-suite-summary-table-weight-store",
                 storage_type="session",
-                data=_default_weight_store_data(combined_framework_table),
+                data=default_weight_store_data(combined_test_suite_table),
             )
         )
 
@@ -851,8 +871,8 @@ def build_nav(
             storage_type="session",
         ),
         *(
-            [Store(id="framework-summary-table-scores-store", storage_type="session")]
-            if combined_framework_table is not None
+            [Store(id="test-suite-summary-table-scores-store", storage_type="session")]
+            if combined_test_suite_table is not None
             else []
         ),
         Div(global_state_stores, style={"display": "none"}),
@@ -919,6 +939,7 @@ def build_nav(
                                             summary_table, category_views
                                         ),
                                         get_element_filter(),
+                                        build_model_order_controls(),
                                     ],
                                     className="mlpeg-controls-toolbar",
                                 ),
@@ -935,12 +956,12 @@ def build_nav(
                                 *(
                                     [
                                         Store(
-                                            id="framework-summary-table-computed-store",
+                                            id="test-suite-summary-table-computed-store",
                                             storage_type="session",
-                                            data=combined_framework_table.data,
+                                            data=combined_test_suite_table.data,
                                         )
                                     ]
-                                    if combined_framework_table is not None
+                                    if combined_test_suite_table is not None
                                     else []
                                 ),
                                 Store(
@@ -985,9 +1006,12 @@ def build_nav(
     full_app.layout = Div(
         full_layout,
         className="mlpeg-shell",
-        # Shared MLIP column width (same for every table) → drives the sticky
-        # "link" column's left offset in theme.css. Set here so CSS inherits it.
-        style={"--mlip-col-w": f"{get_mlip_column_width()}px"},
+        # Widths of the pinned columns, which offset each other's sticky
+        # left in theme.css. Set here so CSS inherits them.
+        style={
+            "--hide-col-w": f"{HIDE_COLUMN_WIDTH}px",
+            "--mlip-col-w": f"{get_mlip_column_width()}px",
+        },
     )
 
     # Shell clientside callbacks (start-up mask + mobile nav) live in shell.py to
@@ -995,11 +1019,15 @@ def build_nav(
     register_shell_callbacks()
     register_storage_callbacks()
     register_settings_callbacks()
+    register_model_order_callbacks()
     register_bug_report_callbacks(global_state_stores)
-    register_search_callbacks(
-        build_search_entries(
-            category_paths, framework_paths, framework_labels, category_views
-        )
+    search_entries = build_search_entries(
+        category_paths, test_suite_paths, test_suite_labels, category_views
+    )
+    register_search_callbacks(search_entries)
+
+    collection_page = (
+        collection.build_page(search_entries) if collection is not None else None
     )
 
     @callback(
@@ -1040,6 +1068,32 @@ def build_nav(
         raise PreventUpdate
 
     @callback(
+        Output("selected-models-store", "data", allow_duplicate=True),
+        Input("show-all-models-button", "n_clicks"),
+        State("selected-models-store", "data"),
+        prevent_initial_call=True,
+    )
+    def show_all_models(_n_clicks: int, selected: list[str] | None) -> list[str]:
+        """
+        Restore every model to the global selection.
+
+        Parameters
+        ----------
+        _n_clicks
+            Click count, unused beyond triggering the callback.
+        selected
+            Models currently selected in the global model filter.
+
+        Returns
+        -------
+        list[str]
+            The full model list.
+        """
+        if selected is not None and list(selected) == MODELS:
+            raise PreventUpdate
+        return MODELS
+
+    @callback(
         Output("cmap-dropdown", "value"),
         Output("cmap-store", "data"),
         Input("cmap-dropdown", "value"),
@@ -1076,7 +1130,7 @@ def build_nav(
         raise PreventUpdate
 
     register_weight_preset_callbacks(
-        summary_table, _default_weight_store_data(summary_table)
+        summary_table, default_weight_store_data(summary_table)
     )
 
     @callback(
@@ -1151,6 +1205,68 @@ def build_nav(
             "aria-expanded",
             allow_duplicate=True,
         ),
+        Input("bench-open-request", "data"),
+        State({"type": "bench-toggle", "index": ALL}, "id"),
+        State({"type": "bench-toggle", "index": ALL}, "aria-expanded"),
+        prevent_initial_call=True,
+    )
+    def open_benchmark_from_search(
+        request: dict[str, object] | None,
+        toggle_ids: list[dict[str, str]],
+        expanded: list[str],
+    ) -> tuple[list[object], list[str], list[str]]:
+        """
+        Expand the benchmark card named by a search-result jump.
+
+        Unlike the per-card toggle this states a desired outcome rather than
+        flipping the current one, so repeated requests for the same card are
+        harmless: a single selection can trigger the jump more than once.
+
+        Parameters
+        ----------
+        request
+            Jump request holding the target card's display ``name``.
+        toggle_ids
+            Pattern-matching ids of every card header on the page.
+        expanded
+            Each header's current ``aria-expanded`` value.
+
+        Returns
+        -------
+        tuple[list[object], list[str], list[str]]
+            Body children, header classNames and ``aria-expanded`` values, left
+            unchanged for every card except the requested one.
+
+        Raises
+        ------
+        PreventUpdate
+            If no card matches, or the requested card is already open.
+        """
+        name = (request or {}).get("name")
+        bodies: list[object] = [no_update] * len(toggle_ids)
+        classes: list[str] = [no_update] * len(toggle_ids)
+        aria: list[str] = [no_update] * len(toggle_ids)
+
+        for index, toggle_id in enumerate(toggle_ids):
+            if toggle_id["index"] != name or expanded[index] == "true":
+                continue
+            bodies[index] = benchmark_layouts.get(toggle_id["index"])
+            classes[index] = "mlpeg-bench-header mlpeg-bench-header--open"
+            aria[index] = "true"
+            return bodies, classes, aria
+
+        raise PreventUpdate
+
+    @callback(
+        Output({"type": "bench-body", "index": ALL}, "children", allow_duplicate=True),
+        Output(
+            {"type": "bench-toggle", "index": ALL}, "className", allow_duplicate=True
+        ),
+        Output(
+            {"type": "bench-toggle", "index": ALL},
+            "aria-expanded",
+            allow_duplicate=True,
+        ),
         Output("bench-expand-store", "data"),
         Input("collapse-all-benchmarks", "n_clicks"),
         State({"type": "bench-body", "index": ALL}, "id"),
@@ -1189,7 +1305,7 @@ def build_nav(
             )
         raise PreventUpdate
 
-    # Cache built category/framework page layouts. The router previously rebuilt
+    # Cache built category/test-suite page layouts. The router previously rebuilt
     # the whole page (summary table + every benchmark card) on every navigation;
     # the views are fixed after build, so a layout only depends on (kind, name,
     # expansion preference) — at most three entries per page. Makes repeat
@@ -1225,13 +1341,13 @@ def build_nav(
         if expand_pref not in ("expanded", "collapsed"):
             expand_pref = None
         sidebar_children = build_sidebar(
-            pathname, category_paths, framework_paths, framework_labels
+            pathname, category_paths, test_suite_paths, test_suite_labels
         )
 
         if pathname in (None, "", "/", "/summary"):
             summary_counts = (
                 f"{len(category_views)} categories · {len(all_apps)} benchmarks"
-                f" · {len(framework_views)} frameworks"
+                f" · {len(test_suite_views)} test suites"
             )
             return Div(
                 [
@@ -1274,7 +1390,7 @@ def build_nav(
                     *(
                         [
                             H1(
-                                "Frameworks Summary",
+                                "Test Suites Summary",
                                 style={"marginTop": "32px"},
                             ),
                             Div(
@@ -1282,19 +1398,19 @@ def build_nav(
                                     Div(
                                         [
                                             build_download_controls(
-                                                combined_framework_table.id, row=True
+                                                combined_test_suite_table.id, row=True
                                             ),
                                             build_loading_summary_table(
-                                                combined_framework_table
+                                                combined_test_suite_table
                                             ),
                                             Br(),
                                             Div(
-                                                framework_weight_components,
+                                                test_suite_weight_components,
                                                 className="mlpeg-controls-panel",
                                             ),
                                         ],
                                         style=table_wrapper_style(
-                                            combined_framework_table
+                                            combined_test_suite_table
                                         ),
                                     ),
                                     className="mlpeg-table-scroll",
@@ -1302,7 +1418,7 @@ def build_nav(
                                 className="mlpeg-summary-card",
                             ),
                         ]
-                        if combined_framework_table is not None
+                        if combined_test_suite_table is not None
                         else []
                     ),
                     build_speed_panel(benchmark_speeds, title_font_size="32px"),
@@ -1310,12 +1426,15 @@ def build_nav(
                 ]
             ), sidebar_children
 
-        selected_framework = path_to_framework.get(pathname)
-        if selected_framework is not None:
-            key = ("framework", selected_framework, expand_pref)
+        if pathname == COLLECTION_PATH and collection_page is not None:
+            return Div([collection_page]), sidebar_children
+
+        selected_test_suite = path_to_test_suite.get(pathname)
+        if selected_test_suite is not None:
+            key = ("test_suite", selected_test_suite, expand_pref)
             if key not in page_layout_cache:
-                page_layout_cache[key] = build_framework_page_layout(
-                    framework_views[selected_framework], expand_pref
+                page_layout_cache[key] = build_test_suite_page_layout(
+                    test_suite_views[selected_test_suite], expand_pref
                 )
             return Div([page_layout_cache[key]]), sidebar_children
 
@@ -1344,7 +1463,7 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
         Test to build app for. Default is `*`, corresponding to all tests.
     """
     # Get layouts and tables for each test, grouped by categories
-    all_apps, all_layouts, all_tables, all_frameworks = get_all_tests(
+    all_apps, all_layouts, all_tables, all_test_suites, all_names = get_all_tests(
         category=category, test=test
     )
 
@@ -1356,40 +1475,42 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
     register_filter_loading_callback()
 
     # Combine tests into categories and create category summary
-    cat_views, cat_tables, cat_weights, framework_ids = build_category(
-        all_layouts, all_tables, all_frameworks
+    cat_views, cat_tables, cat_weights, test_suite_ids = build_category(
+        all_layouts, all_tables, all_test_suites, all_names
     )
-    framework_views = build_framework_views(cat_views, framework_ids)
-    # Build per-framework summary tables and the combined framework summary
-    framework_tables, framework_grouping = build_framework_summary_tables(
-        all_tables, all_frameworks, framework_views
+    test_suite_views = build_test_suite_views(cat_views, test_suite_ids)
+    # Build per-test-suite summary tables and the combined test suite summary
+    test_suite_tables, test_suite_grouping = build_test_suite_summary_tables(
+        all_tables, all_test_suites, test_suite_views
     )
-    combined_framework_table = None
-    framework_weight_components = None
-    if framework_tables:
-        combined_framework_table = build_summary_table(
+    combined_test_suite_table = None
+    test_suite_weight_components = None
+    if test_suite_tables:
+        combined_test_suite_table = build_summary_table(
             dict(
                 sorted(
-                    framework_tables.items(),
-                    key=lambda item: framework_sort_key(item[0]),
+                    test_suite_tables.items(),
+                    key=lambda item: test_suite_sort_key(item[0]),
                 )
             ),
-            table_id="framework-summary-table",
+            table_id="test-suite-summary-table",
             header_labels={
-                fid: str(framework_views[fid]["label"]) for fid in framework_tables
+                fid: str(test_suite_views[fid]["label"]) for fid in test_suite_tables
             },
         )
-        framework_weight_components = build_weight_components(
+        test_suite_weight_components = build_weight_components(
             header="Weights",
-            table=combined_framework_table,
+            table=combined_test_suite_table,
             include_download_controls=False,
-            column_widths=combined_framework_table.column_widths,
+            column_widths=combined_test_suite_table.column_widths,
         )
         register_benchmark_to_group_callback(
-            framework_grouping,
-            {fid: fid for fid in framework_grouping},
-            table_id_suffix="-framework-summary-table",
+            test_suite_grouping,
+            {fid: fid for fid in test_suite_grouping},
+            table_id_suffix="-test-suite-summary-table",
         )
+    collection = build_collection(cat_views, all_tables)
+
     # Build overall summary table
     summary_table = build_summary_table(
         dict(sorted(cat_tables.items())), weights=cat_weights
@@ -1406,12 +1527,13 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
     build_nav(
         full_app,
         cat_views,
-        framework_views,
+        test_suite_views,
         summary_table,
         weight_components,
         all_apps,
         benchmark_speeds,
-        combined_framework_table,
-        framework_weight_components,
+        collection,
+        combined_test_suite_table,
+        test_suite_weight_components,
     )
     register_onboarding_callbacks()

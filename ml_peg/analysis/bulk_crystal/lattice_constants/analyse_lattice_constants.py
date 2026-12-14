@@ -54,8 +54,8 @@ with (OUT_PATH / "info.json").open("w", encoding="utf8") as f:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_consts_exp.json",
     title="Lattice constants",
-    x_label="Predicted lattice constant / Å",
-    y_label="Experimental lattice constant / Å",
+    x_label="Experimental lattice constant / Å",
+    y_label="Predicted lattice constant / Å",
     hoverdata={
         "Formula": INFO["name"],
     },
@@ -138,8 +138,8 @@ def lattice_constants_exp() -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_consts_dft.json",
     title="Lattice constants",
-    x_label="Predicted lattice constant / Å",
-    y_label="DFT lattice constant / Å",
+    x_label="DFT lattice constant / Å",
+    y_label="Predicted lattice constant / Å",
     hoverdata={
         "Formula": INFO["name"],
     },
