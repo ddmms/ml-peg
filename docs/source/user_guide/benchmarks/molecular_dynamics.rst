@@ -453,9 +453,9 @@ all the replicas they depend on finished:
 Benchmark speed
 ---------------
 
-Very low. For a single run (485 ps, ~350 atoms) with `mace-matpes-r2scan` on
-one NVIDIA A100 64 GB GPU (Leonardo booster, CINECA), the runtime is about
-29 h. Per model, 9 runs are needed (3 compositions x 3 replicas).
+Multi-day. Each model requires nine runs (three replicas per composition).
+With ``mace-matpes-r2scan``, a single 485 ps run with about 350 atoms took
+approximately 29 hours on one NVIDIA A100 GPU (Leonardo Booster, CINECA).
 
 Data availability
 -----------------
