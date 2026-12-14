@@ -1,0 +1,11 @@
+implementers:
+  - name: "Marcello Sega"
+    github: "Marcello-Sega"
+
+contributors:
+  - name: "Imogen Daisy Smith"
+    github: "im0tep"
+
+citations:
+  - bibtex_key: Caleman2012
+    role: reference_data
