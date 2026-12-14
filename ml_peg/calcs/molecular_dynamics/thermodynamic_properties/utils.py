@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
-from ml_peg.calcs.utils.utils import BENCHMARK_DATA_DIR, download_s3_data
+from ml_peg.calcs.utils.utils import download_s3_data
 
 
+@cache
 def get_config_path() -> Path:
     """
     Get the path to the shared thermodynamic property configurations.
@@ -18,11 +20,6 @@ def get_config_path() -> Path:
     Path
         Path to the directory containing the initial configurations.
     """
-    extracted_path = BENCHMARK_DATA_DIR / "thermodynamic_properties"
-
-    if extracted_path.exists():
-        return extracted_path
-
     return (
         download_s3_data(
             filename="thermodynamic_properties.zip",
