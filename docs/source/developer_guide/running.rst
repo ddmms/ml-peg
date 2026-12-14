@@ -137,6 +137,9 @@ Help for this command can be found by running ``ml_peg analyse --help``:
     │ --test                        TEXT  Test to run analysis for. Default is all tests. [default: *]               │
     │ --update      --no-update           Whether to update saved tables and plots, preserving results for models    │
     │                                     not being analysed, rather than overwriting them. [default: no-update]     │
+    │ --metadata-only  --no-metadata-only Whether to only update metadata (thresholds, weights, tooltips) of saved   │
+    │                                     tables from metrics.yml, recalculating scores without re-running the       │
+    │                                     analysis. [default: no-metadata-only]                                      │
     │ --verbose     --no-verbose          Whether to run pytest with verbose and stdout printed. [default: verbose]  │
     │ --help                              Show this message and exit.                                                │
     ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -197,6 +200,33 @@ lines are likewise recalculated across preserved and new traces.
     therefore removes the saved results of every other model. Pass a models file that
     defines all models to be shown, and a warning naming the models whose results are
     about to be removed is raised otherwise.
+
+
+Updating metadata only
+~~~~~~~~~~~~~~~~~~~~~~
+
+Changing a benchmark's thresholds or weights changes its scores, but not its metric
+values, so the analysis does not need to be rerun. To apply the current
+``metrics.yml`` of each benchmark to its saved tables, use ``--metadata-only``:
+
+.. code-block:: bash
+
+    ml_peg analyse --category fracture --test brittle_crack --metadata-only
+
+Thresholds, weights, tooltips, and levels of theory are reloaded from
+``ml_peg/analysis/<category>/<benchmark>/metrics.yml``, and scores are recalculated
+from the metric values already saved in the table. All other saved data, including
+figures, is left untouched. Benchmarks selected by ``--category`` and ``--test`` that
+have not been analysed yet are skipped.
+
+This does not run ``pytest``, so ``--models``, ``--models-file``, and ``--update``
+have no effect, and ``--test-suite`` is not supported.
+
+.. note::
+
+    Metrics that are no longer defined in ``metrics.yml``, such as those with
+    thresholds defined in the analysis script itself, keep their saved metadata, and a
+    warning naming them is raised.
 
 
 Updating bespoke figures
