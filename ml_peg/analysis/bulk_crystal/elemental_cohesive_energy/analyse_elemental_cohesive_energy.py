@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from warnings import warn
 
 from ase import Atoms
 from ase.io import read, write
@@ -40,6 +41,32 @@ INFO = get_struct_info(
 )
 
 
+def read_structures(struct_file: Path) -> list[Atoms] | None:
+    """
+    Read the relaxed crystal and isolated atom of one element.
+
+    Parameters
+    ----------
+    struct_file
+        File written by the calculation for one element.
+
+    Returns
+    -------
+    list[Atoms] | None
+        Crystal and isolated atom, or None if the file is incomplete or unreadable.
+    """
+    try:
+        structs = read(struct_file, index=":")
+        if len(structs) != 2:
+            raise ValueError(f"expected 2 structures, found {len(structs)}")
+        for struct in structs:
+            struct.get_potential_energy()
+    except Exception as exc:
+        warn(f"Skipping {struct_file}: {exc}", stacklevel=2)
+        return None
+    return structs
+
+
 @pytest.fixture
 def structures() -> dict[str, dict[str, list[Atoms]]]:
     """
@@ -58,7 +85,11 @@ def structures() -> dict[str, dict[str, list[Atoms]]]:
             if not struct_file.is_file():
                 continue
 
-            results[model_name][name] = read(struct_file, index=":")
+            # An incomplete file is treated as a failed element, giving NaN below
+            structs = read_structures(struct_file)
+            if structs is None:
+                continue
+            results[model_name][name] = structs
 
             # Copy individual structure files to app data directory
             structs_dir = OUT_PATH / model_name
