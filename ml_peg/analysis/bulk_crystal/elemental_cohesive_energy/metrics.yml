@@ -18,6 +18,7 @@ metrics:
     unit: eV/atom
     tooltip: "Mean Absolute Error of cohesive energies compared to experiment"
     level_of_theory: Experimental
+    weight: 1
   Unconverged relaxations:
     good: 0
     bad: 3
