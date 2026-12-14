@@ -54,7 +54,10 @@ def read_structures(struct_file: Path) -> list[Atoms] | None:
         if len(structs) != 2:
             raise ValueError(f"expected 2 structures, found {len(structs)}")
         for struct in structs:
-            struct.get_potential_energy()
+            if not np.isfinite(struct.get_potential_energy()):
+                raise ValueError("non-finite energy")
+        if not isinstance(structs[0].info.get("converged"), (bool, np.bool_)):
+            raise ValueError("missing or invalid crystal convergence flag")
     except Exception as exc:
         warn(f"Skipping {struct_file}: {exc}", stacklevel=2)
         return None
@@ -144,7 +147,7 @@ def unconverged_relaxations(
     Returns
     -------
     dict[str, float]
-        Number of unconverged relaxations for all models, or NaN without outputs.
+        Number of unconverged relaxations for all models, or NaN for incomplete results.
     """
     return {
         mlip: (
@@ -152,7 +155,7 @@ def unconverged_relaxations(
                 not crystal.info["converged"]
                 for crystal, _ in structures[mlip].values()
             )
-            if structures[mlip]
+            if structures[mlip].keys() == REFERENCE.keys()
             else np.nan
         )
         for mlip in MODELS

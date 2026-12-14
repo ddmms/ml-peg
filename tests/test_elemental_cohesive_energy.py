@@ -112,6 +112,7 @@ def test_incomplete_files_give_nan(
     model_dir.mkdir(parents=True)
 
     crystal = bulk("Cu", cubic=True)
+    crystal.info["converged"] = True
     crystal.calc = SinglePointCalculator(crystal, energy=-14.0)
     atom = Atoms("Cu")
     atom.calc = SinglePointCalculator(atom, energy=-0.25)
@@ -158,6 +159,8 @@ def test_missing_mock_does_not_shrink_coverage(
 
     structures = unwrap(analysis_module.structures)()
     energies = unwrap(analysis_module.cohesive_energies)(structures)["model"]
+    counts = unwrap(analysis_module.unconverged_relaxations)(structures)
+    assert np.isnan(counts["model"])
     assert len(energies) == len(REFERENCE)
     assert np.isnan(energies[sorted(REFERENCE).index("Au")])
     assert np.isnan(
@@ -165,3 +168,45 @@ def test_missing_mock_does_not_shrink_coverage(
     )
     info = json.loads((tmp_path / "app" / "info.json").read_text())
     assert info["elements"] == [[symbol] for symbol in sorted(REFERENCE)]
+
+
+@pytest.mark.parametrize(
+    ("bulk_energy", "atom_energy", "converged", "message"),
+    [
+        (np.inf, 0.0, True, "non-finite energy"),
+        (-3.0, np.nan, True, "non-finite energy"),
+        (-3.0, 0.0, None, "convergence flag"),
+        (-3.0, 0.0, "unknown", "convergence flag"),
+    ],
+)
+def test_invalid_result_is_skipped(
+    analysis_module, tmp_path, bulk_energy, atom_energy, converged, message
+):
+    """Reject malformed frames before scoring or counting convergence."""
+    path = tmp_path / "Cu.xyz"
+    crystal = bulk("Cu")
+    if converged is not None:
+        crystal.info["converged"] = converged
+    crystal.calc = SinglePointCalculator(crystal, energy=bulk_energy)
+    atom = Atoms("Cu")
+    atom.calc = SinglePointCalculator(atom, energy=atom_energy)
+    write(path, [crystal, atom])
+
+    with pytest.warns(UserWarning, match=message):
+        assert analysis_module.read_structures(path) is None
+
+
+def test_convergence_count_requires_all_elements(analysis_module, monkeypatch):
+    """A complete model retains its count alongside an incomplete model."""
+    monkeypatch.setattr(analysis_module, "MODELS", ["complete", "partial"])
+    complete = {
+        symbol: [Atoms(symbol, info={"converged": symbol != "Au"}), Atoms(symbol)]
+        for symbol in REFERENCE
+    }
+    partial = complete.copy()
+    partial.pop("Au")
+    counts = unwrap(analysis_module.unconverged_relaxations)(
+        {"complete": complete, "partial": partial}
+    )
+    assert counts["complete"] == 1
+    assert np.isnan(counts["partial"])
