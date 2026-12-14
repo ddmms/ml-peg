@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from numbers import Real
 from typing import Any
 
 from dash import dcc, html
@@ -25,6 +26,110 @@ INSTRUCTION_STYLE = {
 TABLE_HINT = "Click a table cell to view its data."
 POINT_HINT = "Click the points to see more information."
 PARITY_LINE_NAME = "__parity_line__"
+# Fraction of the data span left as whitespace on each side of a parity plot
+PARITY_PAD_FRACTION = 0.05
+
+
+def parity_limits(
+    fig: go.Figure, *, log: bool = False, pad: float = PARITY_PAD_FRACTION
+) -> list[float]:
+    """
+    Get shared axis limits enclosing every point plotted in ``fig``.
+
+    Parameters
+    ----------
+    fig
+        Figure whose traces set the limits. Any existing parity line is ignored,
+        as are non-numeric and non-finite coordinates.
+    log
+        Whether the limits are for log axes, in which case only positive values
+        are considered and padding is applied in decades. Default is False.
+    pad
+        Fraction of the data span added to each end. Default is 0.05.
+
+    Returns
+    -------
+    list[float]
+        Lower and upper limit, shared by both axes.
+    """
+    coordinates = [
+        value
+        for trace in fig.data
+        if trace.name != PARITY_LINE_NAME
+        for values in (trace.x, trace.y)
+        if values is not None
+        for value in values
+    ]
+    finite = [
+        float(value)
+        for value in coordinates
+        if isinstance(value, Real) and np.isfinite(value)
+    ]
+    if log:
+        finite = [value for value in finite if value > 0]
+
+    if not finite:
+        return [1e-3, 1.0] if log else [0.0, 1.0]
+
+    low, high = min(finite), max(finite)
+    if log:
+        low, high = np.log10(low), np.log10(high)
+
+    # A single distinct value has no span to scale the padding by
+    span = (high - low) or max(abs(high), 1.0)
+    low, high = low - pad * span, high + pad * span
+
+    return [float(10**low), float(10**high)] if log else [float(low), float(high)]
+
+
+def add_parity_line(
+    fig: go.Figure,
+    *,
+    log: bool = False,
+    lims: Sequence[float] | None = None,
+    line: Mapping[str, Any] | None = None,
+) -> list[float]:
+    """
+    Add a y=x guide to ``fig`` and pin both axes to the range it spans.
+
+    Plotly sizes its own autorange padding in pixels, so the limits it would pick
+    cannot be known without rendering the figure. Clipping the autorange to the
+    guide's span instead keeps it reaching the corners of every plot.
+
+    Parameters
+    ----------
+    fig
+        Figure to add the guide to.
+    log
+        Whether the axes are logarithmic. Default is False.
+    lims
+        Limits the guide spans. Default is None, taking them from the plotted data.
+    line
+        Plotly line style for the guide. Default is None, using the Plotly default.
+
+    Returns
+    -------
+    list[float]
+        Limits the guide spans.
+    """
+    lims = list(parity_limits(fig, log=log) if lims is None else lims)
+    fig.add_trace(
+        go.Scatter(
+            x=lims,
+            y=lims,
+            mode="lines",
+            name=PARITY_LINE_NAME,
+            showlegend=False,
+            hoverinfo="skip",
+            line=line,
+        )
+    )
+
+    clip = {"clipmin": lims[0], "clipmax": lims[1]}
+    fig.update_xaxes(autorangeoptions=clip)
+    fig.update_yaxes(autorangeoptions=clip)
+
+    return lims
 
 
 def figure_from_dict(
@@ -106,6 +211,116 @@ def build_violin_distribution(
         )
     )
     fig.update_layout(title=title, yaxis_title=yaxis_title, plot_bgcolor="#ffffff")
+    return fig
+
+
+def build_annotated_heatmap(
+    matrix: Sequence[Sequence[float | None]],
+    *,
+    x_labels: Sequence[str],
+    y_labels: Sequence[str],
+    hovertemplate: str,
+    missing_hovertemplate: str,
+    zmin: float | None = None,
+    zmax: float | None = None,
+    colorscale: str = "Viridis_r",
+    colorbar: Mapping[str, Any] | None = None,
+) -> go.Figure:
+    """
+    Build a labelled scalar heatmap with explicit unavailable cells.
+
+    Parameters
+    ----------
+    matrix
+        Row-by-column values. None and non-finite values become gaps; finite
+        values remain unchanged even outside the colour limits.
+    x_labels
+        Column labels, in display order.
+    y_labels
+        Row labels, in display order.
+    hovertemplate
+        Plotly hover template for available values.
+    missing_hovertemplate
+        Plotly hover template for unavailable values.
+    zmin
+        Optional lower colour limit, without clipping the underlying values.
+    zmax
+        Optional upper colour limit, without clipping the underlying values.
+    colorscale
+        Plotly colourscale. Default is Viridis_r.
+    colorbar
+        Optional Plotly colourbar configuration.
+
+    Returns
+    -------
+    go.Figure
+        Heatmap with numeric labels and a text-only N/A overlay. The caller
+        supplies titles, layout and explanatory annotations. No rows returns
+        an empty figure.
+
+    Raises
+    ------
+    ValueError
+        If the matrix dimensions do not match the axis labels.
+    """
+    if len(matrix) != len(y_labels) or any(len(row) != len(x_labels) for row in matrix):
+        raise ValueError("Heatmap matrix dimensions must match the axis labels.")
+
+    fig = go.Figure()
+    if len(y_labels) == 0:
+        return fig
+
+    values, labels = [], []
+    missing_x, missing_y = [], []
+    for name, row in zip(y_labels, matrix, strict=True):
+        clean_row, text = [], []
+        for column, value in zip(x_labels, row, strict=True):
+            value = float(value) if value is not None else None
+            if value is not None and not np.isfinite(value):
+                value = None
+            clean_row.append(value)
+            text.append(f"{value:.4g}" if value is not None else "")
+            if value is None:
+                missing_x.append(column)
+                missing_y.append(name)
+        values.append(clean_row)
+        labels.append(text)
+
+    fig.add_trace(
+        go.Heatmap(
+            z=values,
+            x=x_labels,
+            y=y_labels,
+            text=labels,
+            texttemplate="%{text}",
+            colorscale=colorscale,
+            zmin=zmin,
+            zmax=zmax,
+            connectgaps=False,
+            hoverongaps=False,
+            xgap=1,
+            ygap=1,
+            colorbar=colorbar,
+            hovertemplate=hovertemplate,
+        )
+    )
+    if missing_x:
+        # Heatmap gaps cannot display text without a separate overlay.
+        fig.add_trace(
+            go.Scatter(
+                x=missing_x,
+                y=missing_y,
+                mode="text",
+                text=["N/A"] * len(missing_x),
+                textfont={"color": "#666666", "size": 11},
+                showlegend=False,
+                hovertemplate=missing_hovertemplate,
+            )
+        )
+    # Labels are names, not numbers: stop Plotly treating e.g. "1" and "01" as
+    # the same numeric position, so heatmap cells and N/A overlay stay aligned.
+    fig.update_xaxes(type="category")
+    fig.update_yaxes(type="category")
     return fig
 
 
@@ -254,21 +469,7 @@ def build_classified_parity_scatter(
                 hovertemplate=hovertemplate,
             )
         )
-    refs_all = [point[ref_key] for point in points]
-    preds_all = [point[pred_key] for point in points]
-    lower = min(min(refs_all), min(preds_all))
-    upper = max(max(refs_all), max(preds_all))
-    fig.add_trace(
-        go.Scatter(
-            x=[lower, upper],
-            y=[lower, upper],
-            mode="lines",
-            name=PARITY_LINE_NAME,
-            showlegend=False,
-            hoverinfo="skip",
-            line={"color": "#8c8c8c", "dash": "dash"},
-        )
-    )
+    add_parity_line(fig, line={"color": "#8c8c8c", "dash": "dash"})
     fig.update_layout(
         title=title,
         xaxis_title=xaxis_title,

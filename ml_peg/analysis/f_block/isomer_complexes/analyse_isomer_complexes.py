@@ -63,8 +63,8 @@ def build_hoverdata() -> dict[str, list[str]]:
 @plot_parity(
     filename=OUT_PATH / "figure_isomer_complexes.json",
     title="Lanthanide isomer relative energies",
-    x_label="Model Delta E (kcal/mol)",
-    y_label="r2SCAN-3c Delta E (kcal/mol)",
+    x_label="r2SCAN-3c Delta E (kcal/mol)",
+    y_label="Model Delta E (kcal/mol)",
     hoverdata=build_hoverdata(),
 )
 def isomer_relative_energies() -> dict[str, list]:
@@ -174,7 +174,7 @@ def metrics(isomer_complex_errors: dict[str, float | None]) -> dict[str, dict]:
     return {"MAE": isomer_complex_errors}
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_isomer_complexes(metrics: dict[str, dict]) -> None:
     """
     Run lanthanide isomer complexes benchmark analysis.

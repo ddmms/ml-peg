@@ -1,0 +1,26 @@
+# Thresholds are set per family, because the two families differ in response
+# magnitude by a factor of ~18. `bad` is the mean reference response of the
+# column, so an MAE as large as the effect being predicted scores 0; a model
+# that ignores the field predicts zero response and lands exactly there.
+metrics:
+  Total MAE:
+    good: 0
+    bad: 0.0461
+    unit: eV
+    tooltip: "Mean Absolute Error for all systems"
+    level_of_theory: ωB97M-V/def2-TZVPD
+    weight: 0
+  Alkanes MAE:
+    good: 0
+    bad: 0.0049
+    unit: eV
+    tooltip: "Mean Absolute Error for Alkanes"
+    level_of_theory: ωB97M-V/def2-TZVPD
+    weight: 1
+  Cumulenes MAE:
+    good: 0
+    bad: 0.0873
+    unit: eV
+    tooltip: "Mean Absolute Error for Cumulenes"
+    level_of_theory: ωB97M-V/def2-TZVPD
+    weight: 1

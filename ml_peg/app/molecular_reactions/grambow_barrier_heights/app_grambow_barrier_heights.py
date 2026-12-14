@@ -66,7 +66,7 @@ def get_app() -> GrambowBarrierHeightsApp:
     """
     return GrambowBarrierHeightsApp(
         name="Grambow Barrier Heights",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in predicting reaction barrier heights (and reaction "
             "energies) for elementary organic reactions from the Grambow "

@@ -147,8 +147,8 @@ def cleavage_energies() -> dict[str, dict[str, list]]:
 @plot_density_scatter(
     filename=OUT_PATH / "figure_cleavage_energies.json",
     title="Cleavage Energies",
-    x_label="Predicted cleavage energy / meV/Å²",
-    y_label="Reference cleavage energy / meV/Å²",
+    x_label="Reference cleavage energy / meV/Å²",
+    y_label="Predicted cleavage energy / meV/Å²",
 )
 def cleavage_density(
     cleavage_energies: dict[str, dict[str, list]],

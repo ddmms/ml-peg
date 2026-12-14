@@ -88,8 +88,8 @@ def compute_density(fname, density_col=13):
 @plot_parity(
     filename=OUT_PATH / "figure_water_density.json",
     title="Densities",
-    x_label="Predicted density / kcal/mol",
-    y_label="Reference density / kcal/mol",
+    x_label="Reference density / g/cm^3",
+    y_label="Predicted density / g/cm^3",
     hoverdata={
         "Labels": INFO["filenames"],
     },
@@ -171,7 +171,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_water_density(metrics: dict[str, dict]) -> None:
     """
     Run water density test.

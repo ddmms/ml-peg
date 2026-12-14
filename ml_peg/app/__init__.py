@@ -1,4 +1,4 @@
-"""Build and run application for testing framework."""
+"""Build and run application for test suite."""
 
 from __future__ import annotations
 

@@ -4,7 +4,7 @@ reviews:
       instructions: |
         For a new benchmark, check the complete calculation -> analysis -> app pipeline,
         including metrics.yml, citations.yml, category registration, user documentation,
-        and any framework attribution. Focus on correctness and ML-PEG conventions rather
+        and any test suite attribution. Focus on correctness and ML-PEG conventions rather
         than formatting already enforced by the pre-commit. Do not invent scientific
         thresholds or protocols; ask for justification when they are missing.
 
