@@ -110,7 +110,7 @@ def truncate_log_to_step(log_file, time_ps):
         f.writelines(kept)
 
 
-def log_md(dyn, start_time):
+def log_md(dyn, start_time, time_offset_ps=0.0):
     """
     Log molecular dynamics simulation.
 
@@ -120,6 +120,9 @@ def log_md(dyn, start_time):
         ASE molecular dynamics object.
     start_time
         Real time of the simulation start, in seconds.
+    time_offset_ps
+        Elapsed simulation time before restarting, in ps.
+        Defaults to zero for a new simulation.
     """
     current_time = time.time() - start_time
     epot = dyn.atoms.get_potential_energy()
@@ -129,7 +132,7 @@ def log_md(dyn, start_time):
     density = get_density_g_liter(dyn.atoms)
     volume = dyn.atoms.get_volume()
     temperature = dyn.atoms.get_temperature()
-    t = dyn.get_time() / (1000 * units.fs)
+    t = time_offset_ps + dyn.get_time() / (1000 * units.fs)
     logging.info(
         f"""t: {t:>8.3f} ps\
             Walltime: {current_time:>10.3f} s\
@@ -186,7 +189,7 @@ def run_md(
     if Path(traj_file).exists():
         try:
             traj = Trajectory(traj_file)
-            if traj[0].info.get("md_step", 0) == 0:
+            if traj[-1].info.get("md_step", 0) == 0:
                 # otherwise the writer will keep appending the zeroth frame
                 Path(traj_file).unlink()
                 # same treatment for the log
@@ -265,10 +268,18 @@ def run_md(
 
     def write_traj():
         """Define how to write the trajectory."""
+        if start_step > 0 and dyn.nsteps == 0:
+            return
         atoms.info["md_step"] = start_step + dyn.nsteps
         traj.write(atoms)
 
-    dyn.attach(log_md, interval=log_interval, dyn=dyn, start_time=time.time())
+    dyn.attach(
+        log_md,
+        interval=log_interval,
+        dyn=dyn,
+        start_time=time.time(),
+        time_offset_ps=truncate_ps,
+    )
     dyn.attach(write_traj, interval=traj_interval)
 
     remaining_steps = total_md_steps - nsteps
