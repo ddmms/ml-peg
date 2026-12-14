@@ -75,7 +75,9 @@ INTERACTIVE_ZONE_MAX_WIDTH = "1900px"
 MODELS = get_model_names(current_models)
 
 
-def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
+def build_benchmark_card(
+    name: str, layout: object, open_default: bool, action: object | None = None
+) -> Div:
     """
     Build a collapsible benchmark card that lazy-mounts its body.
 
@@ -96,6 +98,9 @@ def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
         Precomputed benchmark layout, pre-mounted only when ``open_default``.
     open_default
         Whether the card starts expanded (used for the first card on a page).
+    action
+        Optional control drawn in the header beside the toggle, e.g. a remove
+        button. It sits outside the toggle, since buttons cannot nest.
 
     Returns
     -------
@@ -125,8 +130,10 @@ def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
                 id={"type": "bench-body", "index": name},
                 className="mlpeg-bench-body",
             ),
+            *([action] if action is not None else []),
         ],
-        className="mlpeg-bench-card",
+        className="mlpeg-bench-card"
+        + (" mlpeg-bench-card--action" if action is not None else ""),
     )
 
 
@@ -469,7 +476,7 @@ def build_summary_table(
 STRETCH_CAP_FACTOR = 1.4
 
 
-def table_wrapper_style(table: object) -> dict[str, str]:
+def table_wrapper_style(table: object, total: int | None = None) -> dict[str, str]:
     """
     Style for the div wrapping a table (+ its controls) inside .mlpeg-table-scroll.
 
@@ -485,6 +492,9 @@ def table_wrapper_style(table: object) -> dict[str, str]:
     ----------
     table
         A DataTable carrying ``total_column_width`` (natural sum of column widths).
+    total
+        Natural width to use instead of the table's, e.g. when some of its
+        columns are hidden.
 
     Returns
     -------
@@ -492,7 +502,7 @@ def table_wrapper_style(table: object) -> dict[str, str]:
         Inline style for the wrapper div.
     """
     style = {"width": "100%"}
-    total = getattr(table, "total_column_width", None)
+    total = total or getattr(table, "total_column_width", None)
     if total:
         # fill_width tables stretch to fill the wrapper, so let the cap exceed
         # their natural width; fixed-width (fill_width=False) tables do not
@@ -612,7 +622,45 @@ def build_weight_input(
         )
     )
 
-    return Div(children, style=wrapper_style)
+    return Div(children, id=f"{input_id}-cell", style=wrapper_style)
+
+
+def weight_grid_template(
+    table: DataTable,
+    columns: list[str],
+    column_widths: dict[str, int] | None = None,
+) -> str:
+    """
+    Build the grid template lining weight inputs up with a table's columns.
+
+    Parameters
+    ----------
+    table
+        Table the inputs sit under, checked for hide and link columns.
+    columns
+        Metric columns to lay out, in table order.
+    column_widths
+        Optional pixel widths of the table's columns.
+
+    Returns
+    -------
+    str
+        CSS grid template, one track per rendered table column.
+    """
+    widths = calculate_column_widths(columns, column_widths)
+    tracks = grid_template_from_widths(widths, columns).split(" ")
+
+    # grid_template_from_widths covers MLIP, Score and the metrics. Reserve a
+    # track for each extra column, so the weight boxes stay aligned.
+    if any(col.get("id") == "link" for col in table.columns):
+        tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
+    if any(col.get("id") == HIDE_COLUMN_ID for col in table.columns):
+        # Fixed, not minmax(px,fr): the table column is pinned, so a growable
+        # track would take a share of a fill_width table's stretch that the
+        # column never gets.
+        tracks.insert(0, f"{HIDE_COLUMN_WIDTH}px")
+
+    return " ".join(tracks)
 
 
 def build_weight_components(
@@ -623,6 +671,7 @@ def build_weight_components(
     include_download_controls: bool = True,
     column_widths: dict[str, int] | None = None,
     thresholds: Thresholds | None = None,
+    reset_id: str | None = None,
 ) -> Div:
     """
     Build weight sliders, text boxes and reset button.
@@ -644,6 +693,10 @@ def build_weight_components(
         inputs with the rendered table.
     thresholds
         Threshold metadata used when ``use_thresholds`` is ``True``.
+    reset_id
+        Button the clientside editor resets on, instead of the visible reset
+        button, for tables whose reset is handled by their own callback.
+        Default is None, the visible reset button.
 
     Returns
     -------
@@ -671,11 +724,8 @@ def build_weight_components(
     for column in columns:
         weights.setdefault(column, 1.0)
 
-    widths = calculate_column_widths(columns, column_widths)
-    grid_template = grid_template_from_widths(widths, columns)
+    grid_template = weight_grid_template(table, columns, column_widths)
 
-    # grid_template_from_widths covers MLIP, Score and the metrics. Reserve a
-    # track and cell for each extra column, so the weight boxes stay aligned.
     def _spacer() -> Div:
         """
         Build an empty grid cell.
@@ -689,15 +739,6 @@ def build_weight_components(
 
     has_hide = any(col.get("id") == HIDE_COLUMN_ID for col in table.columns)
     has_link = any(col.get("id") == "link" for col in table.columns)
-    tracks = grid_template.split(" ")
-    if has_link:
-        tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
-    if has_hide:
-        # Fixed, not minmax(px,fr): the table column is pinned, so a growable
-        # track would take a share of a fill_width table's stretch that the
-        # column never gets.
-        tracks.insert(0, f"{HIDE_COLUMN_WIDTH}px")
-    grid_template = " ".join(tracks)
     hide_spacer = [_spacer()] if has_hide else []
     link_spacer = [_spacer()] if has_link else []
 
@@ -785,6 +826,7 @@ def build_weight_components(
             ),
             *weight_inputs,
         ],
+        id=f"{table.id}-weight-grid",
         className="mlpeg-scoring-grid",
         style={
             "display": "grid",
@@ -847,7 +889,7 @@ def build_weight_components(
         )
 
     register_weight_callbacks(
-        table.id, columns, input_ids, getattr(table, "weights", None)
+        table.id, columns, input_ids, getattr(table, "weights", None), reset_id
     )
 
     register_download_callbacks(table.id)
