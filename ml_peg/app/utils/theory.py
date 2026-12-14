@@ -115,6 +115,10 @@ def validate_metric_reference(metadata: dict, source: str) -> None:
     source
         Filename and metric name to report in validation errors.
     """
+    # An explicit null preserves an unresolved reference as Unspecified.
+    # The benchmark inventory test guards against new unresolved entries.
+    if "level_of_theory" in metadata and metadata["level_of_theory"] is None:
+        return
     level = metadata.get("level_of_theory")
     if not isinstance(level, str) or level.strip().casefold() in {"", "unspecified"}:
         raise ValueError(f"{source}: specify level_of_theory or use 'Reference free'")

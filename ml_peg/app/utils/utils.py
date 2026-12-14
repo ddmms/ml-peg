@@ -58,7 +58,7 @@ class ThresholdEntry(TypedDict):
     good: float
     bad: float
     unit: str
-    level_of_theory: NotRequired[str]
+    level_of_theory: NotRequired[str | None]
 
 
 Thresholds = dict[str, ThresholdEntry]

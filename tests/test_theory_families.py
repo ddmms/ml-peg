@@ -14,6 +14,7 @@ from ml_peg.app.utils.theory import (
     REFERENCE_CATEGORIES,
     THEORY_FAMILIES,
     reference_category,
+    reference_group,
     theory_families,
     validate_metric_reference,
 )
@@ -51,6 +52,12 @@ def levels_of_theory() -> dict[str, list[str]]:
         for name, metric in config["metrics"].items():
             source = str(path.relative_to(ANALYSIS_ROOT))
             validate_metric_reference(metric, f"{source} [{name}]")
+            if metric["level_of_theory"] is None:
+                assert (source, name) == (
+                    "physicality/water_slab_dipoles/metrics.yml",
+                    "σ",
+                )
+                continue
             levels.setdefault(metric["level_of_theory"], []).append(source)
 
     return levels
@@ -126,7 +133,14 @@ def test_registered_method(level, category):
     assert reference_category(level) == category
 
 
-@pytest.mark.parametrize("level", [None, " ", "Unspecified", "new-PBE-method"])
+def test_missing_reference_key():
+    """An absent key is distinct from an explicitly unresolved reference."""
+    with pytest.raises(ValueError, match="example metric"):
+        validate_metric_reference({}, "example metric")
+    assert reference_group(None) == "Unspecified"
+
+
+@pytest.mark.parametrize("level", [" ", "Unspecified", "new-PBE-method"])
 def test_invalid_metric_reference(level):
     """Missing or unregistered declarations identify the offending metric."""
     with pytest.raises(ValueError, match="example metric"):
@@ -138,7 +152,14 @@ def test_invalid_metric_reference(level):
     [
         (
             "physicality/water_slab_dipoles",
-            ("σ", "Fraction Breakdown Candidates"),
+            ("σ",),
+            None,
+            None,
+            None,
+        ),
+        (
+            "physicality/water_slab_dipoles",
+            ("Fraction Breakdown Candidates",),
             None,
             "revPBE-D3",
             "GGA",
