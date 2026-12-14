@@ -1282,6 +1282,8 @@ Metrics
 1. MAE (PBE)
 
    Mean absolute error (MAE) between predicted and reference (PBE) cohesive energies.
+   This metric is shown for comparison. Only the experimental MAE contributes to the
+   default score.
 
    For each element, the bulk cell is relaxed while keeping its cubic symmetry, and a
    single atom is evaluated without a cell or periodic boundaries. The cohesive energy

@@ -9,7 +9,8 @@ metrics:
     good: 0.05
     bad: 1.0
     unit: eV/atom
-    tooltip: "Mean Absolute Error of cohesive energies compared to PBE"
+    weight: 0
+    tooltip: "Mean absolute error of cohesive energies compared to PBE. Excluded from the default score."
     level_of_theory: PBE
   MAE (Experimental):
     good: 0.25
