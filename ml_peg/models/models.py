@@ -669,12 +669,13 @@ class SumCalc:
         from ase import units
         from ase.calculators.mixing import SumCalculator
         import torch
-        from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
+
+        from ml_peg.models.d3 import SlabNeighbourListD3Calculator
 
         if not isinstance(calcs, list):
             calcs = [calcs]
 
-        d3_calc = TorchDFTD3Calculator(
+        d3_calc = SlabNeighbourListD3Calculator(
             device=self.dispersion_kwargs.get("device", "cpu"),
             damping=self.dispersion_kwargs.get("damping", "bj"),
             xc=self.dispersion_kwargs.get("xc", "pbe"),
