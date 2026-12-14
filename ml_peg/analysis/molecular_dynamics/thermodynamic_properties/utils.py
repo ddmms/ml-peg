@@ -96,6 +96,9 @@ def read_properties_from_log(
             except (KeyError, ValueError, IndexError):
                 continue
 
+            if not all(np.isfinite(value) for value in row.values()):
+                continue
+
             last_time_ps = time_ps
 
             for name, value in row.items():
