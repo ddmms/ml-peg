@@ -14,6 +14,7 @@ import pytest
 
 from ml_peg.calcs.molecular_dynamics.thermodynamic_properties.utils import (
     get_available_cas,
+    get_config_path,
 )
 from ml_peg.calcs.utils.utils import BENCHMARK_DATA_DIR, download_s3_data
 from ml_peg.models import current_models
@@ -56,38 +57,6 @@ def get_precomputed_logs(model_name: str) -> Path:
     )
 
 
-def get_config_path(model_name: str) -> Path:
-    """
-    Get the path to thermodynamic property configurations.
-
-    Parameters
-    ----------
-    model_name
-        Name of the model.
-
-    Returns
-    -------
-    pathlib.Path
-        Path to the directory containing the model configurations.
-    """
-    extracted_path = BENCHMARK_DATA_DIR / "thermodynamic_properties"
-
-    if extracted_path.exists():
-        return extracted_path
-
-    return (
-        download_s3_data(
-            filename="thermodynamic_properties.zip",
-            key=(
-                "inputs/molecular_dynamics/"
-                "thermodynamic_properties_precomputed/"
-                "thermodynamic_properties.zip"
-            ),
-        )
-        / f"thermodynamic_properties_{model_name}"
-    )
-
-
 def stage_precomputed_results(
     model_name: str,
     cas: str,
@@ -107,7 +76,7 @@ def stage_precomputed_results(
     bool
         Whether any precomputed files were staged.
     """
-    config_path = get_config_path(model_name)
+    config_path = get_config_path()
     logs_path = get_precomputed_logs(model_name)
 
     out_dir = OUT_PATH / model_name

@@ -19,7 +19,9 @@ from ase.md.nose_hoover_chain import IsotropicMTKNPT, NoseHooverChainNVT
 import numpy as np
 import pytest
 
-from ml_peg.calcs.utils.utils import BENCHMARK_DATA_DIR, download_s3_data
+from ml_peg.calcs.molecular_dynamics.thermodynamic_properties.utils import (
+    get_config_path,
+)
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -105,39 +107,6 @@ def truncate_log_to_step(log_file, time_ps):
 
     with open(log_file, "w") as f:
         f.writelines(kept)
-
-
-def get_config_path(model_name: str) -> Path:
-    """
-    Get the path to thermodynamic property configurations.
-
-    Parameters
-    ----------
-    model_name
-        Name of the model.
-
-    Returns
-    -------
-    pathlib.Path
-        Path to the directory containing the model configurations.
-    """
-    extracted_path = BENCHMARK_DATA_DIR / "thermodynamic_properties"
-
-    if extracted_path.exists():
-        return extracted_path
-
-    # Download config for this model
-    return (
-        download_s3_data(
-            filename="thermodynamic_properties.zip",
-            key=(
-                "inputs/molecular_dynamics/"
-                "thermodynamic_properties/"
-                f"thermodynamic_properties_{model_name}.zip"
-            ),
-        )
-        / f"thermodynamic_properties_{model_name}"
-    )
 
 
 def log_md(dyn, start_time):
@@ -342,14 +311,8 @@ def test_thermodynamic_properties(
     log_interval
         Log dumping interval.
     """
-    # Download data
-    data_path = (
-        download_s3_data(
-            filename="thermodynamic_properties.zip",
-            key="inputs/molecular_dynamics/thermodynamic_properties/thermodynamic_properties.zip",
-        )
-        / "thermodynamic_properties"
-    )
+    # Download shared input configurations
+    data_path = get_config_path()
 
     model_name, model = mlip
 
