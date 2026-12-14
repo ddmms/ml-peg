@@ -506,11 +506,12 @@ Summary
 -------
 
 Performance in reproducing the structure of liquid water at five fcc(111) metal
-surfaces (Ag, Au, Pd, Pt and Rh), compared to ab initio molecular dynamics. This is the
-metal/water density profile comparison of the OC25 paper [1] (Sec. 2.2, Fig. 2a and SI
-Figs. 6-11), using the AIMD of [2] as the reference. Each system is a 6x6, five-layer
-slab (180 metal atoms) in contact with a film of 144 water molecules (612 atoms in
-total), with 15 Å of vacuum above the water, periodic in the surface plane only.
+surfaces (Ag, Au, Pd, Pt and Rh), compared to the ab initio molecular dynamics of
+Domínguez-Flores et al. [1], which is the reference for all metrics. A similar
+comparison of ML water density profiles against this AIMD appears in [2]. Each system
+is a 6x6, five-layer slab (180 metal atoms) in contact with a film of 144 water
+molecules (612 atoms in total), with 15 Å of vacuum above the water, periodic in the
+surface plane only.
 
 Metrics
 -------
@@ -533,13 +534,13 @@ spread over more than the cell height along z (atoms escaping across the vacuum)
 
 Distributions of O and H atoms along the surface normal, measured from the mean height
 of the top metal layer in each frame (0.1 Å bins from -2 to 35 Å, each normalised to
-sum to one). This is the observable reported in [1].
+sum to one), compared to the same profiles computed from the AIMD of [1].
 
 2. RDF score
 
 Radial distribution functions for every element pair (metal-metal, metal-O, metal-H,
-O-O, O-H and H-H), computed up to half the shortest cell length. This is an ML-PEG
-extension and is not reported in [1].
+O-O, O-H and H-H), computed up to half the shortest cell length, compared to the same
+RDFs computed from the AIMD of [1].
 
 Computational cost
 ------------------
@@ -555,31 +556,31 @@ Data availability
 Input data:
 
 * Initial structures and topologies for each surface, prepared from the reference
-  AIMD data of [2].
+  AIMD data of [1].
 
 Reference data:
 
-* AIMD of [2], run with VASP at the RPBE-D3 level (zero damping), 400 eV cutoff,
+* AIMD of [1], run with VASP at the RPBE-D3 level (zero damping), 400 eV cutoff,
   Γ-point sampling and a dipole correction. Each trajectory has at least 5 ps of
   thermalisation followed by 40 ps of production at 298 K. The O and H density
   profiles and RDFs are computed from these trajectories with the same analysis as
   the models. The AIMD data are available under CC BY 4.0 at
   https://doi.org/10.23729/f700b740-e5a3-4c6c-a636-2d52b74b99b5.
 
-  * [1] S. J. Sahoo, M. Maraschin, J. B. Varley, D. S. Levine, Z. Ulissi, C. L. Zitnick,
+  * [1] F. Domínguez-Flores, T. Kiljunen, A. Groß, S. Sakong, and M. M. Melander,
+    "Metal–water interface formation: Thermodynamics from ab initio molecular dynamics
+    simulations," J. Chem. Phys., vol. 161, 044705, 2024.
+    https://doi.org/10.1063/5.0220576
+  * [2] S. J. Sahoo, M. Maraschin, J. B. Varley, D. S. Levine, Z. Ulissi, C. L. Zitnick,
     W. Takemura, J. A. Gauthier, N. Govindarajan, and M. Shuaibi, "Insights into CO
     dimerization at electrified Cu interfaces from large-scale machine learning
     simulations," arXiv preprint arXiv:2509.17862, 2025 (v2, 2026).
     https://doi.org/10.48550/arXiv.2509.17862
-  * [2] F. Domínguez-Flores, T. Kiljunen, A. Groß, S. Sakong, and M. M. Melander,
-    "Metal–water interface formation: Thermodynamics from ab initio molecular dynamics
-    simulations," J. Chem. Phys., vol. 161, 044705, 2024.
-    https://doi.org/10.1063/5.0220576
 
 Caveats
 -------
 
-* Ru(0001), also shown in [1], is excluded, as its reference data could not be traced.
+* Ru(0001), also shown in [2], is excluded, as its reference data could not be traced.
 * The Rh(111) reference trajectory contains one OH⁻/H₃O⁺ pair formed by water
   splitting. It is kept, so this reference is not pure water.
 * The reference is RPBE with D3 zero damping. Most models are trained on PBE-level

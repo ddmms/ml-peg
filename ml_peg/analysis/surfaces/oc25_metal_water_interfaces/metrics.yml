@@ -11,5 +11,5 @@ metrics:
     good: 100.0
     bad: 80.0
     unit: null
-    tooltip: "RDF similarity to RPBE-D3(0) AIMD over all element pairs, mean over the five surfaces (100 = identical curves). An ML-PEG extension, not reported in the OC25 paper"
+    tooltip: "RDF similarity to RPBE-D3(0) AIMD over all element pairs, mean over the five surfaces (100 = identical curves)."
     level_of_theory: RPBE+D3
