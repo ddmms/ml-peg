@@ -21,6 +21,7 @@ from mlipaudit.benchmarks.conformer_selection.conformer_selection import (
 )
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     check_dataset,
@@ -109,7 +110,7 @@ def analyze_results() -> dict:
     check_dataset(DATASET_PATH)
 
     results = {}
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_path = CALC_PATH / model_name / "model_output.json"
         if not model_path.exists():
             results[model_name] = (None, None)
@@ -150,43 +151,49 @@ def conformer_energies(analyze_results) -> dict[str, list]:
         Dictionary of all reference and predicted barrier heights.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
-        benchmark, result = analyze_results[model_name]
-        if benchmark is None or result is None:
-            results[model_name] = [np.nan] * len(labels())
-            continue
+    # Unlike file based benchmarks, references are read back from the analysed
+    # output rather than a reference calculation, so any model that ran supplies
+    # them. They come from the dataset, so are the same whichever model it is
+    analysed = [name for name, (_, result) in analyze_results.items() if result]
+    if not analysed:
+        pytest.skip(f"No completed calculations in {CALC_PATH}. Please run them first.")
 
-        result_by_name = {m.molecule_name: m for m in result.molecules}
-        data_by_name = {m.molecule_name: m for m in benchmark._folmsbee_data}
+    ref_benchmark, ref_result = analyze_results[analysed[0]]
+    ref_by_name = {m.molecule_name: m for m in ref_result.molecules}
+    data_by_name = {m.molecule_name: m for m in ref_benchmark._folmsbee_data}
 
+    structs_dir = OUT_PATH / "mock"
+    structs_dir.mkdir(parents=True, exist_ok=True)
+
+    for label in labels():
+        mol_name, conf_str = label.rsplit("_conf", 1)
+        i = int(conf_str)
+        results["ref"].append(float(ref_by_name[mol_name].reference_energy_profile[i]))
+
+        # Conformers are defined by the dataset, so are the same for all models
+        data_mol = data_by_name[mol_name]
+        atoms = Atoms(
+            symbols=data_mol.atom_symbols,
+            positions=data_mol.conformer_coordinates[i],
+        )
+        write(structs_dir / f"{label}.xyz", atoms)
+
+    for model_name in analysed:
+        result_by_name = {
+            m.molecule_name: m for m in analyze_results[model_name][1].molecules
+        }
         for label in labels():
             mol_name, conf_str = label.rsplit("_conf", 1)
             i = int(conf_str)
-            molecule = result_by_name[mol_name]
 
             try:
-                results[model_name].append(float(molecule.predicted_energy_profile[i]))
+                results[model_name].append(
+                    float(result_by_name[mol_name].predicted_energy_profile[i])
+                )
             except (IndexError, TypeError):
                 results[model_name].append(np.nan)
 
-            if not ref_stored:
-                results["ref"].append(float(molecule.reference_energy_profile[i]))
-
-            if not ref_stored:
-                # Write structures for app. Conformers are defined by the
-                # dataset, so are the same for all models
-                data_mol = data_by_name[mol_name]
-                atoms = Atoms(
-                    symbols=data_mol.atom_symbols,
-                    positions=data_mol.conformer_coordinates[i],
-                )
-                structs_dir = OUT_PATH / "mock"
-                structs_dir.mkdir(parents=True, exist_ok=True)
-                write(structs_dir / f"{label}.xyz", atoms)
-
-        ref_stored = True
     return results
 
 
@@ -212,8 +219,8 @@ def get_mae(conformer_energies) -> dict[str, float]:
         groups: dict[str, tuple[list, list]] = {}
         predictions = conformer_energies[model_name]
 
-        # Reference energies come from the models, so are missing if none ran
-        if len(ref_energies) != len(label_mols) or len(predictions) != len(label_mols):
+        # Models that did not complete have no predictions to group
+        if len(predictions) != len(label_mols):
             results[model_name] = None
             continue
 

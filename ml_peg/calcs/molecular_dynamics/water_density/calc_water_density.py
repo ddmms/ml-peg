@@ -26,6 +26,9 @@ TEMPERATURES = [270.0, 290.0, 300.0, 330.0]
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 AU_TO_G_CM3 = 1e24 / units.mol
 NUM_MD_STEPS = 1000_000
 TIMESTEP = 1 * units.fs

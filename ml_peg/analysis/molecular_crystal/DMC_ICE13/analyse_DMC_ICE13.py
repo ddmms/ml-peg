@@ -8,6 +8,7 @@ from ase.io import read, write
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -59,22 +60,29 @@ def lattice_energies() -> dict[str, list]:
         Dictionary of reference and predicted lattice energies.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
+    # References come from the same calculation as the polymorph names
+    ref_dir = reference_path(CALC_PATH)
+    filenames = sorted(path.name for path in ref_dir.glob("*_polymorph.xyz"))
+    for filename in filenames:
+        results["ref"].append(read(ref_dir / filename).info["ref"])
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
 
-        if not model_dir.exists():
+        water_path = model_dir / "water.xyz"
+        if not water_path.exists():
             continue
+        water_energy = read(water_path).get_potential_energy()
 
-        xyz_files = sorted(model_dir.glob("*_polymorph.xyz"))
-        if not xyz_files:
-            continue
+        for filename in filenames:
+            xyz_file = model_dir / filename
 
-        water = read(model_dir / "water.xyz")
-        water_energy = water.get_potential_energy()
+            # Placeholders keep predictions aligned with their references
+            if not xyz_file.exists():
+                results[model_name].append(float("nan"))
+                continue
 
-        for xyz_file in xyz_files:
             struct = read(xyz_file)
             solid_energy = struct.get_potential_energy()
             num_molecules = len(struct) / 3
@@ -87,12 +95,6 @@ def lattice_energies() -> dict[str, list]:
             structs_dir = OUT_PATH / model_name
             structs_dir.mkdir(parents=True, exist_ok=True)
             write(structs_dir / f"{polymorph}.xyz", struct)
-
-            # Store reference energies (only once)
-            if not ref_stored:
-                results["ref"].append(struct.info["ref"])
-
-        ref_stored = True
 
     return results
 

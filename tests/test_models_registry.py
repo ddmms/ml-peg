@@ -92,6 +92,21 @@ def test_resolvable_coverage_accepted():
     )
 
 
+def test_performance_kwargs_must_be_set():
+    """A performance kwarg that is not set would silently be hashed instead."""
+    with pytest.raises(ValueError, match="performance_kwargs it does not set"):
+        validate_config(
+            "example",
+            BASE_CONFIG | {"kwargs": {"model": "x"}, "performance_kwargs": ["enable"]},
+        )
+
+    validate_config(
+        "example",
+        BASE_CONFIG
+        | {"kwargs": {"model": "x", "enable": True}, "performance_kwargs": ["enable"]},
+    )
+
+
 @pytest.mark.parametrize("name", REGISTRY)
 def test_kwargs_are_accepted(name: str):
     """Every entry's kwargs are accepted by its calculator, where installed."""
