@@ -197,12 +197,13 @@ def test_read_properties_from_log(tmp_path):
     log_file = tmp_path / "test.log"
     write_test_log(log_file, "liq")
 
-    volume, units = read_properties_from_log(
+    values, units = read_properties_from_log(
         log_file,
         ["volume"],
     )
 
-    assert np.allclose(volume, [2496.3, 2480.9, 2505.6, 2490.2])
+    assert np.allclose(values["volume"], [2496.3, 2480.9, 2505.6, 2490.2])
+    assert units["volume"] == "A^3"
 
 
 def test_analyse_liquid(tmp_path):
