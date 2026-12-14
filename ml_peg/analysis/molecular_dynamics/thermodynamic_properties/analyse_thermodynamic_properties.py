@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from ml_peg.analysis.molecular_dynamics.thermodynamic_properties.utils import (
     build_table_factory,
     detailed_results_factory,
@@ -65,7 +63,6 @@ metrics = build_table_factory(
 detailed_results_output = detailed_results_factory(MODELS, OUT_PATH)
 
 
-@pytest.mark.framework("mace-off-24")
 def test_thermodynamic_properties(
     metrics: dict[str, dict[str, float]],
     density_results,

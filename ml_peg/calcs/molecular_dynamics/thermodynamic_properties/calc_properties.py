@@ -303,7 +303,6 @@ def run_md(
             pbar.close()
 
 
-@pytest.mark.framework("mace-off-24")
 @pytest.mark.very_slow
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_thermodynamic_properties(

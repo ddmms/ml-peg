@@ -106,7 +106,6 @@ def stage_precomputed_results(
     return staged
 
 
-@pytest.mark.framework("mace-off-24")
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_thermodynamic_properties_precomputed(
     mlip: tuple[str, Any],
