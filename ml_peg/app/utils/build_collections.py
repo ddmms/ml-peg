@@ -556,7 +556,7 @@ def update_members(
 
 
 def rescore_rows(
-    rows: list[dict] | None, weights: dict[str, float]
+    rows: list[dict] | None, weights: dict[str, float], columns: list[str]
 ) -> list[dict] | object:
     """
     Recompute saved collection scores against the given weights.
@@ -566,23 +566,33 @@ def rescore_rows(
     under other weights (an earlier session, or an older build) could otherwise
     be shown until the next edit.
 
+    Columns the table no longer has, left in rows saved by an older build, are
+    dropped: scoring counts a column with no weight fully, so otherwise any
+    weight write that omits it would bring a removed benchmark back.
+
     Parameters
     ----------
     rows
         Saved collection rows.
     weights
         Membership weights to score with.
+    columns
+        Benchmark score columns the table has.
 
     Returns
     -------
     list[dict] | object
-        Rescored rows, or ``no_update`` when every score already matches.
+        Rescored rows, or ``no_update`` when they are already current.
     """
     if not rows:
         return no_update
 
-    rescored, _ = update_score_style([dict(row) for row in rows], weights)
-    if all(
+    known = {*columns, *RESERVED_TABLE_COLUMNS}
+    current = [{key: row[key] for key in row if key in known} for row in rows]
+    stale = any(len(row) != len(old) for row, old in zip(current, rows, strict=True))
+
+    rescored, _ = update_score_style(current, weights)
+    if not stale and all(
         old.get("Score") == new.get("Score")
         for old, new in zip(rows, rescored, strict=True)
     ):
@@ -961,7 +971,7 @@ def register_collection_callbacks(
             ],
             changed_keys(weights, new_weights),
             forget if removed else no_update,
-            rescore_rows(rows, new_weights),
+            rescore_rows(rows, new_weights, columns),
             cards if members != rendered else no_update,
             members,
             [] if members else _empty_state(),
@@ -973,9 +983,12 @@ def register_collection_callbacks(
         Output(f"{table.id}-weight-store", "data", allow_duplicate=True),
         Input(f"{table.id}-reset-button", "n_clicks"),
         State("collection-picker", "value"),
+        State(f"{table.id}-weight-store", "data"),
         prevent_initial_call=True,
     )
-    def reset_weights(clicks: int, members: list[str] | None) -> dict[str, float]:
+    def reset_weights(
+        clicks: int, members: list[str] | None, weights: dict[str, float] | None
+    ) -> Patch | object:
         """
         Reset members to full weight, keeping everything else out.
 
@@ -988,16 +1001,21 @@ def register_collection_callbacks(
             Clicks on the weights reset button.
         members
             Benchmarks in the collection.
+        weights
+            Weights in the store, whose zeros for columns the table no longer
+            has are kept.
 
         Returns
         -------
-        dict[str, float]
-            Default weights for the current membership.
+        Patch | object
+            Default weights for the current membership, as a patch.
         """
         if not clicks:
             return no_update
 
-        return collection_weights(members or [], columns, None, None)
+        return changed_keys(
+            weights, collection_weights(members or [], columns, weights, None)
+        )
 
     @callback(
         Output(REMEMBERED_WEIGHTS_ID, "data", allow_duplicate=True),

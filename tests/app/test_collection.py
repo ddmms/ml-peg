@@ -417,3 +417,41 @@ def test_weights_survive_navigation_and_reload(ready_page: Page, app_url: str) -
     ready_page.wait_for_timeout(1000)
     expect(oxidation).to_have_value("3")
     expect(ionpi).to_have_value("0")
+
+
+def test_removed_benchmark_cannot_count_after_reset(
+    ready_page: Page, app_url: str
+) -> None:
+    """A column left by an older build stays out of the score, even on reset."""
+    open_collection(ready_page)
+    add_oxidation(ready_page)
+    score = ready_page.locator(
+        "#collection-table tbody tr", has_text="mace-mh-1-omat"
+    ).first.locator('td[data-dash-column="Score"]')
+    expect(score).to_have_text("0.224", timeout=TIMEOUT)
+
+    # As left in the session by a build that had a benchmark this one lacks
+    ready_page.evaluate(
+        """() => {
+            const rowsKey = 'collection-table-computed-store';
+            const rows = JSON.parse(sessionStorage.getItem(rowsKey));
+            rows.forEach(row => { row['Gone Score'] = 1.0; });
+            sessionStorage.setItem(rowsKey, JSON.stringify(rows));
+            const weightsKey = 'collection-table-weight-store';
+            const weights = JSON.parse(sessionStorage.getItem(weightsKey));
+            weights['Gone Score'] = 0;
+            sessionStorage.setItem(weightsKey, JSON.stringify(weights));
+        }"""
+    )
+    ready_page.goto(f"{app_url}/custom-suite")
+    wait_for_app_ready(ready_page)
+    expect(score).to_have_text("0.224", timeout=TIMEOUT)
+
+    ready_page.locator("#collection-table-reset-button").click()
+    ready_page.wait_for_timeout(2000)
+
+    expect(score).to_have_text("0.224")
+    rows = ready_page.evaluate(
+        "() => JSON.parse(sessionStorage.getItem('collection-table-computed-store'))"
+    )
+    assert not any("Gone Score" in row for row in rows)
