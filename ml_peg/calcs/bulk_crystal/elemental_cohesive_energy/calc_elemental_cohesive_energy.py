@@ -22,6 +22,9 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 REF_PATH = Path(__file__).with_name("reference.yml")
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
