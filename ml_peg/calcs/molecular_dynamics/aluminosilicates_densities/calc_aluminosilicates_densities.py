@@ -13,43 +13,16 @@ Protocol:
 
 System size: ~350 atoms per composition.
 Density is averaged over the 20 ps production run at 300K.
-
-Models included (15 total):
-  .venv:          mace-mp-0a, mace-mp-0b3, mace-mpa-0, mace-omat-0,
-                  mace-matpes-r2scan, mace-mh-1-omat, mace-omol, mace-mh-1-omol,
-                  mace-polar-1-s, mace-polar-1-m, mace-polar-1-l,
-                  orb-v3-consv-inf-omat, pet-mad
-  .venv_mattersim: mattersim-5M
-  .venv_uma:      uma-s-1p1-omat
-
-Models excluded:
-  - MACE-OFF23(L):      Na/Al/Si/K/Ca not in supported elements
-  - orb-v3-consv-omol:  molecular model, requires charge/spin in atoms.info
-  - GRACE-2L-OAM:       CPU-only (~510h/run)
-  - uma-m-1p1-omat:     ~124h/run, exceeds practical limit
-  - uma-s-1p2-omat:     not available in current ml-peg models.yml
-  - uma-*-omol:         molecular model
-
-Models not completed:
-  - mace-omol, mace-polar-1-l: only a few tens of MD steps in several hours
-       (float32 and float64), too slow to run the full protocol.
-
-Precision notes:
-  All MACE models run in float32 (PRECISION_OVERRIDES) for GPU performance.
-  ORB runs in float64 (ml-peg default via OrbCalc, no override needed).
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-import threading
-import time
 import warnings
 
 from ase import units
 from ase.io import read, write
-from ase.io import write as ase_write
 from ase.md.nptberendsen import NPTBerendsen
 from ase.md.nvtberendsen import NVTBerendsen
 from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
@@ -66,45 +39,6 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
-
-# All MACE models use float32 for GPU performance (recommended for MD).
-# ORB and UMA handle precision internally.
-PRECISION_OVERRIDES = {
-    "mace-mp-0a": "low",
-    "mace-mp-0b3": "low",
-    "mace-mpa-0": "low",
-    "mace-omat-0": "low",
-    "mace-matpes-r2scan": "low",
-    "mace-mh-1-omat": "low",
-    "mace-mh-1-omol": "low",
-    "mace-polar-1-l": "low",
-    "mace-omol": "low",
-    "mace-polar-1-s": "low",
-    "mace-polar-1-m": "low",
-    "mattersim-5M": "low",
-    "uma-s-1p1-omat": "low",
-}
-
-
-def get_calc(model_name, model):
-    """
-    Return the calculator with appropriate precision for the model.
-
-    Parameters
-    ----------
-    model_name : str
-        The name/identifier of the MLIP model.
-    model : object
-        The model wrapper object providing the `get_calculator` method.
-
-    Returns
-    -------
-    Calculator
-        The initialized ASE calculator with the appropriate precision settings.
-    """
-    precision = PRECISION_OVERRIDES.get(model_name, "high")
-    return model.get_calculator(precision=precision)
-
 
 INPUT_KEY = (
     "inputs/molecular_dynamics/aluminosilicates_densities/"
@@ -166,23 +100,21 @@ def save_checkpoint(atoms, path: Path, stages_done: int) -> None:
         raise RuntimeError(f"Non-finite positions or volume after stage {stages_done}")
     atoms.info["stages_done"] = stages_done
     tmp = path.with_name(path.stem + "_tmp.extxyz")
-    ase_write(tmp, atoms)
+    write(tmp, atoms)
     tmp.replace(path)  # a kill during writing cannot corrupt the checkpoint
 
 
-def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
+def run_melt_quench(atoms, model, log_prefix: Path, seed: int = 0):
     """
     Run the full melt-quench protocol on a single structure.
 
-    A checkpoint is saved after every stage. If a checkpoint exists, the run
-    resumes from the last finished stage.
+    A checkpoint is saved after every stage. A compatible low-precision
+    checkpoint resumes the run from the last finished stage.
 
     Parameters
     ----------
     atoms : Atoms
         The input ASE Atoms structure.
-    model_name : str
-        The name/identifier of the MLIP model.
     model : object
         The model wrapper object.
     log_prefix : Path
@@ -193,7 +125,7 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     Returns
     -------
     Atoms
-        The final structure, with the precision used stored in `atoms.info`. The
+        The final structure, with the requested precision stored in `atoms.info`. The
         production-run trajectory (``_03_hold_cold.extxyz``) is the output from
         which the density is computed in the analysis.
     """
@@ -204,16 +136,17 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     if ckpt.exists():
         try:
             ckpt_atoms = read(ckpt)  # positions, cell and momenta of the last stage
+            if ckpt_atoms.info.get("precision") != "low":
+                raise ValueError("Checkpoint precision is unknown or incompatible")
             if not valid_structure(ckpt_atoms, atoms.symbols.formula.count()):
                 raise ValueError("Invalid or outdated checkpoint structure")
             stages_done = int(ckpt_atoms.info["stages_done"])
-        except Exception:  # noqa: BLE001
-            # Empty or truncated checkpoint: discard it and start from the beginning.
-            print(
-                f"Invalid checkpoint for {log_prefix.name}, starting from scratch",
-                flush=True,
+        except Exception as exc:  # noqa: BLE001
+            # Replace the old file only after the first new stage succeeds.
+            warnings.warn(
+                f"Restarting {log_prefix.name} from scratch: {exc}",
+                stacklevel=2,
             )
-            ckpt.unlink()
             stages_done = 0
         else:
             atoms = ckpt_atoms
@@ -224,7 +157,8 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     # Neutral, closed-shell system: total charge 0, spin multiplicity 1.
     atoms.info["charge"] = 0
     atoms.info["spin"] = 1
-    atoms.calc = get_calc(model_name, model)
+    atoms.info["precision"] = "low"
+    atoms.calc = model.get_calculator(precision="low")
 
     dt = TIMESTEP_PS * 1000 * units.fs
 
@@ -242,55 +176,11 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
             logfile=str(log_prefix) + "_00_nvt_hot.log",
             loginterval=1000,
         )
-        ase_write(traj_nvt_path, atoms)
+        write(traj_nvt_path, atoms)
 
-        # Progress check: warn if the NVT stage is progressing very slowly
-        step_counter = {"steps": 0}
-        stop_watchdog = threading.Event()
+        nvt.attach(lambda: write(traj_nvt_path, atoms, append=True), interval=1000)
 
-        def watchdog_timer(max_minutes=200, target_steps=1000):
-            """
-            Warn if the simulation appears to be progressing very slowly.
-
-            Parameters
-            ----------
-            max_minutes : int, default=200
-                Time in minutes after which progress is checked.
-            target_steps : int, default=1000
-                Number of steps expected to be completed within that time.
-
-            Returns
-            -------
-            None
-                This function runs in a background thread and returns nothing.
-            """
-            start_time = time.time()
-            while not stop_watchdog.is_set():
-                time.sleep(30)
-                elapsed_min = (time.time() - start_time) / 60
-                if elapsed_min > max_minutes and step_counter["steps"] < target_steps:
-                    ps_done = step_counter["steps"] * TIMESTEP_PS
-                    print(
-                        f"[WARNING] Slow run: only {step_counter['steps']} steps "
-                        f"({ps_done:.3f} ps) in {elapsed_min:.1f} minutes. "
-                        f"Check {log_prefix}_00_nvt_hot.log.",
-                        flush=True,
-                    )
-                    return
-
-        watchdog_thread = threading.Thread(target=watchdog_timer, daemon=True)
-        watchdog_thread.start()
-
-        nvt.attach(
-            lambda: step_counter.update({"steps": step_counter["steps"] + 10}),
-            interval=10,
-        )
-        nvt.attach(lambda: ase_write(traj_nvt_path, atoms, append=True), interval=1000)
-
-        try:
-            nvt.run(NVT_HOT_STEPS)
-        finally:
-            stop_watchdog.set()
+        nvt.run(NVT_HOT_STEPS)
         save_checkpoint(atoms, ckpt, 1)
 
     # --- Stage 2: NPT hold at 2500 K, 20 ps ---
@@ -308,7 +198,7 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
             logfile=str(log_prefix) + "_01_hold_hot.log",
             loginterval=1000,
         )
-        dyn.attach(lambda: ase_write(traj_hot_path, atoms, append=True), interval=1000)
+        dyn.attach(lambda: write(traj_hot_path, atoms, append=True), interval=1000)
         dyn.run(HOLD_HOT_STEPS)
         save_checkpoint(atoms, ckpt, 2)
 
@@ -344,7 +234,7 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
         None
             Appends the frame to the trajectory in-place.
         """
-        ase_write(traj_cold_path, atoms, append=True)
+        write(traj_cold_path, atoms, append=True)
         rho = sum(atoms.get_masses()) * 1.66054e-24 / (atoms.get_volume() * 1e-24)
         print(
             f"  density: {rho:.4f} g/cm3 | vol: {atoms.get_volume():.2f} A3", flush=True
@@ -368,7 +258,6 @@ def run_melt_quench(atoms, model_name, model, log_prefix: Path, seed: int = 0):
     if not np.isfinite(atoms.get_volume()):
         raise RuntimeError("Non-finite volume at the end of the production run")
     atoms.info.pop("stages_done", None)
-    atoms.info["precision"] = PRECISION_OVERRIDES.get(model_name, "high")
     return atoms
 
 
@@ -418,7 +307,6 @@ def test_aluminosilicates_densities(mlip, composition, replica) -> None:
             )
         atoms = run_melt_quench(
             start,
-            model_name,
             model,
             write_dir / f"replica{replica}",
             seed=replica,

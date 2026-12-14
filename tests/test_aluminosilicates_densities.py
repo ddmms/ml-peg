@@ -95,22 +95,48 @@ def test_valid_replica_is_reused(replica, monkeypatch):
     assert len(list(analysis.OUT_PATH.rglob("*.xyz"))) == 1
 
 
-@pytest.mark.parametrize("obsolete", [True, False])
-def test_checkpoint_composition(replica, monkeypatch, obsolete):
-    """Resume only the checkpoint matching the current input composition."""
+@pytest.mark.parametrize(
+    ("obsolete", "precision", "resume"),
+    [
+        (True, "low", False),
+        (False, "low", True),
+        (False, "high", False),
+        (False, None, False),
+    ],
+)
+def test_checkpoint_compatibility(replica, monkeypatch, obsolete, precision, resume):
+    """Resume only a checkpoint matching the composition and requested precision."""
     folder, atoms = replica
     saved = Atoms("Na25Al37Si74O216", cell=atoms.cell) if obsolete else atoms.copy()
+    if precision is not None:
+        saved.info["precision"] = precision
     saved.info["stages_done"] = 1
     saved.positions[0, 0] = 3.0
     write(folder / "replica0_checkpoint.extxyz", saved)
     # Inspect the chosen state just before the first MD step.
-    monkeypatch.setattr(calc, "get_calc", lambda *args: None)
+    model = Mock()
+    model.get_calculator.return_value = None
     monkeypatch.setattr(calc, "MaxwellBoltzmannDistribution", lambda *a, **kw: None)
     dynamics = Mock(side_effect=StopIteration)
     monkeypatch.setattr(calc, "NVTBerendsen", dynamics)
     monkeypatch.setattr(calc, "NPTBerendsen", dynamics)
     with pytest.raises(StopIteration):
-        calc.run_melt_quench(atoms, "mock", None, folder / "replica0")
+        calc.run_melt_quench(atoms, model, folder / "replica0")
+    model.get_calculator.assert_called_once_with(precision="low")
     chosen = dynamics.call_args.args[0]
+    assert chosen.info["precision"] == "low"
     assert np.array_equal(chosen.numbers, atoms.numbers)
-    assert chosen.positions[0, 0] == (0 if obsolete else 3)
+    assert chosen.positions[0, 0] == (3 if resume else 0)
+
+
+def test_completed_high_precision_replica_warns(replica, monkeypatch):
+    """Keep completed results and flag their previous precision."""
+    folder, atoms = replica
+    atoms.info["precision"] = "high"
+    write(folder / "replica0_quenched.xyz", atoms)
+    write(folder / "replica0_03_hold_cold.extxyz", [atoms] * N_PRODUCTION_FRAMES)
+    simulate = Mock()
+    monkeypatch.setattr(calc, "run_melt_quench", simulate)
+    with pytest.warns(UserWarning, match="high precision"):
+        calc.test_aluminosilicates_densities(("mock", None), "albite", 0)
+    simulate.assert_not_called()

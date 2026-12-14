@@ -434,8 +434,10 @@ reported in weight per cent, converted to atomic proportions and rounded to whol
 atoms in cells of about 350 atoms: albite Na27Al25Si83O217 (352 atoms), anorthite
 Ca27Al50Si57O216 (350 atoms) and sanidine K25Al29Si81O218 (353 atoms).
 
-MD uses float32 for the MACE models and MatterSim. The other models use the
-default ML-PEG precision.
+The benchmark requests ``precision="low"`` for every model. The calculator
+determines the effective numerical precision. Only checkpoints recorded at low
+precision can resume. Completed replicas from earlier high-precision runs are
+retained with a warning. Use a fresh output directory to rerun them.
 
 Each model was run for all three compositions with three replicas each. For three
 models, not all runs could be completed, and their metrics are reported only where

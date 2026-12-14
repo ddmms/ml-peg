@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from warnings import warn
 
 from ase import Atoms
 from ase.io import read
@@ -81,4 +82,10 @@ def production_frames(final: Path, composition: str) -> list[Atoms] | None:
         or not all(valid_structure(frame, counts) for frame in frames)
     ):
         return None
+    if quenched.info.get("precision") == "high":
+        warn(
+            f"{final} was generated with high precision. Reusing this completed "
+            "replica. Use a fresh output directory to rerun at low precision.",
+            stacklevel=2,
+        )
     return frames
