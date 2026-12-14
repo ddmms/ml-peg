@@ -370,3 +370,112 @@ Reference data:
 
 * Not applicable: this is a wall-clock hardware measurement, not a comparison to a
   reference level of theory.
+
+
+Aluminosilicates Densities
+==========================
+
+Summary
+-------
+
+Benchmark evaluating the density prediction of three aluminosilicate glasses
+(albite, anorthite, and sanidine) against experimental data. A melt-quench
+procedure is applied starting from randomly generated structures at 2500 K and
+quenching to 300 K in the NPT ensemble.
+
+Metrics
+-------
+
+For each composition (albite, anorthite, sanidine) and for the mean over the three:
+
+1. Density MAE (g/cm^3): mean of the absolute errors of the individual
+   replicas with respect to the experimental density.
+2. Density MAPE (%): mean of the absolute percentage errors of the individual
+   replicas.
+
+Errors are computed for each replica and then averaged, not on the mean density.
+A metric has no value if any of the replicas it depends on did not complete.
+
+Thresholds: a model is considered to reproduce the density correctly when the
+MAE is 0.05 g/cm^3 (MAPE 2 %) or lower which is of the order of the spread
+between replicas of the same model. A model is considered completely inaccurate
+when the MAE is 0.30 g/cm^3 (MAPE 15 %) or higher, which is well above
+the 5-10 % systematic underestimation typical of MD melt-quench simulations.
+Some underestimation is expected, because the quench rate (5 K/ps) is many orders
+of magnitude faster than in experiment.
+
+Methodology
+-----------
+
+For each system, a randomly generated structure first undergoes a 5 ps simulation
+in the NVT ensemble at 2500 K, followed by 20 ps at 2500 K in the NPT ensemble,
+using Berendsen thermostat and barostat. All NPT stages use a target pressure of
+0 bar. The structure is then quenched from 2500 K down to 300 K at 5 K/ps. Finally,
+it is equilibrated at 300 K for 20 ps.
+The reported density is the average over 21 snapshots, one every 1000 steps (1 ps),
+of the final equilibration stage (including its first frame). It is computed in the
+analysis from the saved trajectory, so the ``*_03_hold_cold.extxyz`` files must be
+kept for the analysis to work. Three replicas (different starting structures and
+different initial velocities) are run for each composition.
+
+Restart and analysis require a readable quenched structure and all 21 production
+frames. Each must have the expected element counts, finite coordinates and a
+finite positive volume. Invalid replicas are excluded from scoring and retried
+on the next calculation. A checkpoint with a different composition is discarded
+and the replica starts again from its input structure.
+
+A similar melt-quench protocol was established on larger simulation boxes in the
+literature (https://doi.org/10.1111/jace.70962). The choice of a ~350-atom system
+represents a pragmatic compromise to significantly reduce computational cost
+while retaining physically meaningful glass density predictions.
+
+The compositions are those of the microprobe analyses of Taylor and Brown (1979),
+reported in weight per cent, converted to atomic proportions and rounded to whole
+atoms in cells of about 350 atoms: albite Na27Al25Si83O217 (352 atoms), anorthite
+Ca27Al50Si57O216 (350 atoms) and sanidine K25Al29Si81O218 (353 atoms).
+
+The benchmark requests ``precision="low"`` for every model. The calculator
+determines the effective numerical precision. Only checkpoints recorded at low
+precision can resume. Completed replicas from earlier high-precision runs are
+retained with a warning. Use a fresh output directory to rerun them.
+
+Each model was run for all three compositions with three replicas each. For three
+models, not all runs could be completed, and their metrics are reported only where
+all the replicas they depend on finished:
+
+* ``mace-omol``: none of the nine runs completed. All runs performed only a few tens
+  of MD steps in several hours, while the full protocol requires 485,000 steps.
+  No metric is reported for this model.
+* ``mace-polar-1-m``: seven of nine runs completed. Two runs (albite replica 1 and
+  sanidine replica 0) advanced extremely slowly from the start, and were stopped.
+  Only the anorthite metrics are reported.
+* ``mace-polar-1-l``: six of nine runs completed. The three anorthite runs advanced
+  extremely slowly from the start. Only the albite and sanidine metrics are reported.
+
+Benchmark speed
+---------------
+
+Multi-day. Each model requires nine runs (three replicas per composition).
+With ``mace-matpes-r2scan``, a single 485 ps run with about 350 atoms took
+approximately 29 hours on one NVIDIA A100 GPU (Leonardo Booster, CINECA).
+
+Data availability
+-----------------
+
+Input structures:
+
+Generated with Packmol using `data/build_structure.py`, which is included in the
+benchmark folder. The structures used are stored in the hosted input archive
+(``inputs/molecular_dynamics/aluminosilicates_densities/aluminosilicates_densities.zip``).
+Three random structures (seeds 0, 1 and 2) are generated for each
+composition, with a minimum interatomic distance of 2.0 Å (Packmol seed
+``seed * 99991 + 7``). The box edge is set from a target density of 2.4, 2.7 and
+2.4 g/cm^3 for albite, anorthite and sanidine, respectively.
+
+Reference data:
+
+* Experimental glass densities of albite, anorthite and sanidine from
+  M. Taylor and G. E. Brown, Structure of mineral glasses - I. The feldspar glasses
+  NaAlSi3O8, KAlSi3O8, CaAl2Si2O8.
+  Geochim. Cosmochim. Acta 43, 61-75 (1979),
+  https://doi.org/10.1016/0016-7037(79)90047-4
