@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Iterable
 import json
+import os
 from pathlib import Path
 import threading
 from typing import Any
@@ -55,7 +56,8 @@ def dump_json(data: Any, filename: Path | str) -> None:
     Data is written to a temporary file in the same directory, which replaces the
     saved file only once it has been written successfully. Saved tables preserve
     results that cannot be recovered without rerunning the analysis, so a failed
-    write must leave them intact.
+    write must leave them intact. The temporary file is named for the current
+    process, so concurrent writes cannot overwrite each other's data.
 
     Parameters
     ----------
@@ -67,7 +69,7 @@ def dump_json(data: Any, filename: Path | str) -> None:
     path = Path(filename)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    tmp_path = path.with_name(f"{path.name}.tmp")
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         with tmp_path.open("w", encoding="utf8") as file:
             json.dump(data, file)
