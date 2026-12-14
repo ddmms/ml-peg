@@ -1,0 +1,140 @@
+"""Tests for the elemental cohesive energy benchmark."""
+
+from __future__ import annotations
+
+from importlib import import_module
+from inspect import unwrap
+from unittest.mock import patch
+
+from ase import Atoms
+from ase.build import bulk
+from ase.calculators.emt import EMT
+from ase.calculators.singlepoint import SinglePointCalculator
+from ase.data import atomic_numbers, ground_state_magnetic_moments
+from ase.io import read, write
+import numpy as np
+import pytest
+import yaml
+
+from ml_peg.calcs import CALCS_ROOT
+
+BENCHMARK = "bulk_crystal.elemental_cohesive_energy"
+REF_PATH = CALCS_ROOT / "bulk_crystal" / "elemental_cohesive_energy" / "reference.yml"
+
+with open(REF_PATH, encoding="utf8") as ref_file:
+    REFERENCE = yaml.safe_load(ref_file)
+
+
+class EMTModel:
+    """Model giving ASE's EMT calculator, which has no parameters for Li."""
+
+    def get_calculator(self, *, precision: str) -> EMT:
+        """
+        Get an EMT calculator.
+
+        Parameters
+        ----------
+        precision
+            Unused.
+
+        Returns
+        -------
+        EMT
+            EMT calculator.
+        """
+        return EMT()
+
+
+@pytest.fixture
+def calc_module():
+    """Import the calculation module without loading the configured models."""
+    with patch("ml_peg.models.get_models.load_models", return_value={}):
+        return import_module(f"ml_peg.calcs.{BENCHMARK}.calc_elemental_cohesive_energy")
+
+
+@pytest.fixture
+def analysis_module():
+    """Import the analysis module without needing mock outputs."""
+    info = {"name": list(REFERENCE)}
+    with patch("ml_peg.analysis.utils.utils.get_struct_info", return_value=info):
+        return import_module(
+            f"ml_peg.analysis.{BENCHMARK}.analyse_elemental_cohesive_energy"
+        )
+
+
+@pytest.mark.parametrize("symbol", REFERENCE)
+def test_reference_spin_is_ground_state(symbol: str) -> None:
+    """Each free atom has the multiplicity of its ground state, as a Python int."""
+    spin = REFERENCE[symbol]["spin"]
+    unpaired_electrons = ground_state_magnetic_moments[atomic_numbers[symbol]]
+
+    assert type(spin) is int
+    assert spin == round(unpaired_electrons) + 1
+
+
+def test_calculation_writes_crystal_and_isolated_atom(
+    calc_module, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The crystal is a periodic singlet, and the atom isolated in its ground state."""
+    monkeypatch.setattr(calc_module, "OUT_PATH", tmp_path)
+    stale_file = tmp_path / "emt" / "Li.xyz"
+    stale_file.parent.mkdir()
+    stale_file.write_text("output of an earlier run")
+
+    with pytest.warns(UserWarning, match="Error calculating Li with emt"):
+        calc_module.test_elemental_cohesive_energy(("emt", EMTModel()))
+
+    assert not stale_file.exists()
+
+    crystal, atom = read(tmp_path / "emt" / "Cu.xyz", index=":")
+
+    assert len(crystal) == 1
+    assert crystal.pbc.all()
+    assert (crystal.info["charge"], crystal.info["spin"]) == (0, 1)
+    assert crystal.info["converged"]
+
+    assert len(atom) == 1
+    assert not atom.pbc.any()
+    assert (atom.info["charge"], atom.info["spin"]) == (0, 2)
+
+    # EMT is fitted to the experimental cohesive energy of Cu
+    cohesive_energy = atom.get_potential_energy() - crystal.get_potential_energy()
+    assert cohesive_energy == pytest.approx(REFERENCE["Cu"]["experiment"], abs=0.1)
+
+
+def test_incomplete_files_give_nan(
+    analysis_module, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """An incomplete file gives NaN for that element, without stopping the analysis."""
+    monkeypatch.setattr(analysis_module, "MODELS", ["model"])
+    monkeypatch.setattr(
+        analysis_module, "INFO", {"name": ["Cu", "Ag", "Au", "Al", "Pt"]}
+    )
+    monkeypatch.setattr(analysis_module, "CALC_PATH", tmp_path / "calcs")
+    monkeypatch.setattr(analysis_module, "OUT_PATH", tmp_path / "app")
+    model_dir = tmp_path / "calcs" / "model"
+    model_dir.mkdir(parents=True)
+
+    crystal = bulk("Cu", cubic=True)
+    crystal.calc = SinglePointCalculator(crystal, energy=-14.0)
+    atom = Atoms("Cu")
+    atom.calc = SinglePointCalculator(atom, energy=-0.25)
+
+    # Complete output: -3.5 eV/atom in the crystal, so a cohesive energy of 3.25
+    write(model_dir / "Cu.xyz", [crystal, atom])
+    # The isolated atom was never written
+    write(model_dir / "Ag.xyz", crystal)
+    # The isolated atom has no energy
+    write(model_dir / "Au.xyz", [crystal, Atoms("Cu")])
+    # The file was cut off while being written
+    (model_dir / "Al.xyz").write_text("4\n")
+    # Pt has no file at all
+
+    with pytest.warns(UserWarning, match="Skipping"):
+        structures = unwrap(analysis_module.structures)()
+    cohesive_energies = unwrap(analysis_module.cohesive_energies)(structures)["model"]
+
+    assert list(structures["model"]) == ["Cu"]
+    assert cohesive_energies[0] == pytest.approx(3.25)
+    assert np.isnan(cohesive_energies[1:]).all()
+    assert len(cohesive_energies) == 5
