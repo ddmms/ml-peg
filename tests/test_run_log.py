@@ -779,7 +779,11 @@ def test_plugin_records_environment(benchmark):
     assert run["protocol"]["script_sha256"]
     assert run["environment"]["packages"]["ase"]
     # Unknown models are logged without a configuration digest
-    assert run["model_config"] == {"name": "passes", "config_sha256": None}
+    assert run["model_config"] == {
+        "name": "passes",
+        "config": None,
+        "config_sha256": None,
+    }
 
 
 def test_module_version():
@@ -1292,11 +1296,112 @@ def test_model_config_ignores_metadata(tmp_path):
     assert stale_reasons(run, metadata) == []
 
     changed = define("changed", module="mace", kwargs={"a": 2}, device="cpu")
-    assert stale_reasons(run, changed) == ["model definition changed"]
+    # The field responsible is named, so it can be checked without re-running
+    assert stale_reasons(run, changed) == [
+        "model definition changed (kwargs.a: 1 -> 2)"
+    ]
 
     removed = tmp_path / "removed.yml"
     removed.write_text(yaml.safe_dump({"other": {"module": "mace"}}), encoding="utf8")
     assert stale_reasons(run, removed) == ["model no longer defined"]
+
+
+def test_model_config_records_settings(tmp_path):
+    """
+    Test that settings which do not change results are recorded, not hashed.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+
+    def define(name: str, **fields) -> Path:
+        """
+        Write a models file defining one model.
+
+        Parameters
+        ----------
+        name
+            Name of the file, as files are cached once read.
+        **fields
+            Fields to define the model with.
+
+        Returns
+        -------
+        Path
+            Path to the models file.
+        """
+        path = tmp_path / f"{name}.yml"
+        path.write_text(yaml.safe_dump({"model": fields}), encoding="utf8")
+        return path
+
+    original = define(
+        "original",
+        module="mace",
+        device="cpu",
+        kwargs={"model": "medium", "enable_cueq": False},
+        performance_kwargs=["enable_cueq"],
+    )
+    logged = model_config("model", original)
+    run = {"model": "model", "model_config": logged}
+
+    # Recorded whole, so what a run was configured with can still be checked
+    assert logged["config"]["device"] == "cpu"
+    assert logged["config"]["kwargs"]["enable_cueq"] is False
+
+    faster = define(
+        "faster",
+        module="mace",
+        device="cuda",
+        kwargs={"model": "medium", "enable_cueq": True},
+        performance_kwargs=["enable_cueq"],
+    )
+    assert stale_reasons(run, faster) == []
+
+    # The same kwarg does invalidate results while it is not declared
+    undeclared = define(
+        "undeclared",
+        module="mace",
+        device="cpu",
+        kwargs={"model": "medium", "enable_cueq": True},
+    )
+    assert stale_reasons(run, undeclared) == [
+        "model definition changed (kwargs.enable_cueq: false -> true)"
+    ]
+
+
+def test_performance_kwargs_apply_to_past_runs(tmp_path):
+    """
+    Test that declaring a kwarg as performance-only clears results logged before.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    before = tmp_path / "before.yml"
+    before.write_text(
+        yaml.safe_dump({"model": {"module": "mace", "kwargs": {"enable_cueq": False}}}),
+        encoding="utf8",
+    )
+    run = {"model": "model", "model_config": model_config("model", before)}
+
+    after = tmp_path / "after.yml"
+    after.write_text(
+        yaml.safe_dump(
+            {
+                "model": {
+                    "module": "mace",
+                    "kwargs": {"enable_cueq": True},
+                    "performance_kwargs": ["enable_cueq"],
+                }
+            }
+        ),
+        encoding="utf8",
+    )
+    # Judged by the current declaration, so the run logged before it is not stale
+    assert stale_reasons(run, after) == []
 
 
 def test_default_models_file_change_seen(tmp_path, monkeypatch):

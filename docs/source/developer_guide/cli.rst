@@ -57,6 +57,12 @@ separately, keyed by its test function and parameters. Re-running a case replace
 own result, and a model is reported by the worst state any of its cases is in, so a
 case that succeeded cannot hide one that failed.
 
+Running the *same* case twice at once is not prevented, as both jobs write the same
+outputs. Each attempt records itself separately, so a record is never half one
+attempt and half another, and the outcome kept is the one that finished last, whose
+results are the ones left on disk. A run that finds another attempt has written the
+record warns that the outputs may be a mixture of the two.
+
 Cases are not pruned, as a run limited by ``-k`` or ``--models`` cannot be told
 apart from a benchmark that no longer has them. After renaming a test or removing
 parameter values, delete the benchmark's ``run_log`` directories. Otherwise the
@@ -88,10 +94,18 @@ A calculation is reported as:
 ``stale``
     Completed, but something the results depend on has since changed: the model's
     definition in the models file, or the benchmark's protocol version. The note
-    says which. Editing ``level_of_theory``, ``datasets``,
-    ``additional_supported_elements`` or ``device`` does not count, as they do not
-    change results. A model removed from the models file is reported as no longer
-    defined.
+    says which, naming the field that changed and its old and new values, such as
+    ``model definition changed (kwargs.model: "medium" -> "large")``. Editing
+    ``level_of_theory``, ``datasets``, ``additional_supported_elements``,
+    ``device``, or a kwarg the model lists in ``performance_kwargs``, does not
+    count, as they do not change results. A model removed from the models file is
+    reported as no longer defined.
+
+    Each run records the model's entry in full, not only the digest, so the
+    settings that do not change results can still be checked afterwards, and a
+    kwarg declared as performance-only later stops marking earlier runs stale
+    rather than requiring them to be rerun. Runs logged before entries were
+    recorded in full still report only that the definition changed.
 ``skipped``
     Every case that is not completed was skipped while running, such as when an
     optional package is missing. Results from an earlier completed run are kept.

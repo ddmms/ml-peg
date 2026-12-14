@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import datetime, timezone
 from functools import cache, lru_cache
 from hashlib import sha256
@@ -65,10 +66,22 @@ DISABLE_ENV_VAR = "ML_PEG_NO_RUN_LOG"
 # Protocol version of results from before logging, when every benchmark was at 1
 UNLOGGED_VERSION = 1
 
-# Model definition fields that do not change results, so are not hashed
+# Model definition fields that do not change results, so are not hashed.
+# `performance_kwargs` names kwargs that are themselves not hashed, so changing
+# the declaration only changes how the rest is judged
 METADATA_FIELDS = frozenset(
-    ("level_of_theory", "datasets", "additional_supported_elements", "device")
+    (
+        "level_of_theory",
+        "datasets",
+        "additional_supported_elements",
+        "device",
+        "performance_kwargs",
+    )
 )
+
+# Longest value shown when reporting a field that changed, as reasons are read in
+# the app's tooltips
+MAX_VALUE_CHARS = 40
 
 # Default object repr, which changes every run
 MEMORY_ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
@@ -370,9 +383,11 @@ def model_config(
     Returns
     -------
     dict[str, Any]
-        Model source and a digest of its configuration, used by analysis to detect
-        results produced by a since-changed model definition. Fields in
-        `METADATA_FIELDS` are left out of the digest.
+        Model source, its configuration, and a digest of the part of that
+        configuration determining its results, used by analysis to detect results
+        produced by a since-changed model definition. The configuration is
+        recorded whole, so that a setting which does not change results, such as
+        the device, can still be checked.
     """
     from ml_peg.models.get_models import _load_models_yaml, default_models_file
 
@@ -382,7 +397,7 @@ def model_config(
         config = None
 
     if config is None:
-        return {"name": model_name, "config_sha256": None}
+        return {"name": model_name, "config": None, "config_sha256": None}
 
     module = str(config.get("module", ""))
     return {
@@ -390,18 +405,118 @@ def model_config(
         "models_file": str(models_file if models_file else default_models_file()),
         "module": config.get("module"),
         "module_version": _module_version(module),
-        "config_sha256": sha256(
-            json.dumps(
-                {
-                    key: value
-                    for key, value in config.items()
-                    if key not in METADATA_FIELDS
-                },
-                sort_keys=True,
-                default=str,
-            ).encode()
-        ).hexdigest(),
+        "config": deepcopy(config),
+        "config_sha256": config_digest(config),
     }
+
+
+def results_config(
+    config: dict[str, Any], performance: Iterable[str] | None = None
+) -> dict[str, Any]:
+    """
+    Get the part of a model's configuration that determines its results.
+
+    Fields in `METADATA_FIELDS`, and any kwarg the model names in its
+    `performance_kwargs`, are left out: they select how a result is computed, such
+    as the device or an accelerated kernel, rather than what is computed.
+
+    Parameters
+    ----------
+    config
+        Model configuration, as defined in the models file.
+    performance
+        Kwargs to treat as performance settings, rather than those `config` itself
+        names. Default is `None`, using the configuration's own.
+
+    Returns
+    -------
+    dict[str, Any]
+        Configuration fields that change results.
+    """
+    performance = set(
+        config.get("performance_kwargs") or () if performance is None else performance
+    )
+    relevant = {
+        key: value for key, value in config.items() if key not in METADATA_FIELDS
+    }
+    if performance and isinstance(kwargs := relevant.get("kwargs"), dict):
+        relevant["kwargs"] = {
+            key: value for key, value in kwargs.items() if key not in performance
+        }
+    return relevant
+
+
+def config_digest(config: dict[str, Any]) -> str:
+    """
+    Digest the part of a model's configuration that determines its results.
+
+    Parameters
+    ----------
+    config
+        Model configuration, as defined in the models file.
+
+    Returns
+    -------
+    str
+        Digest of the configuration fields that change results.
+    """
+    return sha256(
+        json.dumps(results_config(config), sort_keys=True, default=str).encode()
+    ).hexdigest()
+
+
+def changed_fields(
+    logged: dict[str, Any], current: dict[str, Any], prefix: str = ""
+) -> list[str]:
+    """
+    Describe how two model configurations differ.
+
+    Parameters
+    ----------
+    logged
+        Configuration a run recorded.
+    current
+        Configuration the model is now defined by.
+    prefix
+        Dotted path of the mapping being compared, for nested fields. Default is
+        `""`, comparing the configurations themselves.
+
+    Returns
+    -------
+    list[str]
+        One description per field that differs, naming the old and new values.
+    """
+    changed = []
+    for key in sorted(set(logged) | set(current)):
+        before, after = logged.get(key), current.get(key)
+        if before == after:
+            continue
+        name = f"{prefix}{key}"
+        # Reported per kwarg, rather than as the whole mapping, so that the field
+        # responsible is readable
+        if isinstance(before, dict) and isinstance(after, dict):
+            changed.extend(changed_fields(before, after, f"{name}."))
+        else:
+            changed.append(f"{name}: {_short(before)} -> {_short(after)}")
+    return changed
+
+
+def _short(value: Any) -> str:
+    """
+    Describe a configuration value briefly enough to read in a tooltip.
+
+    Parameters
+    ----------
+    value
+        Value to describe.
+
+    Returns
+    -------
+    str
+        Value as text, elided if long.
+    """
+    text = json.dumps(value, default=str)
+    return text if len(text) <= MAX_VALUE_CHARS else f"{text[:MAX_VALUE_CHARS]}..."
 
 
 def summarise_warnings(counts: Counter[tuple[str, str]]) -> dict[str, Any]:
@@ -820,16 +935,29 @@ def stale_reasons(
     ):
         reasons.append(f"protocol v{logged_version} -> v{current_version}")
 
-    logged_config = (run.get("model_config") or {}).get("config_sha256")
-    recorded_file = (run.get("model_config") or {}).get("models_file")
+    logged_model = run.get("model_config") or {}
+    logged_digest = logged_model.get("config_sha256")
+    recorded_file = logged_model.get("models_file")
     if models_file is None and recorded_file and Path(recorded_file).is_file():
         models_file = recorded_file
-    if logged_config is not None:
-        current_config = model_config(run["model"], models_file)["config_sha256"]
-        if current_config is None:
+    if logged_digest is not None:
+        current = model_config(run["model"], models_file)
+        logged_config = logged_model.get("config")
+        performance = (current["config"] or {}).get("performance_kwargs") or ()
+        if current["config_sha256"] is None:
             reasons.append("model no longer defined")
-        elif logged_config != current_config:
-            reasons.append("model definition changed")
+        elif logged_config is None:
+            # Logged before configurations were recorded, so only the digest can
+            # be compared, and the field responsible cannot be named
+            if logged_digest != current["config_sha256"]:
+                reasons.append("model definition changed")
+        # Both judged by the current declaration, so that naming a kwarg as
+        # performance-only stops it invalidating results logged before that
+        elif changed := changed_fields(
+            results_config(logged_config, performance),
+            results_config(current["config"], performance),
+        ):
+            reasons.append(f"model definition changed ({'; '.join(changed)})")
 
     return reasons
 

@@ -24,6 +24,7 @@ MODEL_KEYS = frozenset(
         "trained_on_dispersion",
         "dispersion_kwargs",
         "kwargs",
+        "performance_kwargs",
     }
 )
 
@@ -180,6 +181,14 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
             f"'{name}' sets dispersion_kwargs that would be ignored: "
             f"{', '.join(unknown)}. "
             f"Valid keys are: {', '.join(sorted(DISPERSION_KWARGS))}"
+        )
+
+    # Named rather than inferred, as only the model knows which of its kwargs
+    # select an implementation rather than what is computed
+    performance_kwargs = cfg.get("performance_kwargs") or []
+    if unknown := sorted(set(performance_kwargs) - set(cfg.get("kwargs") or {})):
+        raise ValueError(
+            f"'{name}' lists performance_kwargs it does not set: {', '.join(unknown)}"
         )
 
     # Dispersion is only added for models not already trained with it
