@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.utils import run_log as calcs_run_log
 from ml_peg.calcs.utils.run_log import (
     CALC_VERSION_NAME,
     DEFAULT_CASE,
@@ -843,6 +844,46 @@ def test_run_git_takes_no_locks(monkeypatch):
     # index lock of the repository the calculation is running from
     _run_git("status", "--porcelain")
     assert commands == [("git", "--no-optional-locks", "status", "--porcelain")]
+
+
+def test_dirty_ignores_untracked(monkeypatch):
+    """
+    Test that results written into the working tree are not read as changes.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    commands = []
+
+    def record(*args):
+        """
+        Record a git command rather than running it.
+
+        Parameters
+        ----------
+        *args
+            Arguments that would have been passed to git.
+
+        Returns
+        -------
+        str
+            Output of a command that found nothing.
+        """
+        commands.append(args)
+        return "commit" if args[0] == "rev-parse" else ""
+
+    monkeypatch.setattr(calcs_run_log, "_run_git", record)
+    calcs_run_log._static_environment.cache_clear()
+    try:
+        assert calcs_run_log._static_environment()["git_dirty"] is False
+    finally:
+        calcs_run_log._static_environment.cache_clear()
+
+    # Benchmarks write their outputs into the working tree, so every run would
+    # otherwise record itself as dirty
+    assert ("status", "--porcelain", "--untracked-files=no") in commands
 
 
 def test_module_version():

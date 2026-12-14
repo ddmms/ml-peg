@@ -278,7 +278,14 @@ def _static_environment() -> dict[str, Any]:
     return {
         "ml_peg_version": __version__,
         "git_commit": commit,
-        "git_dirty": bool(_run_git("status", "--porcelain")) if commit else None,
+        # Tracked changes only: benchmarks write their results into the working
+        # tree, so counting untracked files would report every run as dirty,
+        # including because of its own outputs
+        "git_dirty": (
+            bool(_run_git("status", "--porcelain", "--untracked-files=no"))
+            if commit
+            else None
+        ),
         "uv_lock_sha256": _file_digest(lock),
         "python_version": platform.python_version(),
         "packages": {
