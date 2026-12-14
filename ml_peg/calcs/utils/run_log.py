@@ -212,6 +212,11 @@ def _run_git(*args: str) -> str | None:
     *args
         Arguments passed to git.
 
+    Run without taking git's optional locks, as `git status` would otherwise take
+    the index lock to write back a refreshed index. Every logged run would then
+    contend with the user's own git commands, and with the other jobs of a sweep,
+    for a repository the logging only reads.
+
     Returns
     -------
     str | None
@@ -219,7 +224,7 @@ def _run_git(*args: str) -> str | None:
     """
     try:
         result = subprocess.run(
-            ("git", *args),
+            ("git", "--no-optional-locks", *args),
             cwd=CALCS_ROOT,
             capture_output=True,
             text=True,

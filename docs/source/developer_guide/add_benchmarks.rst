@@ -574,9 +574,17 @@ Two helpers in ``ml_peg.analysis.utils.run_log`` implement this, using the run l
 
 ``reference_path`` returns the directory holding the reference values, taken from the ``mock``
 calculation, which evaluates every structure. If it was never run the analysis skips, as it does
-when ``get_struct_info`` finds no structures; if it ran but did not complete, the analysis warns
-and continues. Do not instead loop over models until one is found with a full set of outputs, as
-that leaves the analysis silently without references when none is complete.
+when ``get_struct_info`` finds no structures, and it skips too if ``mock`` ran but did not
+complete, or its results are stale. Do not instead loop over models until one is found with a
+full set of outputs, as that leaves the analysis silently without references when none is
+complete.
+
+The analysis does not count the structures it expects, which a benchmark reading whatever its
+dataset provides often cannot know. It relies instead on ``mock`` being logged as completed under
+the current protocol version: metrics are computed over whichever structures the references
+cover, so a partial reference set would score every model over that subset and report a plausible
+number. Comparing models cannot detect this when they are all missing the same structures, which
+is why the reference calculation's own log decides it.
 
 ``completed_models`` returns the models worth reading, leaving out those whose calculations
 failed or were interrupted, since partial results cannot give a valid score. The app reports

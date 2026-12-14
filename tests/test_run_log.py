@@ -24,6 +24,7 @@ from ml_peg.calcs.utils.run_log import (
     RUN_LOG_DIR,
     SCHEMA_VERSION,
     _module_version,
+    _run_git,
     benchmark_id,
     calc_protocol,
     calc_script,
@@ -204,6 +205,26 @@ def run_benchmark(script: Path, *options: str) -> subprocess.CompletedProcess:
         text=True,
         check=False,
     )
+
+
+def completed_skips(result: subprocess.CompletedProcess) -> int:
+    """
+    Count the calculations a run skipped as already completed.
+
+    Parameters
+    ----------
+    result
+        Completed pytest run, run with `-rs` so skips are summarised.
+
+    Returns
+    -------
+    int
+        Number of calculations skipped as already completed.
+    """
+    for line in result.stdout.splitlines():
+        if "already completed" in line:
+            return int(line.partition("[")[2].partition("]")[0])
+    return 0
 
 
 def test_benchmark_id():
@@ -786,6 +807,44 @@ def test_plugin_records_environment(benchmark):
     }
 
 
+def test_run_git_takes_no_locks(monkeypatch):
+    """
+    Test that reading the repository cannot lock it against anything else.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    commands = []
+
+    def record(args, **kwargs):
+        """
+        Record a command rather than running it.
+
+        Parameters
+        ----------
+        args
+            Command that would have been run.
+        **kwargs
+            Unused arguments to `subprocess.run`.
+
+        Returns
+        -------
+        subprocess.CompletedProcess
+            Result of a command that produced nothing.
+        """
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", record)
+
+    # `git status` writes a refreshed index unless told not to, so would take the
+    # index lock of the repository the calculation is running from
+    _run_git("status", "--porcelain")
+    assert commands == [("git", "--no-optional-locks", "status", "--porcelain")]
+
+
 def test_module_version():
     """Test resolving versions for modules named differently to their packages."""
     from importlib.metadata import version
@@ -1050,6 +1109,63 @@ def test_skip_completed_reruns_superseded_protocol(benchmark):
     # Results from a superseded protocol are not worth keeping, so none are skipped
     assert "already completed" not in resumed.stdout
     assert "1 failed, 2 passed" in resumed.stdout
+
+
+def test_skip_completed_follows_models_file(benchmark, tmp_path):
+    """
+    Test that resuming judges results by the models file it is given.
+
+    Parameters
+    ----------
+    benchmark
+        Output directory of the temporary benchmark.
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+
+    def define(name: str, checkpoint: str) -> Path:
+        """
+        Write a models file defining the benchmark's model.
+
+        Parameters
+        ----------
+        name
+            Name of the file, as files are cached once read.
+        checkpoint
+            Checkpoint the model is defined to load.
+
+        Returns
+        -------
+        Path
+            Path to the models file.
+        """
+        path = tmp_path / f"{name}.yml"
+        path.write_text(
+            yaml.safe_dump(
+                {"passes": {"module": "fake", "kwargs": {"model": checkpoint}}}
+            ),
+            encoding="utf8",
+        )
+        return path
+
+    original = define("original", "medium")
+    run_benchmark(TEMPORARY_SCRIPT, "--models-file", str(original))
+
+    # Only `passes` and `warns` complete, and only `passes` is defined in the
+    # models file, so it is the one a changed definition re-runs
+    same = define("same", "medium")
+    resumed = run_benchmark(
+        TEMPORARY_SCRIPT, "--models-file", str(same), "--skip-completed", "-rs"
+    )
+    assert completed_skips(resumed) == 2
+
+    # A different checkpoint under the same name is a different calculation, even
+    # though the file the results were logged against still exists
+    changed = define("changed", "large")
+    rerun = run_benchmark(
+        TEMPORARY_SCRIPT, "--models-file", str(changed), "--skip-completed", "-rs"
+    )
+    assert completed_skips(rerun) == 1
 
 
 def test_plugin_disabled(benchmark):

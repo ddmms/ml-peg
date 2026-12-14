@@ -137,6 +137,15 @@ interrupted, or never ran is attempted again. A case whose model definition or
 protocol version has changed since it ran is not skipped, as its results no
 longer reflect the current benchmark.
 
+The definition is compared against the models file the command is given, not the
+one the case recorded, since resuming asks whether running now would produce the
+same results. Pointing ``--models-file`` at a registry that defines the same
+model differently therefore re-runs it, rather than skipping it because the file
+it originally ran against still exists. ``ml_peg status`` does the opposite,
+judging each run by the file it recorded, as it reports what happened rather than
+what would happen now; pass ``--models-file`` there to compare against a
+particular registry.
+
 The log records that a calculation ran, not that its results survived. A model
 whose results have all been deleted is run again, but deleting only some is not
 detected, so delete a model's ``run_log`` directory along with any of its

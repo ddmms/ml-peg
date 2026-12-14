@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING
-from warnings import warn
 
 import pytest
 
@@ -154,6 +153,10 @@ def reference_path(
     calculation that wrote only some of them would score every model over that
     subset, reporting a plausible value rather than an obviously missing one.
 
+    The reference calculation's own log decides this: one that did not complete,
+    or whose results no longer reflect the current definition, is not read, even
+    when every model is missing the same structures and so nothing looks amiss.
+
     Parameters
     ----------
     calc_path
@@ -178,12 +181,16 @@ def reference_path(
             allow_module_level=True,
         )
 
+    # The log is trusted to say whether the references are complete, rather than
+    # the analysis counting structures it has no independent way to know
     state, note = model_state(calc_path, model, models_file)
     if state not in ("completed", "unlogged"):
-        warn(
+        pytest.skip(
             f"References are read from {model}, whose calculations are {state}"
-            f"{f' ({note})' if note else ''}, so some may be missing.",
-            stacklevel=2,
+            f"{f' ({note})' if note else ''}, so every model would be scored over "
+            f"only the structures it managed to write. "
+            f"Please re-run {model} calculation.",
+            allow_module_level=True,
         )
 
     # Checked against the files rather than the log, as results logged before

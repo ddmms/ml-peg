@@ -240,7 +240,10 @@ def already_completed(item: Item) -> bool:
     case = read_cases(out_path, model_name).get(case_id(_case(item), params))
     return (
         case is not None
-        and case_state(case) == "completed"
+        # Judged against the models file this run is using, not the one the case
+        # recorded, as resuming asks whether running now would produce the same
+        # results. Reporting a past run judges it by its own file instead
+        and case_state(case, models.models_file) == "completed"
         and case.get("options", {}) == logged_options(item)
         # Catches results deleted wholesale. Deleting only some is not detected,
         # so delete the run log alongside any results removed by hand

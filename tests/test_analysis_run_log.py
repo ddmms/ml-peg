@@ -196,7 +196,7 @@ def test_reference_path_not_run(tmp_path):
 
 def test_reference_path_incomplete(calc_path):
     """
-    Test warning when the references come from calculations that did not finish.
+    Test skipping when the references come from calculations that did not finish.
 
     Parameters
     ----------
@@ -204,8 +204,10 @@ def test_reference_path_incomplete(calc_path):
         Output directory the calculations logged to.
     """
     write_results(calc_path, "model_2", ["sys00"])
-    with pytest.warns(UserWarning, match="calculations are failed"):
-        assert reference_path(calc_path, model="model_2") == calc_path / "model_2"
+    # Every model would be scored over only the structure it wrote, which no
+    # comparison between models can detect
+    with pytest.raises(Skipped, match="calculations are failed"):
+        reference_path(calc_path, model="model_2")
 
 
 @pytest.fixture
