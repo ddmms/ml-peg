@@ -18,7 +18,21 @@ from ml_peg.app.utils.theory import (
     theory_families,
     validate_metric_reference,
 )
-from ml_peg.app.utils.utils import _categorize_benchmark_level
+from ml_peg.app.utils.utils import (
+    _categorize_benchmark_level,
+    build_level_of_theory_warnings,
+)
+
+
+@pytest.mark.parametrize(
+    "level", ["Reference free", "reference free", "Reference free "]
+)
+def test_reference_free_warning(level):
+    """All accepted spellings of reference-free metrics suppress mismatch icons."""
+    styles, _ = build_level_of_theory_warnings(
+        [{"MLIP": "A", "id": "A", "M": 2}], {"A": "PBE"}, {"M": level}, {}
+    )
+    assert not styles
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,7 @@ import pandas as pd
 import yaml
 
 from ml_peg import models as ml_peg_models
-from ml_peg.app.utils.theory import theory_families
+from ml_peg.app.utils.theory import reference_category, theory_families
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
@@ -1198,7 +1198,7 @@ def build_level_of_theory_warnings(
     metric_levels = {
         metric: level
         for metric, level in (metric_levels or {}).items()
-        if level and level != "Reference free"
+        if level and reference_category(level) != "Reference free"
     }
     model_configs = model_configs or {}
 

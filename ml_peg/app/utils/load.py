@@ -179,7 +179,7 @@ def rebuild_table(
                     / "metrics.yml"
                 )
                 configured = (
-                    safe_load(config_path.read_text())["metrics"]
+                    safe_load(config_path.read_text(encoding="utf-8"))["metrics"]
                     if config_path.is_file()
                     else {}
                 )
