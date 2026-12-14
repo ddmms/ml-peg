@@ -127,6 +127,28 @@ def test_d3_slab_edges_match_torch_dftd(make_atoms, matscipy_calls):
     assert edges[0] == edges[1]
 
 
+def test_d3_slab_edges_exclude_cutoff(matscipy_calls):
+    """Test slab pairs exactly at the cutoff are dropped, as in torch-dftd."""
+    import torch
+    from torch_dftd.functions.edge_extraction import calc_edge_index
+
+    from ml_peg.models.d3 import SlabNeighbourListD3Calculator
+
+    # matscipy alone keeps both 3 Å pairs in this skewed cell; ASE keeps neither
+    pos = torch.tensor([[5.0, 5.0, 5.0], [8.0, 5.0, 5.0]], dtype=torch.float64)
+    cell = torch.tensor([[10.0, 0.0, 0.0], [3.0, 10.0, 0.0], [2.0, 1.0, 20.0]])
+    pbc = torch.tensor([True, True, False])
+
+    calc = SlabNeighbourListD3Calculator(cutoff=3.0, dtype=torch.float64)
+    edge_index, _ = calc._calc_edge_index(pos, cell.double(), pbc)
+    ref_index, _ = calc_edge_index(
+        pos, cell.double(), pbc, cutoff=3.0, bidirectional=True
+    )
+
+    assert matscipy_calls
+    assert edge_index.shape[1] == ref_index.shape[1] == 0
+
+
 @pytest.mark.parametrize("make_atoms", [_slab, _slab_outside, _wire, _bulk, _molecule])
 def test_d3_matches_torch_dftd(make_atoms, matscipy_calls):
     """Test D3 matches torch-dftd, exactly unless the cell is a slab."""

@@ -51,12 +51,18 @@ class SlabNeighbourListD3Calculator(TorchDFTD3Calculator):
         ):
             return super()._calc_edge_index(pos, cell, pbc)
 
+        positions = pos.detach().cpu().numpy().astype(np.float64)
+        cell_array = cell.detach().cpu().numpy().astype(np.float64)
         i, j, shifts = neighbour_list(
             "ijS",
-            positions=pos.detach().cpu().numpy().astype(np.float64),
-            cell=cell.detach().cpu().numpy().astype(np.float64),
+            positions=positions,
+            cell=cell_array,
             pbc=pbc.detach().cpu().numpy().astype(bool),
             cutoff=float(self.cutoff),
         )
+        # matscipy keeps pairs at exactly the cutoff; ASE's fallback does not
+        vectors = positions[j] - positions[i] + shifts @ cell_array
+        keep = np.linalg.norm(vectors, axis=1) < self.cutoff
+        i, j, shifts = i[keep], j[keep], shifts[keep]
         edge_index = torch.tensor(np.stack([i, j]), dtype=torch.long, device=pos.device)
         return edge_index, torch.tensor(shifts, dtype=pos.dtype, device=pos.device)
