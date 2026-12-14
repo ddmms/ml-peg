@@ -49,10 +49,13 @@ def test_elemental_cohesive_energy(mlip: tuple[str, Any]) -> None:
         out_file.unlink(missing_ok=True)
 
         crystal = bulk(symbol, ref["structure"], a=ref.get("a"))
-        # Isolated atom in a large periodic box
-        atom = Atoms(symbol, cell=[30.0, 30.0, 30.0], pbc=True)
+        # Isolated atom, without a cell or periodic boundaries
+        atom = Atoms(symbol)
+        # The reference treats the crystals spin-restricted, and the open-shell atoms
+        # spin-unrestricted, so the atom is given the multiplicity of its ground state
+        crystal.info.update({"charge": 0, "spin": 1, "name": symbol})
+        atom.info.update({"charge": 0, "spin": int(ref["spin"]), "name": symbol})
         for struct in (crystal, atom):
-            struct.info.update({"charge": 0, "spin": 1, "name": symbol})
             struct.calc = copy(calc)
 
         try:
@@ -65,7 +68,7 @@ def test_elemental_cohesive_energy(mlip: tuple[str, Any]) -> None:
             crystal.get_potential_energy()
             atom.get_potential_energy()
         except Exception as exc:
-            warn(f"Error calculating {symbol}: {exc}", stacklevel=2)
+            warn(f"Error calculating {symbol} with {model_name}: {exc}", stacklevel=2)
             continue
 
         write(out_file, [crystal, atom])

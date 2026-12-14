@@ -1284,8 +1284,13 @@ Metrics
    Mean absolute error (MAE) between predicted and reference (PBE) cohesive energies.
 
    For each element, the bulk cell is relaxed while keeping its cubic symmetry, and a
-   single atom is evaluated in a 30 Å periodic box. The cohesive energy is the energy
-   of the isolated atom minus the bulk energy per atom.
+   single atom is evaluated without a cell or periodic boundaries. The cohesive energy
+   is the energy of the isolated atom minus the bulk energy per atom.
+
+   Both are neutral. As in the reference, the crystal is treated as closed-shell (spin
+   multiplicity 1), and the isolated atom is given the spin multiplicity of its ground
+   state, taken from the NIST Atomic Spectra Database. The multiplicity only affects
+   models that use it as an input.
 
 2. MAE (Experimental)
 
