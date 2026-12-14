@@ -10,3 +10,4 @@ benchmark_weights:
   ring_planarity: 0
   stability: 0
   water_density: 0
+  thermodynamic_properties: 0
