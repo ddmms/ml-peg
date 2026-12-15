@@ -133,3 +133,24 @@ def test_interrupted_github_refresh(tmp_path, monkeypatch):
         utils.download_github_data(path.name, "https://example.org", force=True)
     assert path.read_text() == "original"
     assert not any(item.is_dir() for item in tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("partial", [b"", b"coor"])
+def test_truncated_member(tmp_path, monkeypatch, partial):
+    """Restore truncated files locally, allowing real directories and empty files."""
+    monkeypatch.setattr(utils, "BENCHMARK_DATA_DIR", tmp_path)
+    path = tmp_path / "inputs.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("inputs/", "")
+        archive.writestr("inputs/empty", "")
+        archive.writestr("inputs/data", "coordinates")
+    utils.extract_zip(path)
+    member = tmp_path / "inputs/data"
+    member.write_bytes(partial)
+    fetch = Mock(side_effect=AssertionError("unnecessary download"))
+    monkeypatch.setattr(utils, "download", fetch)
+    utils.download_s3_data("inputs", path.name)
+    assert member.read_bytes() == b"coordinates"
+    with patch.object(ZipFile, "extractall") as extract:
+        utils.extract_zip(path)
+        extract.assert_not_called()

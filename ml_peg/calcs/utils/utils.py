@@ -6,6 +6,7 @@ import contextlib
 import os
 import pathlib
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import TemporaryDirectory
 import zipfile
 
@@ -142,6 +143,29 @@ def _extract_zip_locked(filename: Path, force: bool) -> Path:
     if filename.suffix != ".zip":
         return root
 
+    def member_complete(member: zipfile.ZipInfo) -> bool:
+        """
+        Check the extracted entry against its ZIP metadata.
+
+        Parameters
+        ----------
+        member
+            Entry in the source ZIP.
+
+        Returns
+        -------
+        bool
+            Whether the entry has the expected type and file size.
+        """
+        path = root / member.filename
+        if member.is_dir():
+            return path.is_dir()
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return False
+        return S_ISREG(info.st_mode) and info.st_size == member.file_size
+
     stamp = filename.with_suffix(".zip.extracted")
     stat = filename.stat()
     version = f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
@@ -151,7 +175,7 @@ def _extract_zip_locked(filename: Path, force: bool) -> Path:
                 not force
                 and stamp.is_file()
                 and stamp.read_text() == version
-                and all((root / name).exists() for name in archive.namelist())
+                and all(member_complete(member) for member in archive.infolist())
             ):
                 return root
 
