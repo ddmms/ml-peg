@@ -6,6 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import inspect
 import json
 from pathlib import Path
+import pickle
 
 from ase import Atoms
 from ase.io import write
@@ -32,20 +33,17 @@ def test_analysis_without_mock(tmp_path, monkeypatch, with_manifest):
         directory = inputs / name / "stoichiometric" / "500K"
         directory.mkdir(parents=True)
         write(directory / "POSCAR", Atoms("Li2", cell=[4] * 3), format="vasp")
-    if with_manifest:
-        out = tmp_path / "electrolytes/SSEMD/outputs"
-        out.mkdir(parents=True)
-        (out / "systems.json").write_text(
-            json.dumps(calc.system_info(calc.get_systems(inputs)))
-        )
-        monkeypatch.setattr(
-            calc, "ssemd_input_dir", lambda: pytest.fail("unexpected input download")
-        )
-    else:
-        monkeypatch.setattr(calc, "ssemd_input_dir", lambda: inputs)
+    monkeypatch.setattr(
+        calc, "ssemd_input_dir", lambda: pytest.fail("unexpected input download")
+    )
     monkeypatch.setattr(calcs, "CALCS_ROOT", tmp_path)
     monkeypatch.setattr(app, "APP_ROOT", tmp_path / "app")
     outputs = tmp_path / "electrolytes/SSEMD/outputs"
+    outputs.mkdir(parents=True)
+    if with_manifest:
+        (outputs / "systems.json").write_text(
+            json.dumps(calc.system_info(calc.get_systems(inputs)))
+        )
     for system in ("A_stoichiometric_500K", "B_stoichiometric_500K"):
         folder = outputs / "example" / system
         folder.mkdir(parents=True)
@@ -69,6 +67,10 @@ def test_analysis_without_mock(tmp_path, monkeypatch, with_manifest):
 
     spec = spec_from_file_location("ssemd_analysis", script)
     analysis = module_from_spec(spec)
+    if not with_manifest:
+        with pytest.raises(pytest.skip.Exception, match="systems.json"):
+            spec.loader.exec_module(analysis)
+        return
     spec.loader.exec_module(analysis)
     assert analysis.SYSTEM_NAMES == [f"{name}_stoichiometric_500K" for name in "ABC"]
     assert analysis.INFO["elements"] == [["Li"]] * 3
@@ -76,11 +78,24 @@ def test_analysis_without_mock(tmp_path, monkeypatch, with_manifest):
     monkeypatch.setattr(analysis, "MODELS", ["example"])
     monkeypatch.setattr(analysis, "N_EQUI_FRAMES", 0)
     reference = {"Li-Li": ([], np.ones(40))}
-    monkeypatch.setattr(
-        analysis,
-        "load_reference_rdfs",
-        lambda: dict.fromkeys(analysis.SYSTEM_NAMES, reference),
+    ref_dir = outputs / "AIMD_ref"
+    ref_dir.mkdir()
+    for system in analysis.SYSTEM_NAMES[:2]:
+        (ref_dir / f"{system}_rdf_aimd.pkl").write_bytes(pickle.dumps(reference))
+
+    # Flat files must not contribute references, stability or RDF scores.
+    legacy = "C_stoichiometric_500K"
+    (outputs / f"{legacy}_rdf_aimd.pkl").write_bytes(b"invalid")
+    (outputs / "example" / f"{legacy}_example_status.json").write_text(
+        '{"stable": true}'
     )
+    assert legacy not in analysis.load_reference_rdfs()
+    source = (
+        outputs / "example/B_stoichiometric_500K/B_stoichiometric_500K_example.traj"
+    )
+    (outputs / "example" / f"{legacy}_example.traj").write_bytes(source.read_bytes())
+    assert legacy not in analysis.load_status("example")
+    assert np.isnan(analysis.stable_percentage(analysis.load_status("example")))
     with pytest.warns(
         UserWarning, match="Could not read .*A_stoichiometric_500K_example.traj"
     ):

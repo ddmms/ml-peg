@@ -143,37 +143,6 @@ def system_info(systems) -> dict[str, list]:
     return {"system": names, "elements": elements}
 
 
-def system_output_dir(root: Path, model: str, system: str) -> Path:
-    """
-    Organise a system's outputs before starting or resuming its calculation.
-
-    Parameters
-    ----------
-    root
-        Benchmark output directory.
-    model
-        Model identifier.
-    system
-        Compound, composition and temperature identifier.
-
-    Returns
-    -------
-    Path
-        Directory containing this run's trajectory, log and status.
-    """
-    model_dir = root / model
-    directory = model_dir / system
-    directory.mkdir(parents=True, exist_ok=True)
-    for suffix in (".traj", ".log", "_status.json"):
-        legacy = model_dir / f"{system}_{model}{suffix}"
-        if legacy.exists():
-            target = directory / legacy.name
-            if target.exists():
-                raise FileExistsError(f"Both {legacy} and {target} exist")
-            legacy.rename(target)
-    return directory
-
-
 @pytest.mark.very_slow
 @pytest.mark.parametrize(argnames="mlip", argvalues=MODELS.items())
 def test_ssemd_benchmark(mlip: tuple[str, Any], system_id: int) -> None:
@@ -212,7 +181,8 @@ def test_ssemd_benchmark(mlip: tuple[str, Any], system_id: int) -> None:
     file_name = f"{system_name}_{model_name}"
 
     # Write output directory
-    write_dir = system_output_dir(OUT_PATH, model_name, system_name)
+    write_dir = OUT_PATH / model_name / system_name
+    write_dir.mkdir(parents=True, exist_ok=True)
 
     # Save reference RDFs for the analysis
     ref_dir = OUT_PATH / "AIMD_ref"

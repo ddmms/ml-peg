@@ -26,9 +26,6 @@ from ml_peg.calcs.electrolytes.SSEMD.calc_SSEMD import (
     FRAME_FREQUENCY,
     N_EQUI_FRAMES,
     N_SYSTEMS,
-    get_systems,
-    ssemd_input_dir,
-    system_info,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
@@ -44,15 +41,9 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 
 BIN_SIZE: float = 0.05  # Angstrom
 
-# Legacy calculations predate systems.json. Recover the same labels from the
-# original inputs even if some models have missing or interrupted trajectories.
-check_dataset(CALC_PATH)
 info_path = CALC_PATH / "systems.json"
-INFO = (
-    json.loads(info_path.read_text())
-    if info_path.exists()
-    else system_info(get_systems(ssemd_input_dir()))
-)
+check_dataset(info_path)
+INFO = json.loads(info_path.read_text())
 OUT_PATH.mkdir(parents=True, exist_ok=True)
 (OUT_PATH / "info.json").write_text(json.dumps(INFO, indent=1))
 SYSTEM_NAMES: list[str] = INFO["system"]
@@ -302,15 +293,10 @@ def load_reference_rdfs() -> dict[str, dict]:
         Mapping of ``system_name -> {pair_label: (bins, rdf_values)}``.
     """
     ref_rdfs: dict[str, dict] = {}
-    # Old runs stored references at the root. Prefer the organised copy.
-    references = {
-        path.name: path
-        for directory in (CALC_PATH, CALC_PATH / "AIMD_ref")
-        for path in directory.glob("*_rdf_aimd.pkl")
-    }
-    for pkl_file in sorted(references.values()):
-        system_name = pkl_file.stem.removesuffix("_rdf_aimd")
-
+    for system_name in SYSTEM_NAMES:
+        pkl_file = CALC_PATH / "AIMD_ref" / f"{system_name}_rdf_aimd.pkl"
+        if not pkl_file.is_file():
+            continue
         with open(pkl_file, "rb") as f:
             ref_rdfs[system_name] = pickle.load(f)
 
@@ -336,8 +322,15 @@ def load_status(model_name: str) -> dict[str, dict]:
         Mapping of ``system_name -> status record``.
     """
     statuses: dict[str, dict] = {}
-    for status_file in sorted((CALC_PATH / model_name).rglob("*_status.json")):
-        system_name = status_file.stem.removesuffix(f"_{model_name}_status")
+    for system_name in SYSTEM_NAMES:
+        status_file = (
+            CALC_PATH
+            / model_name
+            / system_name
+            / f"{system_name}_{model_name}_status.json"
+        )
+        if not status_file.is_file():
+            continue
         try:
             statuses[system_name] = json.loads(status_file.read_text())
         except (json.JSONDecodeError, OSError) as exc:
@@ -391,15 +384,13 @@ def compute_model_rdfs(model_name: str) -> dict[str, dict]:
         Mapping of ``system_name -> {pair_label: (bins, rdf_values)}``.
     """
     model_dir = CALC_PATH / model_name
-    if not model_dir.exists():
-        return {}
-
     system_rdfs: dict[str, dict] = {}
-    traj_files = sorted(model_dir.rglob("*.traj"))
     statuses = load_status(model_name)
 
-    for traj_file in traj_files:
-        system_name = traj_file.stem.removesuffix(f"_{model_name}")
+    for system_name in SYSTEM_NAMES:
+        traj_file = model_dir / system_name / f"{system_name}_{model_name}.traj"
+        if not traj_file.is_file():
+            continue
 
         # Only score trajectories that ran to completion without exploding.
         status = statuses.get(system_name)
