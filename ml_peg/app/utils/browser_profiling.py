@@ -2,7 +2,7 @@
 Time common ML-PEG interactions using Playwright Chromium.
 
 - Runs against an already-started app and its available data.
-- Loads summary, category and framework pages, edits weights and a threshold,
+- Loads summary, category and test suite pages, edits weights and a threshold,
   opens a plot, toggles a model, and applies and clears an element filter.
 - Waits for populated tables and editable controls before interacting.
 - Waits for saved edits and the Dash queues to finish before moving on.
@@ -416,7 +416,7 @@ def navigate(page, path, settle):
     link.click()
     page.wait_for_url(f"**{path}")
     if path != "/":
-        heading = label + " Benchmarks" if path.startswith("/framework/") else label
+        heading = label + " Benchmarks" if path.startswith("/test-suite/") else label
         expect(page.locator("#page-content h1").first).to_have_text(heading)
     settle()
     cells = page.locator("#page-content .dash-table-container td[data-dash-column]")
@@ -688,13 +688,13 @@ def run_journey(args, output):
                             )
                             if candidate:
                                 chosen = (path, candidate[:-6])
-                    frameworks = page.locator(
-                        '#sidebar-nav a[href^="/framework/"]'
+                    test_suites = page.locator(
+                        '#sidebar-nav a[href^="/test-suite/"]'
                     ).evaluate_all(
                         'els => [...new Set(els.map(e => e.getAttribute("href")))]'
                     )
-                    report["frameworks"] = frameworks
-                    for path in frameworks:
+                    report["test_suites"] = test_suites
+                    for path in test_suites:
                         journey.measure(
                             f"navigate {path}",
                             partial(navigate, page, path, journey.settle),
@@ -851,7 +851,7 @@ def save_summary(report, output):
         skipped = sum(r["status"] == "skipped" for r in results)
         names.append(
             name.replace("navigate /category/", "Page: ")
-            .replace("navigate /framework/", "Framework: ")
+            .replace("navigate /test-suite/", "Test suite: ")
             .replace("-", " ")
             .capitalize()
         )

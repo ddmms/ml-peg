@@ -21,6 +21,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 EXCLUDE_ELEMENTS = (89, 90)
 
 
@@ -88,7 +91,7 @@ def get_ref_energy(data_path: Path) -> float:
     raise ValueError("Unable to extract energy")
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_isomer_complexes(mlip: tuple[str, Any]) -> None:

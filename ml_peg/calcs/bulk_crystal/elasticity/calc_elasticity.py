@@ -24,6 +24,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 def get_crystal_system(struct: Structure) -> str:
     """
@@ -329,7 +332,7 @@ def run_elasticity_benchmark(
     results.to_csv(out_dir / "moduli_results.csv", index=False)
 
 
-@pytest.mark.framework("mace-multihead", "mace-mp")
+@pytest.mark.test_suite("mace-multihead", "mace-mp")
 @pytest.mark.very_slow
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_elasticity(mlip: tuple[str, Any]) -> None:

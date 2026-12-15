@@ -347,7 +347,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 def test_inference_speed(metrics: dict[str, dict], struct_info: None) -> None:
     """
     Run inference speed analysis.

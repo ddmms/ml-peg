@@ -61,7 +61,7 @@ def get_app() -> NVEEnergyConservationApp:
     """
     return NVEEnergyConservationApp(
         name="NVE Energy Conservation",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in conserving the total energy during microcanonical "
             "(NVE) molecular dynamics of a small molecule in vacuum, bulk water, "

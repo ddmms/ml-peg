@@ -23,6 +23,9 @@ MODELS = load_models(current_models)
 # Local directory to store output data
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Unit conversion
 EV_TO_KCAL_PER_MOL = units.mol / units.kcal
 
@@ -179,7 +182,7 @@ def benchmark_wiggle150(
     return conformer_atoms
 
 
-@pytest.mark.framework("mace-multihead", "aceff")
+@pytest.mark.test_suite("mace-multihead", "aceff")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_wiggle150(mlip: tuple[str, Any]) -> None:

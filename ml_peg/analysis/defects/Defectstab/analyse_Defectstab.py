@@ -153,8 +153,8 @@ def grouped_data() -> dict[str, dict[str, list[dict]]]:
 @plot_parity(
     filename=OUT_PATH / "figure_energy.json",
     title="Defectstab Formation Energies",
-    x_label="Predicted Formation Energy / eV",
-    y_label="Reference Formation Energy / eV",
+    x_label="Reference Formation Energy / eV",
+    y_label="Predicted Formation Energy / eV",
     hoverdata={
         "System": INFO["system"],
         "Subset": INFO["subset"],

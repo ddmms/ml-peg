@@ -28,6 +28,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 CATEGORY = "molecular_dynamics"
 
 MODELS = load_models(current_models)
@@ -236,7 +239,7 @@ def run_npt(atoms, calc, output_fname):
         dyn.atoms.info["energy"] = np.nan
 
 
-@pytest.mark.framework("mace-mp")
+@pytest.mark.test_suite("mace-mp")
 @pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items(), ids=list(MODELS.keys()))
 @pytest.mark.parametrize("case_idx", range(N_COMPOSITIONS))

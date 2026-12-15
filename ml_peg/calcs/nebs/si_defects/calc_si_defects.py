@@ -22,6 +22,9 @@ MODELS = load_models(current_models)
 
 DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 S3_KEY = "inputs/nebs/si_defects/si_defects.zip"
 S3_FILENAME = "si_defects.zip"
 
@@ -99,7 +102,7 @@ def _ref_forces(atoms: Atoms) -> np.ndarray:
     return np.asarray(atoms.arrays["ref_forces"], dtype=float)
 
 
-@pytest.mark.framework("mace-mp")
+@pytest.mark.test_suite("mace-mp")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_si_defects(mlip: tuple[str, Any]) -> None:

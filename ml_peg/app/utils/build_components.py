@@ -19,6 +19,7 @@ import yaml
 from ml_peg import __version__
 from ml_peg.analysis.utils.utils import Thresholds, calc_table_scores, get_table_style
 from ml_peg.app.utils.build_credits import build_benchmark_credit_components
+from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.register_callbacks import (
     register_category_table_callbacks,
     register_download_callbacks,
@@ -33,14 +34,22 @@ from ml_peg.app.utils.speed import (
     summarise_speeds,
 )
 from ml_peg.app.utils.utils import (
+    HIDE_COLUMN_ID,
+    HIDE_COLUMN_WIDTH,
+    RESERVED_TABLE_COLUMNS,
+    SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     apply_column_decimals,
     build_level_of_theory_warnings,
     build_threshold_input_style,
     calculate_column_widths,
-    get_framework_config,
     get_mlip_column_width,
+    get_test_suite_config,
     get_threshold_colours,
+    hide_cell_conditional,
+    hide_column_spec,
+    hide_disabled_style,
+    hide_tooltips,
     is_missing_score,
     load_model_registry_configs,
     row_has_no_results,
@@ -66,17 +75,19 @@ INTERACTIVE_ZONE_MAX_WIDTH = "1900px"
 MODELS = get_model_names(current_models)
 
 
-def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
+def build_benchmark_card(
+    name: str, layout: object, open_default: bool, action: object | None = None
+) -> Div:
     """
     Build a collapsible benchmark card that lazy-mounts its body.
 
     The heavy benchmark body (table + plot + scoring controls) is mounted only
     when the card is expanded (injected by the ``toggle_benchmark`` callback), so
-    category and framework pages hydrate instantly instead of rendering every
+    category and test suite pages hydrate instantly instead of rendering every
     benchmark up front. Per-benchmark ``dcc.Store``s stay globally mounted, so
     the summary table and cross-benchmark callbacks keep working regardless.
 
-    Kept here (rather than in ``build_app``) so both category and framework pages
+    Kept here (rather than in ``build_app``) so both category and test suite pages
     can build lazy-mounted cards without a circular import.
 
     Parameters
@@ -87,6 +98,9 @@ def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
         Precomputed benchmark layout, pre-mounted only when ``open_default``.
     open_default
         Whether the card starts expanded (used for the first card on a page).
+    action
+        Optional control drawn in the header beside the toggle, e.g. a remove
+        button. It sits outside the toggle, since buttons cannot nest.
 
     Returns
     -------
@@ -116,8 +130,10 @@ def build_benchmark_card(name: str, layout: object, open_default: bool) -> Div:
                 id={"type": "bench-body", "index": name},
                 className="mlpeg-bench-body",
             ),
+            *([action] if action is not None else []),
         ],
-        className="mlpeg-bench-card",
+        className="mlpeg-bench-card"
+        + (" mlpeg-bench-card--action" if action is not None else ""),
     )
 
 
@@ -125,7 +141,7 @@ def build_collapse_controls() -> Div:
     """
     Build the "Collapse all" button shown above benchmark cards.
 
-    Shared by category and framework pages (only one page is mounted at a time via
+    Shared by category and test suite pages (only one page is mounted at a time via
     the router, so the fixed button ids never collide).
 
     Returns
@@ -235,7 +251,9 @@ def build_summary_table(
     # Preserve absent benchmark results as NaN so aggregate scores remain missing.
     data = []
     for mlip in summary_data:
-        row = {"MLIP": mlip}
+        # DataTable only exposes ``active_cell["row_id"]``, which the hide
+        # control reads, for rows carrying an explicit "id".
+        row = {"MLIP": mlip, "id": mlip}
         for category_col in category_columns:
             row[category_col] = summary_data[mlip].get(category_col, "NaN")
         data.append(row)
@@ -253,7 +271,7 @@ def build_summary_table(
         for column in unscored_columns:
             weights[column] = 0.0
 
-    data = calc_table_scores(data, weights=weights)
+    data = order_model_rows(calc_table_scores(data, weights=weights))
 
     columns_headers = ("MLIP", "Score") + tuple(key + " Score" for key in tables)
 
@@ -302,7 +320,8 @@ def build_summary_table(
         column_id = column["id"]
         if column_id != "MLIP":
             column["type"] = "numeric"
-    columns = apply_column_decimals(columns, data)
+    # Every column is a 0-1 score, so all share one decimal count.
+    columns = apply_column_decimals(columns, data, decimals=SCORE_TABLE_DECIMALS)
 
     # Pass the weights so zero-weighted columns are dimmed in the first paint,
     # rather than only once the sync callback re-styles the table on mount.
@@ -395,6 +414,13 @@ def build_summary_table(
             }
         ]
 
+    # Per-row "hide model" control, leftmost. Inserted after the link column
+    # above, so the pinned block is hide -> MLIP -> link.
+    columns.insert(0, hide_column_spec())
+    style_cell_conditional.append(hide_cell_conditional())
+    style_with_warnings = style_with_warnings + hide_disabled_style()
+    tooltip_rows = hide_tooltips(data, tooltip_rows)
+
     table = DataTable(
         data=data,
         columns=columns,
@@ -433,7 +459,9 @@ def build_summary_table(
     # 36px link track exists only on the global summary-table (see the link column
     # inserted above and the grid's link spacer in build_weight_components).
     link_width = LINK_COLUMN_WIDTH if table_id == SUMMARY_TABLE_ID else 0
-    table.total_column_width = sum(w for w in column_widths.values() if w) + link_width
+    table.total_column_width = (
+        sum(w for w in column_widths.values() if w) + link_width + HIDE_COLUMN_WIDTH
+    )
     table.description = description
     table.model_levels_of_theory = model_levels
     table.metric_levels_of_theory = {}
@@ -448,7 +476,7 @@ def build_summary_table(
 STRETCH_CAP_FACTOR = 1.4
 
 
-def table_wrapper_style(table: object) -> dict[str, str]:
+def table_wrapper_style(table: object, total: int | None = None) -> dict[str, str]:
     """
     Style for the div wrapping a table (+ its controls) inside .mlpeg-table-scroll.
 
@@ -464,6 +492,9 @@ def table_wrapper_style(table: object) -> dict[str, str]:
     ----------
     table
         A DataTable carrying ``total_column_width`` (natural sum of column widths).
+    total
+        Natural width to use instead of the table's, e.g. when some of its
+        columns are hidden.
 
     Returns
     -------
@@ -471,7 +502,7 @@ def table_wrapper_style(table: object) -> dict[str, str]:
         Inline style for the wrapper div.
     """
     style = {"width": "100%"}
-    total = getattr(table, "total_column_width", None)
+    total = total or getattr(table, "total_column_width", None)
     if total:
         # fill_width tables stretch to fill the wrapper, so let the cap exceed
         # their natural width; fixed-width (fill_width=False) tables do not
@@ -591,7 +622,45 @@ def build_weight_input(
         )
     )
 
-    return Div(children, style=wrapper_style)
+    return Div(children, id=f"{input_id}-cell", style=wrapper_style)
+
+
+def weight_grid_template(
+    table: DataTable,
+    columns: list[str],
+    column_widths: dict[str, int] | None = None,
+) -> str:
+    """
+    Build the grid template lining weight inputs up with a table's columns.
+
+    Parameters
+    ----------
+    table
+        Table the inputs sit under, checked for hide and link columns.
+    columns
+        Metric columns to lay out, in table order.
+    column_widths
+        Optional pixel widths of the table's columns.
+
+    Returns
+    -------
+    str
+        CSS grid template, one track per rendered table column.
+    """
+    widths = calculate_column_widths(columns, column_widths)
+    tracks = grid_template_from_widths(widths, columns).split(" ")
+
+    # grid_template_from_widths covers MLIP, Score and the metrics. Reserve a
+    # track for each extra column, so the weight boxes stay aligned.
+    if any(col.get("id") == "link" for col in table.columns):
+        tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
+    if any(col.get("id") == HIDE_COLUMN_ID for col in table.columns):
+        # Fixed, not minmax(px,fr): the table column is pinned, so a growable
+        # track would take a share of a fill_width table's stretch that the
+        # column never gets.
+        tracks.insert(0, f"{HIDE_COLUMN_WIDTH}px")
+
+    return " ".join(tracks)
 
 
 def build_weight_components(
@@ -602,6 +671,7 @@ def build_weight_components(
     include_download_controls: bool = True,
     column_widths: dict[str, int] | None = None,
     thresholds: Thresholds | None = None,
+    reset_id: str | None = None,
 ) -> Div:
     """
     Build weight sliders, text boxes and reset button.
@@ -623,6 +693,10 @@ def build_weight_components(
         inputs with the rendered table.
     thresholds
         Threshold metadata used when ``use_thresholds`` is ``True``.
+    reset_id
+        Button the clientside editor resets on, instead of the visible reset
+        button, for tables whose reset is handled by their own callback.
+        Default is None, the visible reset button.
 
     Returns
     -------
@@ -634,8 +708,11 @@ def build_weight_components(
             "Threshold metadata must be provided when use_thresholds=True."
         )
     # Identify metric columns (exclude reserved columns)
-    reserved = {"MLIP", "Score", "id", "link"}
-    columns = [col["id"] for col in table.columns if col.get("id") not in reserved]
+    columns = [
+        col["id"]
+        for col in table.columns
+        if col.get("id") not in RESERVED_TABLE_COLUMNS
+    ]
 
     if not columns:
         return Div()
@@ -647,18 +724,23 @@ def build_weight_components(
     for column in columns:
         weights.setdefault(column, 1.0)
 
-    widths = calculate_column_widths(columns, column_widths)
-    grid_template = grid_template_from_widths(widths, columns)
+    grid_template = weight_grid_template(table, columns, column_widths)
 
-    # The overall summary table has a "link" column inserted after MLIP. Reserve
-    # a matching spacer track (and grid cell) so the weight boxes stay aligned.
-    has_link_column = any(col.get("id") == "link" for col in table.columns)
-    link_spacer: list[Div] = []
-    if has_link_column:
-        tracks = grid_template.split(" ")
-        tracks.insert(1, f"minmax({LINK_COLUMN_WIDTH}px,{LINK_COLUMN_WIDTH}fr)")
-        grid_template = " ".join(tracks)
-        link_spacer = [Div(style={"border": "1px solid transparent"})]
+    def _spacer() -> Div:
+        """
+        Build an empty grid cell.
+
+        Returns
+        -------
+        Div
+            Transparent filler occupying one track.
+        """
+        return Div(style={"border": "1px solid transparent"})
+
+    has_hide = any(col.get("id") == HIDE_COLUMN_ID for col in table.columns)
+    has_link = any(col.get("id") == "link" for col in table.columns)
+    hide_spacer = [_spacer()] if has_hide else []
+    link_spacer = [_spacer()] if has_link else []
 
     weight_inputs = [
         build_weight_input(
@@ -671,6 +753,7 @@ def build_weight_components(
 
     container = Div(
         [
+            *hide_spacer,
             Div(
                 [
                     Div(
@@ -715,6 +798,7 @@ def build_weight_components(
                         },
                     ),
                 ],
+                className="mlpeg-scoring-label",
                 style={
                     "display": "flex",
                     "flexDirection": "column",
@@ -742,6 +826,7 @@ def build_weight_components(
             ),
             *weight_inputs,
         ],
+        id=f"{table.id}-weight-grid",
         className="mlpeg-scoring-grid",
         style={
             "display": "grid",
@@ -766,6 +851,7 @@ def build_weight_components(
     model_levels = getattr(table, "model_levels_of_theory", None)
     metric_levels = getattr(table, "metric_levels_of_theory", None)
     model_configs = getattr(table, "model_configs", None)
+    run_states = getattr(table, "model_run_states", None)
 
     # Callbacks to update table scores when table weight dicts change
     if table.id == SUMMARY_TABLE_ID:
@@ -775,24 +861,27 @@ def build_weight_components(
             metric_levels=metric_levels,
             model_configs=model_configs,
             prefix=SUMMARY_TABLE_ID,
+            run_states=run_states,
         )
-    elif table.id == "framework-summary-table":
+    elif table.id == "test-suite-summary-table":
         register_summary_table_callbacks(
             initial_rows=table.data,
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
-            prefix="framework-summary-table",
+            prefix="test-suite-summary-table",
+            run_states=run_states,
         )
-    elif table.id.endswith("-framework-summary-table"):
+    elif table.id.endswith("-test-suite-summary-table"):
         register_category_table_callbacks(
             table_id=table.id,
             use_thresholds=use_thresholds,
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
-            scores_store_id="framework-summary-table-scores-store",
-            summary_suffix="-framework-summary-table",
+            scores_store_id="test-suite-summary-table-scores-store",
+            summary_suffix="-test-suite-summary-table",
+            run_states=run_states,
         )
     else:
         register_category_table_callbacks(
@@ -801,10 +890,11 @@ def build_weight_components(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            run_states=run_states,
         )
 
     register_weight_callbacks(
-        table.id, columns, input_ids, getattr(table, "weights", None)
+        table.id, columns, input_ids, getattr(table, "weights", None), reset_id
     )
 
     register_download_callbacks(table.id)
@@ -1416,21 +1506,21 @@ def build_footer() -> html.Footer:
     )
 
 
-def build_framework_badge(framework_id: str) -> Component:
+def build_test_suite_badge(test_suite_id: str) -> Component:
     """
-    Build a visual framework attribution badge.
+    Build a visual test suite attribution badge.
 
     Parameters
     ----------
-    framework_id
-        Framework identifier for the benchmark.
+    test_suite_id
+        Test suite identifier for the benchmark.
 
     Returns
     -------
     Component
-        Styled badge, wrapped as a link when framework docs URL is configured.
+        Styled badge, wrapped as a link when test suite docs URL is configured.
     """
-    config = get_framework_config(framework_id)
+    config = get_test_suite_config(test_suite_id)
     label = config["label"]
     color = config["color"]
     text_color = config["text_color"]
@@ -1758,7 +1848,7 @@ def build_disclaimer(text: str | list[str | Component]) -> Div:
 def build_test_layout(
     name: str,
     description: str,
-    framework_ids: Sequence[str],
+    test_suite_ids: Sequence[str],
     table: DataTable,
     thresholds: Thresholds,
     extra_components: list[Component] | None = None,
@@ -1780,8 +1870,8 @@ def build_test_layout(
         Name of test.
     description
         Description of test.
-    framework_ids
-        Framework identifiers used to render attribution badges.
+    test_suite_ids
+        Test suite identifiers used to render attribution badges.
     table
         Dash Table with metric results. Can include a `weights` attribute to be used by
         `build_weight_components`.
@@ -1815,8 +1905,8 @@ def build_test_layout(
             [
                 H2(name, style={"margin": "0"}),
                 *[
-                    build_framework_badge(framework_id)
-                    for framework_id in framework_ids
+                    build_test_suite_badge(test_suite_id)
+                    for test_suite_id in test_suite_ids
                 ],
             ],
             style={
@@ -1838,7 +1928,7 @@ def build_test_layout(
             *([build_disclaimer(disclaimer)] if disclaimer else []),
             build_benchmark_credit_components(
                 credits,
-                framework_ids=framework_ids,
+                test_suite_ids=test_suite_ids,
                 name=name,
             ),
         ]
@@ -1860,9 +1950,10 @@ def build_test_layout(
         layout_contents.append(build_no_results_notice())
         return Div(layout_contents)
 
-    reserved = {"MLIP", "Score", "id", "link"}
     metric_columns = [
-        col["id"] for col in table.columns if col.get("id") not in reserved
+        col["id"]
+        for col in table.columns
+        if col.get("id") not in RESERVED_TABLE_COLUMNS
     ]
 
     layout_contents.append(
@@ -1971,6 +2062,11 @@ def build_threshold_inputs(
     widths = calculate_column_widths(table_columns, column_widths)
     grid_template = grid_template_from_widths(widths, table_columns)
 
+    # Benchmark tables lead with a "hide" column; the spacer filling this
+    # track is the first cell appended below. Fixed width, matching the pinned
+    # table column.
+    grid_template = f"{HIDE_COLUMN_WIDTH}px {grid_template}"
+
     container_style = {
         "display": "grid",
         "gridTemplateColumns": grid_template,
@@ -1993,6 +2089,28 @@ def build_threshold_inputs(
     default_thresholds: Thresholds = {}
     threshold_colours = get_threshold_colours()
 
+    def _spacer() -> Div:
+        """
+        Build an empty grid cell.
+
+        Returns
+        -------
+        Div
+            Transparent filler occupying one track.
+        """
+        return Div(
+            "",
+            style={
+                "width": "100%",
+                "minWidth": "0",
+                "maxWidth": "100%",
+                "boxSizing": "border-box",
+                "border": "1px solid transparent",
+            },
+        )
+
+    # Hide column.
+    cells.append(_spacer())
     cells.append(
         Div(
             [
@@ -2036,6 +2154,7 @@ def build_threshold_inputs(
                     labelStyle={"display": "inline-flex", "alignItems": "center"},
                 ),
             ],
+            className="mlpeg-scoring-label",
             style={
                 "display": "flex",
                 "flexDirection": "column",
@@ -2051,18 +2170,8 @@ def build_threshold_inputs(
             },
         )
     )
-    cells.append(
-        Div(
-            "",
-            style={
-                "width": "100%",
-                "minWidth": "0",
-                "maxWidth": "100%",
-                "boxSizing": "border-box",
-                "border": "1px solid transparent",
-            },
-        )
-    )
+    # Score column.
+    cells.append(_spacer())
 
     for metric in table_columns:
         bounds = thresholds.get(metric)

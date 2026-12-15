@@ -129,7 +129,7 @@ def test_layout_without_results_drops_table_and_controls() -> None:
     layout = build_test_layout(
         name="empty",
         description="A description",
-        framework_ids=["ml_peg"],
+        test_suite_ids=["ml_peg"],
         table=table,
         thresholds={},
         extra_components=[Div("plot", id="unit-plot")],

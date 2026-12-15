@@ -199,7 +199,7 @@ def metrics(
     }
 
 
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 def test_bond_length_distribution(metrics: dict[str, dict], struct_info: dict) -> None:
     """
     Run bond length distribution analysis.

@@ -16,7 +16,11 @@ from matplotlib import colormaps
 from matplotlib.colors import Colormap
 import numpy as np
 import pytest
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    mean_squared_error,
+)
 from yaml import safe_load
 
 from ml_peg.app.utils.utils import (
@@ -182,6 +186,27 @@ def mae(ref: list, prediction: list) -> float:
     if len(ref) != len(prediction) or not len(ref) or np.isnan(np.sum(prediction)):
         return np.nan
     return mean_absolute_error(ref, prediction)
+
+
+def mape(ref: list, prediction: list) -> float:
+    """
+    Get mean absolute percentage error.
+
+    Parameters
+    ----------
+    ref
+        Reference data.
+    prediction
+        Predicted data.
+
+    Returns
+    -------
+    float
+        Mean absolute percentage error, as a percentage.
+    """
+    if not np.isfinite(np.sum(ref) + np.sum(prediction)):
+        return np.nan
+    return mean_absolute_percentage_error(ref, prediction) * 100
 
 
 def rmse(ref: list, prediction: list) -> float:
@@ -576,7 +601,7 @@ def calc_table_scores(
     for metrics_row, scores_row in zip(metrics_data, metrics_scores, strict=True):
         weighted_sum = 0.0
         weight_sum = 0.0
-        contains_nan = False
+        missing = []
 
         for key in metric_columns:
             score = scores_row[key]
@@ -587,13 +612,16 @@ def calc_table_scores(
 
             # Missing a value another model has makes this model's score NaN
             if is_missing_score(score):
-                contains_nan = True
-                break
+                missing.append(score)
+                continue
 
             weighted_sum += score * weight
             weight_sum += weight
 
-        if contains_nan:
+        if missing and weight_sum == 0 and all(value is None for value in missing):
+            # Filtered out rather than failed, so the score is filtered too
+            metrics_row["Score"] = None
+        elif missing:
             metrics_row["Score"] = "NaN"
         elif weight_sum > 0:
             metrics_row["Score"] = weighted_sum / weight_sum

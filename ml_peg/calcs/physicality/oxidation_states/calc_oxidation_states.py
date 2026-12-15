@@ -20,10 +20,13 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 IRON_SALTS = ["Fe2Cl", "Fe3Cl"]
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.very_slow
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_iron_oxidation_state_md(mlip: tuple[str, Any]) -> None:
@@ -75,7 +78,7 @@ def test_iron_oxidation_state_md(mlip: tuple[str, Any]) -> None:
             warn(f"Error during MD for {salt}: {exc}", stacklevel=2)
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("model_name", MODELS)
 def test_iron_oxygen_rdfs(model_name: str) -> None:

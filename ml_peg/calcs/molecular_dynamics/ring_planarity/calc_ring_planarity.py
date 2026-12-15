@@ -31,10 +31,13 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 @pytest.mark.slow
 @pytest.mark.parametrize("mlip", MODELS.items())
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 def test_ring_planarity(mlip: tuple[str, Any]) -> None:
     """
     Benchmark aromatic ring planarity during MD.

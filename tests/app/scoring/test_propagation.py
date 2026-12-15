@@ -105,23 +105,23 @@ def chain(page, benchmark, category, overall):
     for table, value in [
         ("B1-table", benchmark),
         ("Alpha-summary-table", category),
-        ("mace-polar-1-framework-summary-table", benchmark),
-        ("mace-multihead-framework-summary-table", category),
+        ("mace-polar-1-test-suite-summary-table", benchmark),
+        ("mace-multihead-test-suite-summary-table", category),
     ]:
         stored_score(page, table, value)
     visit(page, "/")
     score(page, "summary-table", overall)
-    score(page, "framework-summary-table", (benchmark + category + 0.9) / 3)
+    score(page, "test-suite-summary-table", (benchmark + category + 0.9) / 3)
     visit(page, "/category/alpha")
     score(page, "B1-table", benchmark)
     score(page, "Alpha-summary-table", category)
-    visit(page, "/framework/mace-polar-1")
+    visit(page, "/test-suite/mace-polar-1")
     score(page, "B1-table", benchmark)
-    score(page, "mace-polar-1-framework-summary-table", benchmark)
+    score(page, "mace-polar-1-test-suite-summary-table", benchmark)
 
 
 def test_weight_threshold_and_navigation(ready_page, page_errors):
-    """Exact values propagate in both directions between category/framework views."""
+    """Exact values propagate in both directions between category/test-suite views."""
     page = ready_page
     score(page, "summary-table", 0.65)
     visit(page, "/category/alpha")
@@ -212,7 +212,7 @@ def test_display_options_preserve_scores(ready_page, page_errors, normalized):
 
 
 def test_group_weights_are_independent(ready_page, page_errors):
-    """Category, framework and overall weights have separate scopes."""
+    """Category, test suite and overall weights have separate scopes."""
     page = ready_page
     visit(page, "/category/alpha")
     edit(page, "Alpha-summary-table-B1 Score-input", 3)
@@ -221,13 +221,13 @@ def test_group_weights_are_independent(ready_page, page_errors):
     score(page, "summary-table", 0.675)
     edit(page, "summary-table-Alpha Score-input", 3)
     score(page, "summary-table", 0.5625)
-    visit(page, "/framework/mace-multihead")
-    score(page, "mace-multihead-framework-summary-table", 0.4)
-    edit(page, "mace-multihead-framework-summary-table-B1 Score-input", 3)
-    score(page, "mace-multihead-framework-summary-table", 0.45)
+    visit(page, "/test-suite/mace-multihead")
+    score(page, "mace-multihead-test-suite-summary-table", 0.4)
+    edit(page, "mace-multihead-test-suite-summary-table-B1 Score-input", 3)
+    score(page, "mace-multihead-test-suite-summary-table", 0.45)
     visit(page, "/")
     score(page, "summary-table", 0.5625)
-    score(page, "framework-summary-table", (0.5 + 0.45 + 0.9) / 3)
+    score(page, "test-suite-summary-table", (0.5 + 0.45 + 0.9) / 3)
 
 
 def test_excluded_failure_can_reenter_summary(ready_page, page_errors):
@@ -305,8 +305,8 @@ def test_edits_while_element_filter_active(ready_page, page_errors):
     edit(page, "B1-table-M1-bad-threshold", 20)
     score(page, "B1-table", 0.725)
     stored_score(page, "Alpha-summary-table", 0.725)
-    stored_score(page, "mace-multihead-framework-summary-table", 0.725)
-    stored_score(page, "mace-polar-1-framework-summary-table", 0.725)
+    stored_score(page, "mace-multihead-test-suite-summary-table", 0.725)
+    stored_score(page, "mace-polar-1-test-suite-summary-table", 0.725)
     visit(page, "/")
     score(page, "summary-table", 0.8125)
     page.locator("#element-filter-clear").click()
@@ -518,7 +518,7 @@ def test_overlapping_metric_edits(ready_page, page_errors, kind):
     chain(page, expected, (expected + 0.3) / 2, ((expected + 0.3) / 2 + 0.9) / 2)
 
 
-@pytest.mark.parametrize("path", ["/", "/category/alpha", "/framework/mace-polar-1"])
+@pytest.mark.parametrize("path", ["/", "/category/alpha", "/test-suite/mace-polar-1"])
 @pytest.mark.parametrize("collapsed", [False, True])
 def test_saved_settings_are_ready_at_direct_entry(
     page, app_url, page_errors, path, collapsed
@@ -543,7 +543,7 @@ def test_saved_settings_are_ready_at_direct_entry(
     # Read immediately, without waiting for values to eventually converge.
     actual = page.evaluate("""() => Object.fromEntries([
         'B1-table', 'Alpha-summary-table', 'summary-table',
-        'mace-polar-1-framework-summary-table', 'framework-summary-table'
+        'mace-polar-1-test-suite-summary-table', 'test-suite-summary-table'
     ].map(id => [id, JSON.parse(sessionStorage.getItem(id + '-computed-store'))
         .find(row => row.MLIP === 'mace-mp-0a').Score]))""")
     assert actual == pytest.approx(
@@ -551,8 +551,8 @@ def test_saved_settings_are_ready_at_direct_entry(
             "B1-table": 0.62,
             "Alpha-summary-table": 0.46,
             "summary-table": 0.68,
-            "mace-polar-1-framework-summary-table": 0.62,
-            "framework-summary-table": 0.66,
+            "mace-polar-1-test-suite-summary-table": 0.62,
+            "test-suite-summary-table": 0.66,
         },
         abs=1e-10,
     )
@@ -660,7 +660,7 @@ def test_latest_edit_wins_over_delayed_response(ready_page, page_errors, kind, a
     "group,path",
     [
         ("Alpha-summary-table", "/category/alpha"),
-        ("mace-multihead-framework-summary-table", "/framework/mace-multihead"),
+        ("mace-multihead-test-suite-summary-table", "/test-suite/mace-multihead"),
     ],
 )
 def test_group_weight_then_benchmark_edit(ready_page, page_errors, group, path):
@@ -826,10 +826,10 @@ def test_rapid_edits_preserve_full_precision(ready_page, page_errors, seed):
         alpha = (expected + b2) / 2
         stored_score(page, "B1-table", expected, model)
         stored_score(page, "Alpha-summary-table", alpha, model)
-        stored_score(page, "mace-multihead-framework-summary-table", alpha, model)
+        stored_score(page, "mace-multihead-test-suite-summary-table", alpha, model)
         stored_score(page, "summary-table", (alpha + beta) / 2, model)
         stored_score(
-            page, "framework-summary-table", (expected + alpha + beta) / 3, model
+            page, "test-suite-summary-table", (expected + alpha + beta) / 3, model
         )
     for index in range(2):
         expect(page.locator(f'[id="B1-table-M{index + 1}-input"]')).to_have_value(

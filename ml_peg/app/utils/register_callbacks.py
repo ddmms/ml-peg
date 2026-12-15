@@ -33,12 +33,16 @@ from ml_peg.analysis.utils.utils import (
     get_table_style,
     update_score_style,
 )
+from ml_peg.app.utils.model_order import order_model_rows, register_model_order_reset
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    HIDE_COLUMN_ID,
+    SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     Thresholds,
     apply_column_decimals,
     build_level_of_theory_warnings,
+    build_run_state_warnings,
     build_threshold_input_style,
     clean_thresholds,
     drop_empty_model_rows,
@@ -47,8 +51,17 @@ from ml_peg.app.utils.utils import (
     format_tooltip_headers,
     get_scores,
     get_threshold_colours,
+    hide_disabled_style,
+    hide_tooltips,
+    is_hide_cell,
+    merge_tooltip_rows,
     store_data_equal,
 )
+from ml_peg.models import current_models
+from ml_peg.models.get_models import get_model_names
+
+# The implicit selection before the model filter is first touched.
+MODELS = get_model_names(current_models)
 
 THRESHOLD_INPUT_STEP = 0.0001
 THRESHOLD_ROUND_DIGITS = 10
@@ -114,12 +127,126 @@ def enforce_threshold_direction(
     return round(good, THRESHOLD_ROUND_DIGITS), round(bad, THRESHOLD_ROUND_DIGITS)
 
 
+# Both summary and category registration call register_hide_model_callbacks, so
+# a table reached by each would otherwise raise DuplicateCallback.
+_HIDE_CALLBACKS_REGISTERED: set[str] = set()
+
+# `active_cell` after a hide click: must change (or re-clicking the control
+# never fires) but stay a hide cell, so the other consumers' `is_hide_cell`
+# guards ignore the echo. Row -1 matches no rendered cell, which Dash's own
+# keyboard navigation cannot resolve: data/ui/utils/hide_column_keys.js holds
+# the keys until a real cell is clicked.
+HIDE_CELL_CONSUMED = {
+    "row": -1,
+    "column": -1,
+    "column_id": HIDE_COLUMN_ID,
+    "row_id": None,
+}
+
+
+def remaining_after_hide(
+    active_cell: dict[str, Any] | None,
+    selected_models: list[str] | None,
+) -> list[str] | None:
+    """
+    Work out the model selection left after a click on the hide control.
+
+    Parameters
+    ----------
+    active_cell
+        Clicked cell in a table.
+    selected_models
+        Models currently selected in the global model filter. ``None`` means the
+        filter is untouched, so every model is selected.
+
+    Returns
+    -------
+    list[str] | None
+        Remaining models, or `None` when the click changes nothing: a click
+        outside the hide column, a row with no model key, a model already
+        hidden, or the last visible one — emptying the selection would blank
+        every table in the app.
+    """
+    if not is_hide_cell(active_cell):
+        return None
+
+    # Rows carry the canonical model key as "id", so this is sort-independent,
+    # unlike a positional row index.
+    model = active_cell.get("row_id")
+    if not model:
+        return None
+
+    current = list(selected_models) if selected_models is not None else list(MODELS)
+    remaining = [name for name in current if name != model]
+    if not remaining or remaining == current:
+        return None
+    return remaining
+
+
+def register_hide_model_callbacks(table_id: str) -> None:
+    """
+    Register the per-row "hide model" control for one table.
+
+    Clicking the hide column removes that row's model from
+    ``selected-models-store``, the store the model filter dropdown writes, so
+    the existing sync callbacks fan the change out to every table.
+
+    Driven by ``active_cell`` rather than ``row_deletable``/``data``: a table's
+    ``data`` also changes when the element filter recomputes or a model drops
+    out for want of results, which a diff cannot tell from a user deletion.
+
+    Parameters
+    ----------
+    table_id
+        ID of the table to register the control for.
+    """
+    if table_id in _HIDE_CALLBACKS_REGISTERED:
+        return
+    _HIDE_CALLBACKS_REGISTERED.add(table_id)
+
+    @callback(
+        Output("selected-models-store", "data", allow_duplicate=True),
+        Output(table_id, "active_cell", allow_duplicate=True),
+        Output(table_id, "selected_cells", allow_duplicate=True),
+        Input(table_id, "active_cell"),
+        State("selected-models-store", "data"),
+        prevent_initial_call=True,
+    )
+    def hide_model(
+        active_cell: dict[str, Any] | None,
+        selected_models: list[str] | None,
+    ) -> tuple[list[str], Any, list]:
+        """
+        Remove the clicked row's model from the global selection.
+
+        Parameters
+        ----------
+        active_cell
+            Clicked cell in the table.
+        selected_models
+            Models currently selected in the global model filter.
+
+        Returns
+        -------
+        tuple[list[str], dict[str, Any], list]
+            Remaining models, ``HIDE_CELL_CONSUMED``, and an empty selection.
+        """
+        remaining = remaining_after_hide(active_cell, selected_models)
+        if remaining is None:
+            raise PreventUpdate
+        # `selected_cells` draws the highlight, `active_cell` only the focus
+        # ring, so both have to go.
+        return remaining, dict(HIDE_CELL_CONSUMED), []
+
+
 def apply_level_of_theory_warnings(
     rows: list[dict[str, Any]],
     base_style: list[dict[str, Any]],
     model_levels: dict[str, str | None] | None = None,
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
+    selected_models: list[str] | None = None,
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Append level-of-theory warnings and tooltip rows to existing table styles.
@@ -136,6 +263,13 @@ def apply_level_of_theory_warnings(
         Mapping from metric column name to its benchmark level-of-theory metadata.
     model_configs
         Optional configuration metadata for each model.
+    selected_models
+        Models currently selected in the global model filter, used to decide
+        whether the hide control is still available.
+    run_states
+        State of each model's calculations, keyed by model name. Rebuilt here
+        rather than kept from the loaded table, as the tooltips are replaced
+        wholesale whenever rows are rewritten.
 
     Returns
     -------
@@ -147,6 +281,17 @@ def apply_level_of_theory_warnings(
     )
     style_with_warnings = base_style + warning_styles
     tooltip_data = tooltip_rows if tooltip_rows else [{} for _ in rows]
+
+    # Why a model has no results outlives any reweighting or filtering of the
+    # table, so it is reapplied here rather than only when the table is loaded
+    run_state_styles, run_state_tooltips = build_run_state_warnings(rows, run_states)
+    style_with_warnings = style_with_warnings + run_state_styles
+    tooltip_data = merge_tooltip_rows(tooltip_data, run_state_tooltips)
+
+    # Every sync callback that rewrites a table's rows comes through here, so
+    # the hide column's naming and dimming are applied once rather than in each.
+    style_with_warnings = style_with_warnings + hide_disabled_style(selected_models)
+    tooltip_data = hide_tooltips(rows, tooltip_data)
     return style_with_warnings, tooltip_data
 
 
@@ -156,6 +301,7 @@ def register_summary_table_callbacks(
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
     prefix: str = SUMMARY_TABLE_ID,
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """
     Register callbacks to update summary table.
@@ -174,11 +320,17 @@ def register_summary_table_callbacks(
     prefix
         Selects which top-level summary table these callbacks update, so the same
         logic serves both the overall categories summary ("summary-table") and
-        the frameworks summary ("framework-summary-table"). It is the table's id
+        the test suites summary ("test-suite-summary-table"). It is the table's id
         and the prefix of its `-scores-store`, `-weight-store`, and
         `-computed-store`. Default is "summary-table".
+    run_states
+        State of each model's calculations, keyed by model name, so that why a
+        model has no results survives the table being rewritten.
     """
+    register_model_order_reset(prefix)
     default_rows = deepcopy(initial_rows) if initial_rows else []
+
+    register_hide_model_callbacks(prefix)
 
     @callback(
         Output(f"{prefix}-computed-store", "data", allow_duplicate=True),
@@ -233,6 +385,7 @@ def register_summary_table_callbacks(
         Input(f"{prefix}-computed-store", "data"),
         Input("cmap-store", "data"),
         State(f"{prefix}-weight-store", "data"),
+        Input("model-order-store", "data", allow_optional=True),
         prevent_initial_call="initial_duplicate",
         optional=True,
         **COMPRESS_STORES,
@@ -242,6 +395,7 @@ def register_summary_table_callbacks(
         computed_store: list[dict] | None,
         cmap_name: str | None,
         stored_weights: dict[str, float] | None,
+        model_order: dict | None = None,
     ) -> tuple[list[dict], list[dict], list[dict]]:
         """
         Sync the visible summary table from cached unfiltered rows.
@@ -256,6 +410,8 @@ def register_summary_table_callbacks(
             Matplotlib colormap name from the cmap store.
         stored_weights
             Current column weights, used to dim any zero-weight column.
+        model_order
+            Global alphabetical/random ordering mode and stable random seed.
 
         Returns
         -------
@@ -266,7 +422,9 @@ def register_summary_table_callbacks(
             raise PreventUpdate
 
         visible_rows = drop_empty_model_rows(computed_store)
-        filtered_rows = filter_rows_by_models(visible_rows, selected_models)
+        filtered_rows = order_model_rows(
+            filter_rows_by_models(visible_rows, selected_models), model_order
+        )
         base_style = (
             get_table_style(
                 filtered_rows,
@@ -283,6 +441,8 @@ def register_summary_table_callbacks(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            selected_models=selected_models,
+            run_states=run_states,
         )
         # Keep the model-link column on the plain surface (theme-aware), even
         # on greyed no-data rows.
@@ -304,6 +464,7 @@ def register_category_table_callbacks(
     model_configs: dict[str, Any] | None = None,
     scores_store_id: str = "summary-table-scores-store",
     summary_suffix: str = "-summary-table",
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """
     Register callback to update table scores when stored values change.
@@ -330,11 +491,17 @@ def register_category_table_callbacks(
         (the summary tables, not the benchmark tables this is also registered
         for). The suffix is stripped from the id to derive the score column key.
         Default is "-summary-table".
+    run_states
+        State of each model's calculations, keyed by model name, so that why a
+        model has no results survives the table being rewritten.
     """
+    register_model_order_reset(table_id)
+    register_hide_model_callbacks(table_id)
 
     @callback(
         Output(table_id, "data", allow_duplicate=True),
         Output(table_id, "style_data_conditional", allow_duplicate=True),
+        Output(table_id, "tooltip_data", allow_duplicate=True),
         Input(f"{table_id}-raw-data-store", "data"),
         State(f"{table_id}-computed-store", "data"),
         State(f"{table_id}-weight-store", "data"),
@@ -344,6 +511,7 @@ def register_category_table_callbacks(
         State("cmap-store", "data"),
         State(f"{table_id}-raw-tooltip-store", "data"),
         State(table_id, "columns"),
+        State("model-order-store", "data", allow_optional=True),
         prevent_initial_call=True,
         optional=True,
         **COMPRESS_STORES,
@@ -358,7 +526,8 @@ def register_category_table_callbacks(
         cmap_name: str | None,
         raw_tooltips: dict[str, str] | None,
         current_columns: list[dict] | None,
-    ) -> list[dict]:
+        model_order: dict | None = None,
+    ) -> tuple[list[dict], list[dict], list[dict]]:
         """
         Update visible table from cached data when the raw data store changes.
 
@@ -382,18 +551,24 @@ def register_category_table_callbacks(
             Stored raw tooltip text for the table.
         current_columns
             Current table columns.
+        model_order
+            Global alphabetical/random ordering mode and stable random seed.
 
         Returns
         -------
-        list[dict]
-            Updated rows for the visible table.
+        tuple[list[dict], list[dict], list[dict]]
+            Updated rows, styles and aligned tooltips for the visible table.
         """
         display_rows = get_scores(
             stored_raw_data, stored_computed_data, thresholds, toggle_value
         )
         scored_rows = calc_metric_scores(stored_raw_data, thresholds=thresholds)
-        filtered_rows = filter_rows_by_models(display_rows, selected_models)
-        filtered_scores = filter_rows_by_models(scored_rows, selected_models)
+        filtered_rows = order_model_rows(
+            filter_rows_by_models(display_rows, selected_models), model_order
+        )
+        filtered_scores = order_model_rows(
+            filter_rows_by_models(scored_rows, selected_models), model_order
+        )
         style = (
             get_table_style(
                 filtered_rows,
@@ -411,8 +586,10 @@ def register_category_table_callbacks(
             model_levels=model_levels,
             metric_levels=metric_levels,
             model_configs=model_configs,
+            selected_models=selected_models,
+            run_states=run_states,
         )
-        return filtered_rows, style
+        return filtered_rows, style, tooltip_data
 
     # Benchmark tables
     if use_thresholds:
@@ -434,6 +611,7 @@ def register_category_table_callbacks(
             State(f"{table_id}-computed-store", "data"),
             State(f"{table_id}-raw-tooltip-store", "data"),
             State(table_id, "columns"),
+            Input("model-order-store", "data", allow_optional=True),
             # "initial_duplicate" (not True): a benchmark table re-mounted on
             # navigation must re-derive its scores from the persisted weight/
             # threshold stores, otherwise it shows the build-time default and a
@@ -454,6 +632,7 @@ def register_category_table_callbacks(
             stored_computed_data: list[dict] | None,
             raw_tooltips: dict[str, str] | None,
             current_columns: list[dict] | None,
+            model_order: dict | None = None,
         ) -> tuple[
             list[dict],
             list[dict],
@@ -480,6 +659,8 @@ def register_category_table_callbacks(
                 Table data.
             stored_computed_data
                 Latest table rows emitted by the table.
+            model_order
+                Global alphabetical/random ordering mode and stable random seed.
             """
             if not stored_raw_data or current_columns is None:
                 raise PreventUpdate
@@ -505,8 +686,12 @@ def register_category_table_callbacks(
                 display_rows = get_scores(
                     stored_raw_data, scored_rows, thresholds, toggle_value
                 )
-                filtered_rows = filter_rows_by_models(display_rows, selected_models)
-                filtered_scores = filter_rows_by_models(scored_rows, selected_models)
+                filtered_rows = order_model_rows(
+                    filter_rows_by_models(display_rows, selected_models), model_order
+                )
+                filtered_scores = order_model_rows(
+                    filter_rows_by_models(scored_rows, selected_models), model_order
+                )
                 style = (
                     get_table_style(
                         filtered_rows,
@@ -524,10 +709,13 @@ def register_category_table_callbacks(
                     model_levels=model_levels,
                     metric_levels=metric_levels,
                     model_configs=model_configs,
+                    selected_models=selected_models,
+                    run_states=run_states,
                 )
                 columns = apply_column_decimals(
                     format_metric_columns(current_columns, thresholds, show_normalized),
                     filtered_rows,
+                    decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
                 )
                 tooltips = format_tooltip_headers(
                     raw_tooltips, thresholds, show_normalized
@@ -552,8 +740,12 @@ def register_category_table_callbacks(
             display_rows = get_scores(
                 metrics_data, scored_rows, thresholds, toggle_value
             )
-            filtered_rows = filter_rows_by_models(display_rows, selected_models)
-            filtered_scores = filter_rows_by_models(scored_rows, selected_models)
+            filtered_rows = order_model_rows(
+                filter_rows_by_models(display_rows, selected_models), model_order
+            )
+            filtered_scores = order_model_rows(
+                filter_rows_by_models(scored_rows, selected_models), model_order
+            )
             style = (
                 get_table_style(
                     filtered_rows,
@@ -571,10 +763,13 @@ def register_category_table_callbacks(
                 model_levels=model_levels,
                 metric_levels=metric_levels,
                 model_configs=model_configs,
+                selected_models=selected_models,
+                run_states=run_states,
             )
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
                 filtered_rows,
+                decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
             )
             tooltips = format_tooltip_headers(raw_tooltips, thresholds, show_normalized)
 
@@ -600,6 +795,10 @@ def register_category_table_callbacks(
             Input("selected-models-store", "data"),
             Input("cmap-store", "data"),
             Input(f"{table_id}-weight-store", "data"),
+            # Tables whose columns change at runtime (custom suites) only drop
+            # rows empty across the columns they show.
+            Input(table_id, "columns"),
+            Input("model-order-store", "data", allow_optional=True),
             # "initial_duplicate": re-sync the rendered table from its computed
             # store on re-mount so edits persist across navigation.
             prevent_initial_call="initial_duplicate",
@@ -610,6 +809,8 @@ def register_category_table_callbacks(
             selected_models: list[str] | None,
             cmap_name: str | None,
             stored_weights: dict[str, float] | None,
+            columns: list[dict] | None,
+            model_order: dict | None = None,
         ) -> tuple[list[dict], list[dict], list[dict]]:
             """
             Sync the visible category table from its cached unfiltered rows.
@@ -624,6 +825,10 @@ def register_category_table_callbacks(
                 Selected colour scale.
             stored_weights
                 Current weights, including zero-weight column styling.
+            columns
+                Columns the table displays.
+            model_order
+                Global alphabetical/random ordering mode and stable random seed.
 
             Returns
             -------
@@ -634,7 +839,10 @@ def register_category_table_callbacks(
                 raise PreventUpdate
 
             filtered_rows = drop_empty_model_rows(
-                filter_rows_by_models(computed_store, selected_models)
+                order_model_rows(
+                    filter_rows_by_models(computed_store, selected_models), model_order
+                ),
+                {column["id"] for column in columns} if columns else None,
             )
             style = (
                 get_table_style(
@@ -652,6 +860,8 @@ def register_category_table_callbacks(
                 model_levels=model_levels,
                 metric_levels=metric_levels,
                 model_configs=model_configs,
+                selected_models=selected_models,
+                run_states=run_states,
             )
             return filtered_rows, style, tooltip_data
 
@@ -715,7 +925,7 @@ def register_benchmark_to_group_callback(
     Parameters
     ----------
     all_tables
-        Benchmark tables grouped by group key (category title or framework id).
+        Benchmark tables grouped by group key (category title or test suite id).
     group_to_id
         Mapping of group key to the id-prefix used in its summary table id.
     table_id_suffix
@@ -733,7 +943,7 @@ def register_benchmark_to_group_callback(
             }
 
     # De-duplicate benchmark computed-store Inputs (a benchmark may be in >1 group)
-    # For frameworks, a benchmark can be tagged with several frameworks, and Dash
+    # For test suites, a benchmark can be tagged with several test suites, and Dash
     # errors if the same Input appears twice in one callback, so list each once.
     benchmark_ids: list[str] = []
     seen: set[str] = set()
@@ -807,6 +1017,7 @@ def register_benchmark_to_group_callback(
 
                 name_map = info["model_name_map"]
                 benchmark_column = info["benchmark_column"]
+                scored = set()
 
                 for row in benchmark_rows:
                     display_name = row.get("MLIP")
@@ -814,11 +1025,23 @@ def register_benchmark_to_group_callback(
                     if original_name not in updated_by_mlip:
                         continue
 
+                    scored.add(original_name)
                     new_score = row.get("Score")
                     target_row = updated_by_mlip[original_name]
 
                     if target_row.get(benchmark_column) != new_score:
                         target_row[benchmark_column] = new_score
+                        benchmark_changed = True
+
+                # A partially filtered benchmark can list a model it usually
+                # hides, so a dropped row takes its score with it. Reset to the
+                # "NaN" of a benchmark holding no row, not the None of a filtered
+                # one; only numeric scores came from a row that has since gone
+                for model, target_row in updated_by_mlip.items():
+                    if model in scored:
+                        continue
+                    if isinstance(target_row.get(benchmark_column), (int, float)):
+                        target_row[benchmark_column] = "NaN"
                         benchmark_changed = True
 
             weight_id = f"{group_to_id[_group]}{table_id_suffix}-weight-store"
@@ -1063,6 +1286,7 @@ def register_normalization_callbacks(
                     current_columns, cleaned_thresholds, normalized_active
                 ),
                 display_rows,
+                decimals=SCORE_TABLE_DECIMALS if normalized_active else None,
             )
             tooltips = format_tooltip_headers(
                 raw_tooltips, cleaned_thresholds, normalized_active
@@ -1151,7 +1375,11 @@ def register_download_callbacks(table_id: str) -> None:
         fmt = (download_format or "csv").lower()
         filename_base = table_id.replace("_", "-")
         column_ids = [col["id"] for col in columns if isinstance(col.get("id"), str)]
-        export_cols = [col for col in column_ids if col != "id"]
+        # Drop the columns that carry no data: the row key, and the two control
+        # columns ("hide" is empty, "link" holds a markdown anchor).
+        export_cols = [
+            col for col in column_ids if col not in {"id", "link", HIDE_COLUMN_ID}
+        ]
 
         if fmt == "csv":
             if table_data:

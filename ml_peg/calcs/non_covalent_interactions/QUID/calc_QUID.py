@@ -28,6 +28,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 REF_PRIORITY = [
     "CCSDT",
     "LNO-CCSD(T)",
@@ -134,7 +137,7 @@ def compute_interaction_energy(dataset, label, calc):
     return atoms_list
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_quid(mlip: tuple[str, Any]) -> None:

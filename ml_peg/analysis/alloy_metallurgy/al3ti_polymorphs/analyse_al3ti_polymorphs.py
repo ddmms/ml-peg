@@ -215,8 +215,8 @@ def relaxed_polymorphs() -> dict[str, list[Atoms | None]]:
 @plot_parity(
     filename=OUT_PATH / "figure_formation_energies.json",
     title="Al3Ti Formation Energies",
-    x_label="Predicted formation energy / eV/atom",
-    y_label="Reference formation energy / eV/atom",
+    x_label="Reference formation energy / eV/atom",
+    y_label="Predicted formation energy / eV/atom",
     hoverdata={"Polymorph": POLYMORPHS},
 )
 def formation_energies(
@@ -466,8 +466,8 @@ def polymorph_order_accuracies(formation_energies) -> dict[str, float]:
 @plot_parity(
     filename=OUT_PATH / "figure_volumes_per_atom.json",
     title="Al3Ti Volumes per Atom",
-    x_label="Predicted volume / Å³/atom",
-    y_label="Reference volume / Å³/atom",
+    x_label="Reference volume / Å³/atom",
+    y_label="Predicted volume / Å³/atom",
     hoverdata={"Polymorph": POLYMORPHS},
 )
 def volumes_per_atom(

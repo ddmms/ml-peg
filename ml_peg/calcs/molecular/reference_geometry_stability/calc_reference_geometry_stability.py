@@ -30,9 +30,12 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 @pytest.mark.medium
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_reference_geometry_stability(mlip: tuple[str, Any]) -> None:
     """

@@ -1,7 +1,7 @@
 - question: "What is ML-PEG?"
   answer: >
     ML-PEG (Machine Learning Performance Guide) is a comprehensive benchmarking
-    framework and interactive performance guide for evaluating Machine Learning
+    test suite and interactive performance guide for evaluating Machine Learning
     Interatomic Potentials (MLIPs) across diverse systems and properties beyond only
     energies and forces. The website you are currently using is the interactive
     performance guide, allowing users to explore and compare MLIP performance and deep
@@ -85,7 +85,7 @@
 
 - question: "How can I add a new benchmark?"
   answer: >
-    "To add a new benchmark to the ML-PEG framework, please follow the instructions in
+    "To add a new benchmark to the ML-PEG test suite, please follow the instructions in
     our documentation and our notebook tutorial. You'll need to provide details about
     the benchmark's reference data, and performance metrics
   docs_url: "https://ddmms.github.io/ml-peg/developer_guide/add_benchmarks.html"

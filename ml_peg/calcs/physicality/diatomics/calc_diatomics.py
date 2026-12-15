@@ -24,6 +24,9 @@ MODELS = load_models(current_models)
 # Local directory for calculator outputs
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Benchmark configuration (matches historical benchmark settings)
 ELEMENTS: list[str] = [symbol for symbol in chemical_symbols if symbol]
 INCLUDE_HETERONUCLEAR = True
@@ -246,7 +249,7 @@ def run_diatomics(model_name: str, model) -> None:
     (write_dir / "metadata.json").write_text(json.dumps(metadata, indent=2))
 
 
-@pytest.mark.framework("mace-multihead", "mace-mp")
+@pytest.mark.test_suite("mace-multihead", "mace-mp")
 @pytest.mark.slow
 @pytest.mark.parametrize("model_name", MODELS)
 def test_diatomics(model_name: str) -> None:

@@ -14,6 +14,7 @@ from ase.io import read, write
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -53,8 +54,8 @@ SYSTEM_NAMES = [name.replace("_ts", "") for name in INFO["filenames"]]
 @plot_parity(
     filename=OUT_PATH / "figure_bh2o_36_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "System": [n for n in SYSTEM_NAMES for _ in range(2)],
         "Barrier Type": [
@@ -74,11 +75,27 @@ def barrier_heights() -> dict[str, list]:
         Dictionary of all reference and predicted barrier heights.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    system_names = SYSTEM_NAMES
-    for model_name in MODELS:
-        for system_name in system_names:
+    # References come from the same calculation as the system names
+    ref_dir = reference_path(CALC_PATH)
+    for system_name in SYSTEM_NAMES:
+        atoms_rct = read(ref_dir / f"{system_name}_rct.xyz")
+        atoms_pro = read(ref_dir / f"{system_name}_pro.xyz")
+        atoms_ts = read(ref_dir / f"{system_name}_ts.xyz")
+        results["ref"].append(
+            (atoms_ts.info["ref_energy"] - atoms_rct.info["ref_energy"])
+            * units.mol
+            / units.kcal
+        )
+        results["ref"].append(
+            (atoms_ts.info["ref_energy"] - atoms_pro.info["ref_energy"])
+            * units.mol
+            / units.kcal
+        )
+
+    # Placeholders stand in for files a model is missing, not for missing models
+    for model_name in completed_models(CALC_PATH, MODELS):
+        for system_name in SYSTEM_NAMES:
             rct_path = CALC_PATH / model_name / f"{system_name}_rct.xyz"
             pro_path = CALC_PATH / model_name / f"{system_name}_pro.xyz"
             ts_path = CALC_PATH / model_name / f"{system_name}_ts.xyz"
@@ -103,23 +120,6 @@ def barrier_heights() -> dict[str, list]:
                 / units.kcal
             )
 
-            if not ref_stored:
-                results["ref"].append(
-                    (atoms_ts.info["ref_energy"] - atoms_rct.info["ref_energy"])
-                    * units.mol
-                    / units.kcal
-                )
-                results["ref"].append(
-                    (atoms_ts.info["ref_energy"] - atoms_pro.info["ref_energy"])
-                    * units.mol
-                    / units.kcal
-                )
-
-        if not ref_stored:
-            if len(results["ref"]) == len(INFO["filenames"]) * 2:
-                ref_stored = True
-            else:
-                results["ref"] = []
     return results
 
 
@@ -170,7 +170,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_bh2o_36_barriers(metrics: dict[str, dict]) -> None:
     """
     Run BH2O-36 test.

@@ -69,7 +69,7 @@ def get_app() -> ReferenceGeometryStabilityApp:
     """
     return ReferenceGeometryStabilityApp(
         name="Reference Geometry Stability",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Ability to preserve the ground-state geometry of small organic "
             "molecules during energy minimization, measured as the heavy-atom "

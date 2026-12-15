@@ -28,6 +28,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 def get_cc_energy(fname):
     """
@@ -87,7 +90,7 @@ def get_atoms_from_molpro(fname):
     return atoms
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.medium
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_rdb87(mlip: tuple[str, Any]) -> None:

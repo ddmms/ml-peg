@@ -27,6 +27,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Directory the downloaded input data is extracted to.
 # TODO: rename the uploaded data directory to "folding_stability" and drop this
 # constant, so the download matches the directory mlipaudit reads from.
@@ -39,7 +42,7 @@ BENCHMARK_DATA_DIR = (
 )
 
 
-@pytest.mark.framework("mlip_audit")
+@pytest.mark.test_suite("mlip_audit")
 @pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_protein_folding_stability(mlip: tuple[str, Any]) -> None:
