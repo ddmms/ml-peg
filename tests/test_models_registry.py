@@ -193,3 +193,31 @@ def test_device_is_set_where_supported(name: str):
         f"'{name}' sets a device, but {config['class_name']} has no device argument. "
         "Set 'device: null' with a comment to record that it is unused."
     )
+
+
+@pytest.mark.parametrize(
+    "device, override, expected",
+    [
+        ("auto", {}, "cuda"),
+        ("cpu", {}, "cpu"),
+        (None, {}, "cpu"),
+        ("cuda", {"device": "cpu"}, "cpu"),
+        ("cuda:1", {}, "cuda:1"),
+    ],
+)
+def test_d3_device(monkeypatch, device, override, expected):
+    """D3 follows the model device unless explicitly overridden."""
+    from unittest.mock import Mock
+
+    from ase.calculators.emt import EMT
+
+    d3 = Mock(return_value=EMT())
+    monkeypatch.setattr(
+        pytest.importorskip("torch_dftd.torch_dftd3_calculator"),
+        "TorchDFTD3Calculator",
+        d3,
+    )
+    monkeypatch.setattr("ml_peg.models.models.Device.resolve_auto", lambda: "cuda")
+    model = NequIPCalc(device=device, dispersion_kwargs=override)
+    model.add_d3_calculator(EMT())
+    assert d3.call_args.kwargs["device"] == expected

@@ -679,8 +679,9 @@ class SumCalc:
         if not isinstance(calcs, list):
             calcs = [calcs]
 
+        device = self.dispersion_kwargs.get("device", getattr(self, "device", None))
         d3_calc = TorchDFTD3Calculator(
-            device=self.dispersion_kwargs.get("device", "cpu"),
+            device=Device.resolve_auto() if device == Device.AUTO else device or "cpu",
             damping=self.dispersion_kwargs.get("damping", "bj"),
             xc=self.dispersion_kwargs.get("xc", "pbe"),
             dtype=getattr(torch, self.dispersion_kwargs.get("dtype", "float32")),
