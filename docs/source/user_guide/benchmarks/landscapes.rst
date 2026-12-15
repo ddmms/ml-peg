@@ -238,9 +238,9 @@ The settings are fixed in ``calc_stationary_points.py``:
   it, such as mace-mp-0a (PBE), is compared as it is.
 
 A model error on a structure is warned about and recorded rather than stopping
-the run: in a minimum's relaxation or a saddle search it counts as one not
-converged, and anywhere else it voids that model's metrics that depend on the
-structure.
+the run: in a minimum's relaxation or a saddle search, settling the saddle's
+endpoints included, it counts as one not converged, and anywhere else it voids
+that model's metrics that depend on the structure.
 
 Benchmark speed
 ---------------

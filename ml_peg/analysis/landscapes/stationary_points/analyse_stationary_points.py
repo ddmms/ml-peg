@@ -443,8 +443,8 @@ def _relative_energies(frames: Sequence[Atoms], key: str) -> np.ndarray:
 @plot_parity(
     filename=OUT_PATH / "figure_stationary_energies.json",
     title="Stationary point energies",
-    x_label="Predicted energy / meV/atom",
-    y_label="Reference energy / meV/atom",
+    x_label="Reference energy / meV/atom",
+    y_label="Predicted energy / meV/atom",
     hoverdata={
         "Molecule": INFO["molecule"],
         "Kind": INFO["kind"],
