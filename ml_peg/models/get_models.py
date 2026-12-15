@@ -14,6 +14,7 @@ import yaml
 #: Keys that may be set for a model in models.yml. Anything else would be ignored.
 MODEL_KEYS = frozenset(
     {
+        "backend",
         "module",
         "class_name",
         "device",
@@ -172,6 +173,27 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
             f"'{name}' sets key(s) that would be ignored: {', '.join(unknown)}. "
             f"Valid keys are: {', '.join(sorted(MODEL_KEYS))}"
         )
+
+    if "backend" in cfg:
+        if cfg["backend"] != "symmetrix-foundation":
+            raise ValueError(f"Unknown backend for '{name}': {cfg['backend']}")
+        cls = cfg["class_name"]
+        if cls not in {"mace_mp", "mace_off", "NequIPCalculator"}:
+            raise ValueError(f"Symmetrix Foundation does not support {cls}")
+        options = cfg.get("kwargs") or {}
+        allowed = {"model", "head"} if cls == "mace_mp" else {"model"}
+        if (
+            not isinstance(options.get("model"), str)
+            or not options["model"]
+            or set(options) - allowed
+        ):
+            raise ValueError(
+                f"'{name}' requires model and accepts only {sorted(allowed)}"
+            )
+        if cfg.get("device", "auto") not in ("auto", "cpu", "cuda"):
+            raise ValueError("Symmetrix Foundation requires auto, cpu or cuda")
+        if cfg.get("overwrite_dtype") not in (None, "float32", "float64"):
+            raise ValueError("Symmetrix Foundation requires float32 or float64")
 
     validate_elements(name, cfg)
 
@@ -378,6 +400,19 @@ def load_models(
         # Copy, as the parsed registry is cached and shared between loaded models
         cfg = deepcopy(cfg)
         validate_config(name, cfg)
+
+        if cfg.get("backend") == "symmetrix-foundation":
+            from ml_peg.models.symmetrix_foundation import FoundationCalc
+
+            loaded_models[name] = FoundationCalc(
+                class_name=cfg["class_name"],
+                device=cfg.get("device", "auto"),
+                default_dtype=cfg.get("overwrite_dtype"),
+                trained_on_dispersion=cfg["trained_on_dispersion"],
+                dispersion_kwargs=cfg.get("dispersion_kwargs", {}),
+                **cfg["kwargs"],
+            )
+            continue
 
         match cfg["class_name"]:
             case "AIMNet2ASE":

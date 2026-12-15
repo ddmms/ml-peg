@@ -1,0 +1,26 @@
+# Example CUDA runs. Set both device fields to cpu for a CPU-only installation.
+mace-mp-0b3-foundation:
+  module: mace.calculators
+  class_name: mace_mp
+  backend: symmetrix-foundation
+  datasets: [MPtrj]
+  device: cuda
+  trained_on_dispersion: false
+  dispersion_kwargs:
+    device: cuda
+  level_of_theory: PBE
+  kwargs:
+    model: medium-0b3
+
+nequip-oam-s-0p2-foundation:
+  module: nequip.integrations.ase
+  class_name: NequIPCalculator
+  backend: symmetrix-foundation
+  datasets: [MPtrj, sAlex, OMAT]
+  device: cuda
+  trained_on_dispersion: false
+  dispersion_kwargs:
+    device: cuda
+  level_of_theory: PBE
+  kwargs:
+    model: "https://zenodo.org/api/records/23472045/files/NequIP-OAM-S-0.2.nequip.zip/content"
