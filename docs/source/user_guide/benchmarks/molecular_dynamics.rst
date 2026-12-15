@@ -359,6 +359,16 @@ Benchmark speed
 Multi-day: 49 boxes × 1.2 ns (73,031 atoms in total), about 130 MACE-OFF23(M) A100
 GPU-days per model, the most expensive benchmark in this category.
 
+Each box is run as a separate job, chosen with ``--box-id`` (0 to 48), so the boxes can
+be run in parallel as a Slurm array (``#SBATCH --array=0-48``):
+
+.. code-block:: bash
+
+   pytest -v ml_peg/calcs/molecular_dynamics/binary_mixtures/calc_binary_mixtures.py \
+       --run-multi-day --models <model> --box-id $SLURM_ARRAY_TASK_ID
+
+If a job is interrupted, rerunning it continues from the last saved frame.
+
 Pre-computed runs of each model are stored in the ML-PEG S3 bucket and used by default.
 The calculation skips any model whose runs are already on S3 (pass ``--recompute`` to
 rerun it), and the analysis downloads the runs of any box that has not been run locally
