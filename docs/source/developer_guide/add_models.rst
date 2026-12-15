@@ -217,8 +217,20 @@ The common fields are:
 ``dispersion_kwargs``
    Optional settings used by ``add_d3_calculator`` when a benchmark adds a
    separate dispersion correction, i.e. when ``trained_on_dispersion`` is
-   ``false``. The correction is always a ``TorchDFTD3Calculator``, and the
-   accepted keys are:
+   ``false``. For PBE-D3(BJ) on an NVIDIA GPU, only one key is needed.
+
+   .. code-block:: yaml
+
+      dispersion_kwargs:
+        backend: nvalchemi
+
+   ``backend``
+      Defaults to ``torch-dftd`` on CPU. The optional ``nvalchemi`` backend uses
+      the real-space `NVIDIA ALCHEMI D3 kernels
+      <https://nvidia.github.io/nvalchemi-toolkit-ops/v0.6.0/modules/torch/dispersion.html>`_
+      with torch-dftd reference tables. It requires CUDA, float32, BJ damping
+      and a cutoff of at most 40 Bohr (the default). Retain any model-specific
+      ``xc`` value. See :ref:`nvalchemi-d3` for installation.
 
    ``xc``
       Functional whose published D3 damping parameters are used, e.g.

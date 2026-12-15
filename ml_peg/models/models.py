@@ -40,7 +40,7 @@ DeviceType = Literal["auto", "cpu", "cuda"]
 #: Keys read from a model's `dispersion_kwargs`. `label` is used to name
 #: dispersion-corrected models, the rest by `SumCalc.add_d3_calculator`.
 DISPERSION_KWARGS = frozenset(
-    {"device", "damping", "xc", "dtype", "cutoff", "label"},
+    {"backend", "device", "damping", "xc", "dtype", "cutoff", "label"},
 )
 
 #: Calculators that each `class_name` forwards its `**kwargs` to, whose arguments
@@ -645,7 +645,7 @@ class SumCalc:
     """
     Base class that tracks whether a model already includes dispersion corrections.
 
-    ``add_d3_calculator`` only wraps calculators with an explicit TorchDFTD3
+    ``add_d3_calculator`` only wraps calculators with an explicit D3
     correction when ``trained_on_dispersion`` is ``False``; otherwise the original
     calculator is returned untouched.
     """
@@ -673,19 +673,35 @@ class SumCalc:
             return calcs
         from ase import units
         from ase.calculators.mixing import SumCalculator
-        import torch
-        from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
         if not isinstance(calcs, list):
             calcs = [calcs]
 
-        d3_calc = TorchDFTD3Calculator(
-            device=self.dispersion_kwargs.get("device", "cpu"),
-            damping=self.dispersion_kwargs.get("damping", "bj"),
-            xc=self.dispersion_kwargs.get("xc", "pbe"),
-            dtype=getattr(torch, self.dispersion_kwargs.get("dtype", "float32")),
-            cutoff=self.dispersion_kwargs.get("cutoff", 40.0 * units.Bohr),
-        )
+        options = self.dispersion_kwargs
+        backend = options.get("backend", "torch-dftd")
+        common = {
+            "damping": options.get("damping", "bj"),
+            "xc": options.get("xc", "pbe"),
+            "cutoff": options.get("cutoff", 40.0 * units.Bohr),
+        }
+        dtype = options.get("dtype", "float32")
+        if backend == "nvalchemi":
+            from ml_peg.models.nvalchemi_d3 import NvalchemiD3
+
+            d3_calc = NvalchemiD3(
+                device=options.get("device", "cuda"), dtype=dtype, **common
+            )
+        elif backend == "torch-dftd":
+            import torch
+            from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
+
+            d3_calc = TorchDFTD3Calculator(
+                device=options.get("device", "cpu"),
+                dtype=getattr(torch, dtype),
+                **common,
+            )
+        else:
+            raise ValueError(f"Unknown D3 backend: {backend}")
         calcs.append(d3_calc)
 
         return SumCalculator(calcs)

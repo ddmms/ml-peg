@@ -183,6 +183,14 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
             f"Valid keys are: {', '.join(sorted(DISPERSION_KWARGS))}"
         )
 
+    if dispersion_kwargs.get("backend", "torch-dftd") not in (
+        "torch-dftd",
+        "nvalchemi",
+    ):
+        raise ValueError(
+            f"Unknown D3 backend for '{name}': {dispersion_kwargs['backend']}"
+        )
+
     # Named rather than inferred, as only the model knows which of its kwargs
     # select an implementation rather than what is computed
     performance_kwargs = cfg.get("performance_kwargs") or []

@@ -1,0 +1,113 @@
+"""Check optional CUDA D3 dispatch and parity with the default backend."""
+
+from __future__ import annotations
+
+import sys
+from unittest.mock import patch
+
+from ase import Atoms
+from ase.build import molecule
+from ase.calculators.emt import EMT
+from ase.units import Bohr
+import numpy as np
+import pytest
+
+from ml_peg.models.get_models import _load_models_yaml, validate_config
+from ml_peg.models.models import SumCalc
+from ml_peg.models.nvalchemi_d3 import NvalchemiD3
+
+
+def _correction(**options):
+    return SumCalc(dispersion_kwargs=options).add_d3_calculator(EMT()).mixer.calcs[1]
+
+
+def test_nvalchemi_defaults():
+    """A single registry key selects CUDA and the standard PBE-D3(BJ) settings."""
+    entry = dict(
+        _load_models_yaml()["mace-mp-0b3"], dispersion_kwargs={"backend": "nvalchemi"}
+    )
+    validate_config("example", entry)
+    with patch("ml_peg.models.nvalchemi_d3.NvalchemiD3", return_value=EMT()) as factory:
+        _correction(**entry["dispersion_kwargs"])
+        factory.assert_called_once_with(
+            device="cuda", dtype="float32", damping="bj", xc="pbe", cutoff=40 * Bohr
+        )
+    entry["dispersion_kwargs"]["backend"] = "typo"
+    with pytest.raises(ValueError, match="Unknown D3 backend"):
+        validate_config("example", entry)
+
+
+def test_optional_dependency(monkeypatch):
+    """Already corrected models need no extra packages."""
+    monkeypatch.setitem(sys.modules, "nvalchemiops.torch.interactions.dispersion", None)
+    calc = EMT()
+    model = SumCalc(
+        trained_on_dispersion=True, dispersion_kwargs={"backend": "nvalchemi"}
+    )
+    assert model.add_d3_calculator(calc) is calc
+    with pytest.raises(ImportError, match="--group nvalchemi"):
+        _correction(backend="nvalchemi")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"device": "cpu"}, {"dtype": "float64"}, {"damping": "zero"}, {"cutoff": 50.0}],
+)
+def test_invalid_options(options):
+    """Unsupported requests must not silently change the calculation."""
+    with pytest.raises(ValueError, match="nvalchemi requires"):
+        _correction(backend="nvalchemi", **options)
+
+
+def test_default_backend():
+    """An omitted backend still selects torch-dftd on CPU."""
+    pytest.importorskip("torch")
+    pytest.importorskip("torch_dftd")
+    from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
+
+    calc = _correction()
+    assert isinstance(calc, TorchDFTD3Calculator)
+    assert str(calc.device) == "cpu"
+
+
+@pytest.mark.parametrize("case", ["atom", "molecule", "bulk", "slab"])
+def test_cuda_parity(case):
+    """Compare energies, forces and periodic stresses before and after moving atoms."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch_dftd")
+    pytest.importorskip("nvalchemiops", minversion="0.3.0")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    atoms = Atoms("He") if case == "atom" else molecule("H2O")
+    if case in {"bulk", "slab"}:
+        atoms.cell = [[6, 0, 0], [1, 6, 0], [0, 0, 8]]
+        atoms.pbc = [True, True, case == "bulk"]
+        atoms.center()
+    if case == "slab":
+        atoms += Atoms("Cu", positions=[[3, 3, 1]])
+    options = {"xc": "r2scan"} if case == "bulk" else {}
+    native = _correction(device="cuda", **options)
+    fast = _correction(backend="nvalchemi", **options)
+    assert isinstance(fast, NvalchemiD3)
+    for _ in range(2):
+        np.testing.assert_allclose(
+            fast.get_forces(atoms), native.get_forces(atoms), atol=2e-5
+        )
+        assert fast.get_potential_energy(atoms) == pytest.approx(
+            native.get_potential_energy(atoms), abs=1e-5
+        )
+        if atoms.pbc.any():
+            np.testing.assert_allclose(
+                fast.get_stress(atoms), native.get_stress(atoms), atol=1e-7
+            )
+        atoms.positions[0, 0] += 0.1
+
+
+def test_no_cpu_fallback(monkeypatch):
+    """A CUDA-only request fails clearly even when the model runs on CPU."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch_dftd")
+    pytest.importorskip("nvalchemiops", minversion="0.3.0")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    with pytest.raises(RuntimeError, match="requires an available CUDA device"):
+        _correction(backend="nvalchemi")
