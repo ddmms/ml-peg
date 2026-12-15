@@ -9,11 +9,10 @@ from warnings import warn
 
 from ase import units
 from ase.io import Trajectory, write
-import kaleido
 import numpy as np
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import build_table, plot_scatter
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     clean_info,
@@ -224,10 +223,47 @@ def info(request: pytest.FixtureRequest) -> dict:
     return {key: [values[i] for i in indices] for key, values in all_info.items()}
 
 
+def plot_densities(
+    results: dict[str, list],
+    labels: list[str],
+    molalities: list[float],
+    filename: Path,
+) -> None:
+    """
+    Plot experimental and predicted densities against NaCl molality.
+
+    Parameters
+    ----------
+    results
+        Reference and model densities in concentration order.
+    labels
+        Starting-configuration labels in concentration order.
+    molalities
+        NaCl molalities in mol/kg water.
+    filename
+        Output figure JSON file.
+    """
+    plot_scatter(
+        filename=filename,
+        title="Densities",
+        x_label="NaCl molality / mol kg⁻¹ water",
+        y_label="Density / g cm⁻³",
+        show_line=True,
+        hovertemplate="<b>Molality: </b>%{x:.3f} mol/kg water<br>"
+        "<b>Density: </b>%{y:.4f} g/cm³<br>",
+    )(lambda: {name: [molalities, values] for name, values in results.items()})()
+    # The shared structure callback uses the final customdata value as its key.
+    figure = json.loads(filename.read_text())
+    for trace in figure["data"]:
+        if trace["name"] in MODELS:
+            trace["customdata"] = [[f"{trace['name']}/{label}"] for label in labels]
+    filename.write_text(json.dumps(figure))
+
+
 @pytest.fixture
 def nacl_water_density(info: dict, request: pytest.FixtureRequest) -> dict[str, list]:
     """
-    Average densities, make the standard parity plot and save app structures.
+    Average densities, plot them against molality and save app structures.
 
     Parameters
     ----------
@@ -320,26 +356,9 @@ def nacl_water_density(info: dict, request: pytest.FixtureRequest) -> dict[str, 
                 warn(f"{model_name}/{label}: {exc}", stacklevel=2)
             values.append(value)
         results[model_name] = values
-    figure_path = OUT_PATH / "figure_nacl_water_density.json"
-    # Density labels use Unicode, so the shared renderer needs no MathJax CDN.
-    kaleido.start_sync_server(mathjax=False)
-    try:
-        plot_parity(
-            filename=figure_path,
-            title="Densities",
-            x_label="Predicted density / g cm⁻³",
-            y_label="Reference density / g cm⁻³",
-            hoverdata={"Labels": labels, "Molality / mol kg⁻¹ water": molalities},
-        )(lambda: results)()
-    finally:
-        kaleido.stop_sync_server()
-    # The shared structure callback uses the final customdata value as its key.
-    figure = json.loads(figure_path.read_text())
-    for trace in figure["data"]:
-        if trace["name"] in MODELS:
-            for values, label in zip(trace["customdata"], labels, strict=True):
-                values.append(f"{trace['name']}/{label}")
-    figure_path.write_text(json.dumps(figure))
+    plot_densities(
+        results, labels, molalities, OUT_PATH / "figure_nacl_water_density.json"
+    )
     smoke = any(name.startswith("smoke-") for name in runs.values())
     info.update(
         structure_assets=assets,

@@ -63,7 +63,8 @@ dynamics and compared with experiment, following the liquid- and water-density
 benchmarks. The default run is 1 ns with a 1 fs timestep, isotropic MTK pressure
 control, 50 fs thermostat damping and 500 fs barostat damping. Actual logged
 times determine the cutoff. Missing required results make the overall MAE
-unavailable. The app uses the standard MAE/Score table and density parity plot.
+unavailable. The app uses the standard MAE/Score table and plots experimental
+and predicted densities against NaCl molality in mol/kg water.
 
 The score is 1 for MAE at or below 0.001 g/cm^3 and 0 at or above
 0.025 g/cm^3, with linear scaling between these limits. The good threshold is

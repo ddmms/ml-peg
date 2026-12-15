@@ -23,7 +23,7 @@ class NaClWaterDensityApp(BaseApp):
     """NaCl density app layout and structure callbacks."""
 
     def register_callbacks(self) -> None:
-        """Show the density parity plot and the clicked model's structure."""
+        """Show density versus molality and the clicked model's structure."""
         scatter = read_plot(
             DATA_PATH / "figure_nacl_water_density.json",
             id=f"{BENCHMARK_NAME}-figure",
