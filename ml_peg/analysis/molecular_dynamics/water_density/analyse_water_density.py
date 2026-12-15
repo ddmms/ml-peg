@@ -18,12 +18,17 @@ from ml_peg.analysis.utils.timeseries import (
 )
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
+    check_frame_count,
     get_struct_info,
     load_metrics_config,
     mae,
 )
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.molecular_dynamics.water_density.calc_water_density import (
+    LOG_INTERVAL,
+    NUM_MD_STEPS,
+)
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -32,6 +37,8 @@ D3_MODEL_NAMES = build_dispersion_name_map()
 
 INTERVAL_PS = 0.1
 EQUILIB_TIME_PS = 500
+# Frames of a finished run, including the starting frame
+N_FRAMES = NUM_MD_STEPS // LOG_INTERVAL + 1
 
 CALC_PATH = CALCS_ROOT / "molecular_dynamics" / "water_density" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "molecular_dynamics" / "water_density"
@@ -107,7 +114,8 @@ def density_estimates() -> dict[str, list[TimeSeriesEstimate]]:
     -------
     dict[str, list[TimeSeriesEstimate]]
         Density estimates for each model, in the order of ``INFO["filenames"]``.
-        All values are NaN for systems with missing or unreadable outputs.
+        All values are NaN for systems with missing, unreadable or incomplete
+        outputs.
     """
     missing = TimeSeriesEstimate(mean=nan, sem=nan, n_eff=0.0, ci_95=nan)
     estimates = {model_name: [] for model_name in MODELS}
@@ -122,10 +130,12 @@ def density_estimates() -> dict[str, list[TimeSeriesEstimate]]:
                 estimates[model_name].append(missing)
                 continue
 
-            # Zero-byte, truncated or empty trajectories raise OSError, ValueError
-            # or IndexError. Treat these as failed runs, even if the log has data
+            # Zero-byte, truncated, empty or incomplete trajectories raise OSError,
+            # ValueError or IndexError. Treat these as failed runs, even if the log
+            # has data
             try:
                 with Trajectory(traj_path) as traj:
+                    check_frame_count(traj, N_FRAMES)
                     final_frame = traj[-1]
             except (OSError, ValueError, IndexError) as err:
                 warn(
