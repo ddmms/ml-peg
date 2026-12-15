@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
+from ml_peg.analysis.utils import utils
 from ml_peg.analysis.utils.utils import (
+    THRESHOLD_DEPENDENT_KEY,
     block_estimate,
     build_dispersion_name_map,
     correlator,
+    dump_json,
+    load_metrics_config,
     mape,
     maze,
 )
@@ -133,3 +139,92 @@ def test_maze_nan_prediction():
 def test_maze_zero_stderr():
     """Test Mean Absolute Zeta Error handling zero error."""
     assert np.isnan(maze([1.0, 2.0], [1.1, 2.1], [0.1, 0.0]))
+
+
+def test_threshold_dependent_metrics(tmp_path):
+    """
+    Test only metrics declaring it are loaded as threshold-dependent.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    config_path = tmp_path / "metrics.yml"
+    config_path.write_text(
+        """
+metrics:
+  MAE:
+    good: 0.0
+    bad: 10.0
+    unit: eV
+    tooltip: Mean absolute error
+  Padded MAE:
+    good: 0.0
+    bad: 10.0
+    unit: eV
+    tooltip: Mean absolute error, padded by coverage
+    threshold_dependent: true
+"""
+    )
+
+    thresholds, _, _ = load_metrics_config(config_path)
+
+    assert THRESHOLD_DEPENDENT_KEY not in thresholds["MAE"]
+    assert thresholds["Padded MAE"][THRESHOLD_DEPENDENT_KEY] is True
+
+
+def test_dump_json(tmp_path):
+    """
+    Test data is saved, creating the directory if required.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    path = tmp_path / "new_dir" / "data.json"
+    dump_json({"a": 1}, path)
+
+    assert json.loads(path.read_text()) == {"a": 1}
+
+    dump_json({"a": 2}, path)
+
+    assert json.loads(path.read_text()) == {"a": 2}
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_dump_json_failure(tmp_path, monkeypatch):
+    """
+    Test a failed write preserves the saved file, leaving no temporary file.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    path = tmp_path / "data.json"
+    dump_json({"a": 1}, path)
+
+    def failing_dump(*args, **kwargs):
+        """
+        Fail to write data.
+
+        Parameters
+        ----------
+        *args
+            Arguments passed to `json.dump`.
+        **kwargs
+            Keyword arguments passed to `json.dump`.
+        """
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(utils.json, "dump", failing_dump)
+
+    with pytest.raises(OSError, match="No space left on device"):
+        dump_json({"a": 2}, path)
+
+    assert json.loads(path.read_text()) == {"a": 1}
+    assert list(path.parent.iterdir()) == [path]

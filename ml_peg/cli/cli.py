@@ -455,6 +455,16 @@ def run_analysis(
             ),
         ),
     ] = False,
+    metadata_only: Annotated[
+        bool,
+        Option(
+            help=(
+                "Whether to only update metadata (thresholds, weights, tooltips) of "
+                "saved tables from metrics.yml, recalculating scores without "
+                "re-running the analysis."
+            ),
+        ),
+    ] = False,
     verbose: Annotated[
         bool, Option(help="Whether to run pytest with verbose and stdout printed.")
     ] = True,
@@ -482,12 +492,27 @@ def run_analysis(
     update
         Whether to update saved tables and plots, preserving results for models not
         being analysed, rather than overwriting them. Default is `False`.
+    metadata_only
+        Whether to only update metadata of saved tables, recalculating scores without
+        re-running the analysis. Default is `False`.
     verbose
         Whether to run pytest with verbose and stdout printed. Default is `True`.
     """
     import pytest
 
     from ml_peg.analysis import ANALYSIS_ROOT
+
+    if metadata_only:
+        if test_suite != "*":
+            raise ValueError(
+                "--test-suite cannot be combined with --metadata-only. Please select "
+                "benchmarks to update using --category and --test."
+            )
+
+        from ml_peg.analysis.utils.update_metadata import update_metadata
+
+        update_metadata(category=category, test=test)
+        return
 
     options = list(ANALYSIS_ROOT.glob(f"{category}/{test}/analyse_*.py"))
     if not options:

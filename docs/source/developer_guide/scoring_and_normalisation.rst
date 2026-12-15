@@ -37,6 +37,10 @@ For developers to specify custom default weights, you can do so in the benchmark
 See :doc:`Levels of theory </developer_guide/levels_of_theory>` for the full list of accepted
 ``level_of_theory`` strings.
 
+Metrics whose values are calculated from their thresholds, rather than only scored
+against them, must also set ``threshold_dependent: true``. See
+:ref:`Benchmarks that cannot be updated on their own <metadata-only-opt-out>`.
+
 These weights are returned as part of the tuple from ``load_metrics_config``
 
 .. code-block:: python
