@@ -1,0 +1,9 @@
+implementers:
+  - name: "Niamh O'Neill"
+    github: niamhon
+contributors: []
+citations:
+  - key: liu-2009-nacl-water-density
+    bibtex_key: Liu2009NaClWaterDensity
+    role: reference_data
+    detail: Experiment (NaCl + H2O, dataset 2)

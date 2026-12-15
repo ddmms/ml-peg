@@ -1,0 +1,21 @@
+"""Configure NaCl density analysis without running new simulations."""
+
+from __future__ import annotations
+
+import pytest
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """
+    Register analysis input and averaging options.
+
+    Parameters
+    ----------
+    parser
+        Pytest command-line parser.
+    """
+    group = parser.getgroup("nacl-density-analysis")
+    group.addoption("--nacl-analysis-input-dir", default=None)
+    group.addoption("--nacl-reference-file", default=None)
+    group.addoption("--nacl-run-tag", default="latest")
+    group.addoption("--nacl-equilibration-ps", type=float, default=500.0)
