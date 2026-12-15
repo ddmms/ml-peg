@@ -33,6 +33,13 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
+# Recorded in the run log, so --skip-completed does not skip boxes only run briefly
+LOGGED_OPTIONS = ("--run-ps",)
+
 EQUILIBRATION_PS = 200.0
 PRODUCTION_PS = 1000.0
 DATA_ZIP = "binary_mixtures.zip"
