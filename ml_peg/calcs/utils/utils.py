@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import contextlib
 import os
 import pathlib
@@ -47,17 +48,20 @@ def download_s3_data(
     Path
         Path to directory containing extracted data.
     """
-    local_path = Path(BENCHMARK_DATA_DIR) / filename
 
-    local_path.parent.mkdir(parents=True, exist_ok=True)
-    with FileLock(f"{local_path}.lock"):
-        if force or not local_path.exists():
-            print(f"[download] Downloading {endpoint}/{bucket}/{key}")
-            download(key=key, filename=local_path, bucket=bucket, endpoint=endpoint)
-        else:
-            print(f"[cache] Found cached file: {local_path.name}")
+    def fetch(target: Path) -> None:
+        """
+        Save the S3 object to the staging directory.
 
-        return _extract_zip_locked(local_path, force)
+        Parameters
+        ----------
+        target
+            Temporary file to write.
+        """
+        print(f"[download] Downloading {endpoint}/{bucket}/{key}")
+        download(key=key, filename=target, bucket=bucket, endpoint=endpoint)
+
+    return _download_cached(Path(BENCHMARK_DATA_DIR) / filename, fetch, force)
 
 
 def download_github_data(filename: str, github_uri: str, force: bool = False) -> Path:
@@ -81,24 +85,63 @@ def download_github_data(filename: str, github_uri: str, force: bool = False) ->
         Path to directory containing extracted data.
     """
     uri = f"{github_uri}/{filename}"
-    local_path = Path(BENCHMARK_DATA_DIR) / filename
 
-    local_path.parent.mkdir(parents=True, exist_ok=True)
-    with FileLock(f"{local_path}.lock"):
-        if force or not local_path.exists():
-            print(f"[download] Downloading {filename} from {uri}")
-            response = requests.get(uri)
-            response.raise_for_status()
+    def fetch(target: Path) -> None:
+        """
+        Save the GitHub response to the staging directory.
 
-            # Publish only a complete file, preserving any previous download.
-            with TemporaryDirectory(dir=local_path.parent) as staging:
-                part = Path(staging) / local_path.name
-                part.write_bytes(response.content)
-                part.replace(local_path)
-        else:
-            print(f"[cache] Found cached file: {local_path.name}")
+        Parameters
+        ----------
+        target
+            Temporary file to write.
+        """
+        print(f"[download] Downloading {filename} from {uri}")
+        response = requests.get(uri)
+        response.raise_for_status()
+        target.write_bytes(response.content)
 
-        return _extract_zip_locked(local_path, force)
+    return _download_cached(Path(BENCHMARK_DATA_DIR) / filename, fetch, force)
+
+
+class _CorruptZipError(ValueError):
+    """An unreadable ZIP that can be replaced by a fresh download."""
+
+
+def _download_cached(path: Path, fetch: Callable[[Path], None], force: bool) -> Path:
+    """
+    Reuse a cached dataset or download it once under the same lock.
+
+    Parameters
+    ----------
+    path
+        Local cache file.
+    fetch
+        Download the dataset to the supplied temporary path.
+    force
+        Skip cache reuse.
+
+    Returns
+    -------
+    Path
+        Directory containing the cached data.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(f"{path}.lock"):
+        if not force and path.exists():
+            print(f"[cache] Found cached file: {path.name}")
+            try:
+                return _extract_zip_locked(path, force=False)
+            except _CorruptZipError:
+                print(f"[cache] Invalid ZIP, downloading again: {path.name}")
+
+        # Only retry a corrupt cache entry. Errors on the fresh copy propagate.
+        with TemporaryDirectory(dir=path.parent) as staging:
+            part = Path(staging) / path.name
+            fetch(part)
+            if path.suffix == ".zip" and not zipfile.is_zipfile(part):
+                raise _CorruptZipError(f"Unable to unzip file: {path}")
+            part.replace(path)
+        return _extract_zip_locked(path, force=True)
 
 
 def extract_zip(filename: Path, force: bool = False) -> Path:
@@ -182,7 +225,9 @@ def _extract_zip_locked(filename: Path, force: bool) -> Path:
             # An interrupted extraction must be retried by the next job.
             stamp.unlink(missing_ok=True)
             archive.extractall(root)
-    except (ValueError, RuntimeError, zipfile.BadZipFile) as err:
+    except zipfile.BadZipFile as err:
+        raise _CorruptZipError(f"Unable to unzip file: {filename}") from err
+    except (ValueError, RuntimeError) as err:
         raise ValueError(f"Unable to unzip file: {filename}") from err
     stamp.write_text(version)
     return root

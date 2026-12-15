@@ -154,3 +154,63 @@ def test_truncated_member(tmp_path, monkeypatch, partial):
     with patch.object(ZipFile, "extractall") as extract:
         utils.extract_zip(path)
         extract.assert_not_called()
+
+
+@pytest.mark.parametrize("source", ["s3", "github"])
+@pytest.mark.parametrize("valid", [True, False])
+def test_corrupt_cached_zip(tmp_path, monkeypatch, source, valid):
+    """Replace a broken cached ZIP once, propagating a second failure."""
+    monkeypatch.setattr(utils, "BENCHMARK_DATA_DIR", tmp_path)
+    path = tmp_path / "inputs.zip"
+    path.write_bytes(b"broken cache")
+    payload = BytesIO()
+    with ZipFile(payload, "w") as archive:
+        archive.writestr("data", "coordinates")
+    content = payload.getvalue() if valid else b"broken response"
+    if source == "s3":
+        fetch = Mock(side_effect=lambda **kw: kw["filename"].write_bytes(content))
+        monkeypatch.setattr(utils, "download", fetch)
+        args = ("inputs", path.name)
+        retrieve = utils.download_s3_data
+    else:
+        fetch = Mock(return_value=Mock(content=content))
+        monkeypatch.setattr(utils.requests, "get", fetch)
+        args = (path.name, "https://example.org")
+        retrieve = utils.download_github_data
+
+    if valid:
+        assert (retrieve(*args) / "data").read_text() == "coordinates"
+        assert retrieve(*args) == tmp_path
+    else:
+        with pytest.raises(ValueError, match="Unable to unzip"):
+            retrieve(*args)
+        assert not (tmp_path / "inputs.zip.extracted").exists()
+    fetch.assert_called_once()
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_interrupted_s3_download(tmp_path, monkeypatch, cached):
+    """Never publish partial S3 downloads, even when refreshing a raw file."""
+    monkeypatch.setattr(utils, "BENCHMARK_DATA_DIR", tmp_path)
+    path = tmp_path / "data.extxyz"
+    if cached:
+        path.write_bytes(b"original")
+
+    def interrupt(*, filename, **kwargs):
+        filename.write_bytes(b"partial")
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(utils, "download", interrupt)
+    with pytest.raises(OSError, match="interrupted"):
+        utils.download_s3_data("data", path.name, force=cached)
+    if cached:
+        assert path.read_bytes() == b"original"
+    else:
+        assert not path.exists()
+    assert not any(item.is_dir() for item in tmp_path.iterdir())
+
+    monkeypatch.setattr(
+        utils, "download", lambda **kw: kw["filename"].write_bytes(b"complete")
+    )
+    assert utils.download_s3_data("data", path.name, force=cached) == tmp_path
+    assert path.read_bytes() == b"complete"
