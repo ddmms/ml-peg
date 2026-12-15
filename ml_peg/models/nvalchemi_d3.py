@@ -45,6 +45,8 @@ class NvalchemiD3(Calculator):
             raise RuntimeError("nvalchemi D3 requires an available CUDA device")
         self._dftd3 = dftd3
         self._neighbors = neighbor_list
+
+        # Map the functional's BJ damping and scaling parameters to ALCHEMI names.
         params = get_dftd3_default_params(self.damping, self.xc)
         self.params = {
             "a1": params["rs6"],
@@ -52,11 +54,14 @@ class NvalchemiD3(Calculator):
             "s6": params["s6"],
             "s8": params["s18"],
         }
+
+        # ALCHEMI requires explicit reference data. Reuse torch-dftd's tables
+        # so both backends interpolate C6 from the same coordination numbers.
         tables = DFTD3Module(params).to(self.device)
         # torch-dftd stores (C6, CN_i, CN_j). ALCHEMI gets CN_j by symmetry.
         self.tables = {
-            "rcov": tables.rcov,
-            "r4r2": tables.r2r4,
+            "rcov": tables.rcov,  # Covalent radii for coordination numbers.
+            "r4r2": tables.r2r4,  # Atomic factors for deriving C8 from C6.
             # Missing C6 entries are -1 in torch-dftd and 0 in ALCHEMI.
             "c6ab": tables.c6ab[..., 0].clamp_min(0).contiguous(),
             "cn_ref": tables.c6ab[..., 1].contiguous(),
@@ -90,7 +95,8 @@ class NvalchemiD3(Calculator):
                 atoms.cell.complete().array[None], dtype=pos.dtype, device=self.device
             )
             pbc = torch.as_tensor(atoms.pbc, device=self.device)
-        # Size the neighbour matrix in angstroms, then convert to atomic units.
+        # Find neighbours in ASE units (Å). Only the D3 kernel needs Bohr.
+        # Integer image shifts follow the periodic axes, e.g. x and y for slabs.
         indices, counts, *shifts = self._neighbors(
             pos,
             cutoff=self.cutoff,
@@ -120,6 +126,7 @@ class NvalchemiD3(Calculator):
             "forces": result[1].cpu().numpy() * (Hartree / Bohr),
         }
         if periodic and atoms.cell.rank == 3:
+            # ASE stress is the negative virial per unit volume, in eV/Å³.
             virial = result[3].cpu().numpy().reshape(3, 3)
             self.results["stress"] = full_3x3_to_voigt_6_stress(
                 -virial * Hartree / atoms.get_volume()
