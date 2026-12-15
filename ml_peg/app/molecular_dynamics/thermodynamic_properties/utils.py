@@ -153,7 +153,6 @@ def thermodynamic_properties_app_factory(
                 benchmark_name,
                 (
                     "density",
-                    "cp",
                     "evaporation_enthalpy",
                     "compressibility",
                     "alpha",

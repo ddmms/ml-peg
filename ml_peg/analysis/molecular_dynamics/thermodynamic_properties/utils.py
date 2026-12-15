@@ -15,7 +15,6 @@ from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.thermodynamics import (
     density,
     evaporation_enthalpy,
-    heat_capacity_cp,
     isothermal_compressibility,
     thermal_expansion,
 )
@@ -31,11 +30,6 @@ PROPERTIES = {
         "reference": "exp_density",
         "title": "Density",
         "unit": "g/L",
-    },
-    "cp": {
-        "reference": "exp_cp",
-        "title": "Heat capacity at constant pressure",
-        "unit": "J/(mol K)",
     },
     "compressibility": {
         "reference": "exp_compressibility",
@@ -229,16 +223,6 @@ def analyse_liquid(
     return {
         "density": density(
             density_series,
-            block_size=block_size,
-            teq=teq,
-        ),
-        "cp": heat_capacity_cp(
-            pot_energy_series,
-            kin_energy_series,
-            volume_series,
-            temperature=temperature,
-            pressure=pressure,
-            n_molecules=n_molecules,
             block_size=block_size,
             teq=teq,
         ),

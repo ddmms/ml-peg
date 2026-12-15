@@ -55,7 +55,6 @@ get_property_results = get_property_results_factory(MODELS)
 
 # factory-generated fixtures for the parity plots
 density_results = property_fixture_factory("density", INFO, OUT_PATH, MODELS)
-cp_results = property_fixture_factory("cp", INFO, OUT_PATH, MODELS)
 evaporation_enthalpy_results = property_fixture_factory(
     "evaporation_enthalpy", INFO, OUT_PATH, MODELS
 )
@@ -76,7 +75,6 @@ detailed_results_output = detailed_results_factory(MODELS, OUT_PATH)
 def test_thermodynamic_properties_precomputed(
     metrics: dict[str, dict[str, float]],
     density_results,
-    cp_results,
     evaporation_enthalpy_results,
     compressibility_results,
     alpha_results,
@@ -91,8 +89,6 @@ def test_thermodynamic_properties_precomputed(
         Benchmark metrics for all models.
     density_results
         Density results used to generate the parity plot.
-    cp_results
-        Heat capacity results used to generate the parity plot.
     evaporation_enthalpy_results
         Evaporation enthalpy results used to generate the parity plot.
     compressibility_results

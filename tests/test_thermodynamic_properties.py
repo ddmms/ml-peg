@@ -239,17 +239,16 @@ def test_analyse_liquid(tmp_path):
 
     assert set(results) == {
         "density",
-        "cp",
         "compressibility",
         "evaporation_enthalpy",
         "alpha",
     }
+    assert set(results) == set(utils.PROPERTIES)
     for value, stderr in results.values():
         assert np.isfinite(value)
         assert np.isfinite(stderr)
 
     assert results["density"][0] == pytest.approx(807.0)
-    assert results["cp"][0] == pytest.approx(159.65888)
     assert results["compressibility"][0] == pytest.approx(0.00783511548)
     assert results["evaporation_enthalpy"][0] == pytest.approx(30.92115)
     assert results["alpha"][0] == pytest.approx(0.5519127)
@@ -335,7 +334,7 @@ def test_different_molecule_sets(tmp_path, monkeypatch):
         }
         info.update(exp_temperature=300.0, exp_pressure=1.0, n_molecules=128)
         if cas == "c":
-            del info["exp_cp"]
+            del info["exp_alpha"]
         return SimpleNamespace(info=info, get_chemical_symbols=lambda: ["C", "H"])
 
     def analyse_liquid(*, log_file_liq, **kwargs):
@@ -374,7 +373,7 @@ def test_different_molecule_sets(tmp_path, monkeypatch):
     assert density["model_b"]["label"] == ["b-liq", "c-liq"]
     assert density["model_b"]["ref"] == [20.0, 30.0]
     assert density["empty_model"]["label"] == []
-    assert np.isnan(results["cp"]["model_b"]["ref"][1])
+    assert np.isnan(results["alpha"]["model_b"]["ref"][1])
 
     aligned = utils._prepare_parity_data(results, "density", models, info["filenames"])
     np.testing.assert_allclose(aligned["ref"], [10.0, 20.0, 30.0])
@@ -390,7 +389,7 @@ def test_different_molecule_sets(tmp_path, monkeypatch):
     assert metrics["density_MAE"]["model_a"] == pytest.approx(1.5)
     assert metrics["density_MAE"]["model_b"] == pytest.approx(3.5)
     assert metrics["density_MAZE"]["model_b"] == pytest.approx(3.5)
-    assert metrics["cp_MAE"]["model_b"] == pytest.approx(3.0)
+    assert metrics["alpha_MAE"]["model_b"] == pytest.approx(3.0)
     assert np.isnan(metrics["density_MAE"]["empty_model"])
 
     # The canonical labels grow and shrink as complete sets are staged or removed.
