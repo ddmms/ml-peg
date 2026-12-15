@@ -1,4 +1,4 @@
-"""Optional Symmetrix Foundation evaluators for existing MACE and NequIP models."""
+"""Optional Symmetrix evaluators for existing MACE and NequIP models."""
 
 from __future__ import annotations
 
@@ -8,13 +8,14 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from warnings import warn
 
 from ase.calculators.calculator import Calculator, all_changes
 from filelock import FileLock
 from mlipx.nodes.generic_ase import Device
 import numpy as np
 
-from ml_peg.models import UnsupportedFoundationModelError
+from ml_peg.models import UnsupportedSymmetrixModelError
 from ml_peg.models.models import (
     Precision,
     SumCalc,
@@ -49,6 +50,8 @@ def _checkpoint(class_name: str, model: str) -> Path:
 
     from mace.calculators import foundations_models as mace
 
+    if class_name == "mace_polar":
+        return Path(mace.download_mace_polar_checkpoint(model))
     if class_name == "mace_off":
         url = mace.mace_off_urls.get(model, model)
         if not url.startswith("https://"):
@@ -78,7 +81,7 @@ def _extract(path, family, species, head):
     Returns
     -------
     dict
-        Data for the Foundation JSON file.
+        Data for the Symmetrix JSON file.
     """
     import torch
 
@@ -135,8 +138,8 @@ def _converted(path, family, species, head):
 
 
 @dataclass(eq=False)
-class _FoundationCalculator(Calculator):
-    """Specialise on first evaluation and reuse the native neighbour list."""
+class _SymmetrixCalculator(Calculator):
+    """Specialise on first evaluation and reuse the native evaluator."""
 
     implemented_properties = ["energy", "free_energy", "forces", "energies", "stress"]
 
@@ -162,9 +165,33 @@ class _FoundationCalculator(Calculator):
         """
         return {**vars(self), "_species": None, "_evaluator": None}
 
+    def check_state(self, atoms, tol=1e-15):
+        """
+        Invalidate cached Polar results when charge or spin changes.
+
+        Parameters
+        ----------
+        atoms
+            Proposed structure.
+        tol
+            ASE tolerance for structural changes.
+
+        Returns
+        -------
+        list[str]
+            Changes since the last evaluation.
+        """
+        changes = super().check_state(atoms, tol)
+        if self.family == "polar" and self.atoms is not None:
+            for key, default in (("charge", 0), ("spin", 1)):
+                if atoms.info.get(key, default) != self.atoms.info.get(key, default):
+                    changes.append("info")
+                    break
+        return changes
+
     def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
         """
-        Evaluate the current composition with its cached Foundation model.
+        Evaluate the current composition with its cached Symmetrix model.
 
         Parameters
         ----------
@@ -175,7 +202,14 @@ class _FoundationCalculator(Calculator):
         system_changes
             Structure changes since the previous call.
         """
-        from symmetrix.experimental import MACEFoundation, NequIPFoundation
+        from symmetrix import experimental
+
+        if self.family == "polar":
+            structure = atoms if atoms is not None else self.atoms
+            if not structure.pbc.all() or structure.cell.volume <= 0:
+                raise UnsupportedSymmetrixModelError(
+                    "MACEPolar requires a fully periodic cell with nonzero volume"
+                )
 
         super().calculate(atoms, properties, system_changes)
         if self._species is None or "numbers" in system_changes:
@@ -185,7 +219,12 @@ class _FoundationCalculator(Calculator):
         if species != self._species:
             # A failed load must not leave the previous composition active on retry.
             self._species = self._evaluator = None
-            cls = MACEFoundation if self.family == "mace" else NequIPFoundation
+            if self.family == "polar":
+                cls = experimental.MACEPolar
+            elif self.family == "nequip":
+                cls = experimental.NequIPFoundation
+            else:
+                cls = experimental.MACEFoundation
             try:
                 model = _converted(self.path, self.family, species, self.head)
                 self._evaluator = cls(model, device=self.device, dtype=self.dtype)
@@ -204,7 +243,7 @@ class _FoundationCalculator(Calculator):
                     or "not of a preset shape" in message
                     or "not of its preset shape" in message
                 ):
-                    raise UnsupportedFoundationModelError(
+                    raise UnsupportedSymmetrixModelError(
                         f"{self.path.name}: {exc}"
                     ) from exc
                 raise
@@ -215,8 +254,8 @@ class _FoundationCalculator(Calculator):
 
 
 @dataclass(kw_only=True)
-class FoundationCalc(SumCalc):
-    """Build a lazy Foundation calculator while retaining registry D3 settings."""
+class SymmetrixCalc(SumCalc):
+    """Build a lazy Symmetrix calculator while retaining registry D3 settings."""
 
     class_name: str
     model: str
@@ -224,14 +263,27 @@ class FoundationCalc(SumCalc):
     device: str = Device.AUTO
     default_dtype: str | None = None
 
+    @property
+    def requires_full_pbc(self) -> bool:
+        """
+        Check the periodicity requirement.
+
+        Returns
+        -------
+        bool
+            Whether this model requires periodicity in all three directions.
+        """
+        return self.class_name == "mace_polar"
+
     def get_calculator(self, *, precision: Precision) -> Calculator:
         """
-        Prepare a Symmetrix Foundation calculator.
+        Prepare a Symmetrix calculator.
 
         Parameters
         ----------
         precision
             Low selects float32 and high selects float64 unless overridden.
+            Polar on CPU always uses float64.
 
         Returns
         -------
@@ -248,6 +300,18 @@ class FoundationCalc(SumCalc):
         device = Device.resolve_auto() if self.device == Device.AUTO else self.device
         dtype = self.default_dtype or {"low": "float32", "high": "float64"}[precision]
         family = "nequip" if self.class_name == "NequIPCalculator" else "mace"
-        return _FoundationCalculator(
+        if self.requires_full_pbc:
+            family = "polar"
+            if self.device == Device.AUTO and dtype == "float64" and device == "cuda":
+                warn("Symmetrix MACEPolar uses CPU for float64", stacklevel=2)
+                device = "cpu"
+            if device == "cpu" and self.default_dtype is None:
+                dtype = "float64"
+            if (device == "cpu") != (dtype == "float64"):
+                raise ValueError(
+                    "Symmetrix MACEPolar requires float64 on CPU or "
+                    "float32/float32-mixed on CUDA"
+                )
+        return _SymmetrixCalculator(
             _checkpoint(self.class_name, self.model), family, self.head, device, dtype
         )

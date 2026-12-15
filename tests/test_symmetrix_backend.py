@@ -1,4 +1,4 @@
-"""Registry, conversion and optional parity tests for Symmetrix Foundation."""
+"""Registry, conversion and optional parity tests for Symmetrix."""
 
 from __future__ import annotations
 
@@ -15,13 +15,13 @@ import numpy as np
 import pytest
 import yaml
 
-from ml_peg.models import symmetrix_foundation as foundation
+from ml_peg.models import symmetrix_backend as backend
 from ml_peg.models.get_models import load_models, validate_config
 
 REGISTRY = yaml.safe_load(
     (Path(__file__).parents[1] / "ml_peg/models/models.yml").read_text()
 )
-BACKEND = "symmetrix-foundation"
+BACKEND = "symmetrix"
 
 
 def _model(tmp_path, name, **options):
@@ -37,10 +37,13 @@ def test_example_registry(monkeypatch):
     monkeypatch.setitem(sys.modules, "symmetrix.experimental", None)
     path = Path(__file__).parents[1] / "ml_peg/models/symmetrix.yml"
     for name, model in load_models(filepath=path).items():
-        assert isinstance(model, foundation.FoundationCalc)
-        original = REGISTRY[name.removesuffix("-foundation")]
+        assert isinstance(model, backend.SymmetrixCalc)
+        original = REGISTRY[name.removesuffix("-foundation").removesuffix("-symmetrix")]
         assert model.model == original["kwargs"]["model"]
-        assert model.dispersion_kwargs == {"device": "cuda"}
+        assert model.trained_on_dispersion == original["trained_on_dispersion"]
+        assert model.dispersion_kwargs == (
+            {} if model.trained_on_dispersion else {"device": "cuda"}
+        )
         with pytest.raises(ImportError, match="--group symmetrix"):
             model.get_calculator(precision="low")
 
@@ -49,7 +52,7 @@ def test_example_registry(monkeypatch):
     "options",
     [
         {"backend": "typo"},
-        {"class_name": "mace_polar"},
+        {"class_name": "mace_omol"},
         {"device": "cuda:1"},
         {"kwargs": {"model": "medium", "enable_cueq": True}},
         {"overwrite_dtype": "float16"},
@@ -72,11 +75,11 @@ def test_foundation_cache(tmp_path, monkeypatch, name):
     path = tmp_path / "model"
     path.write_bytes(b"first")
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(foundation, "_checkpoint", lambda *_: path)
-    monkeypatch.setattr(foundation, "version", lambda _: "1")
-    monkeypatch.setattr(foundation.Device, "resolve_auto", lambda: "cpu")
+    monkeypatch.setattr(backend, "_checkpoint", lambda *_: path)
+    monkeypatch.setattr(backend, "version", lambda _: "1")
+    monkeypatch.setattr(backend.Device, "resolve_auto", lambda: "cpu")
     extract = Mock(return_value={})
-    monkeypatch.setattr(foundation, "_extract", extract)
+    monkeypatch.setattr(backend, "_extract", extract)
     factory = Mock(side_effect=lambda *args, **kwargs: EMT())
     family = "nequip" if name.startswith("nequip") else "mace"
     cls = "NequIPFoundation" if family == "nequip" else "MACEFoundation"
@@ -112,9 +115,7 @@ def test_foundation_cache(tmp_path, monkeypatch, name):
         "model is not of a preset shape: supported shapes"
     )
     atoms.numbers[0] = 8
-    with pytest.raises(
-        foundation.UnsupportedFoundationModelError, match="preset shape"
-    ):
+    with pytest.raises(backend.UnsupportedSymmetrixModelError, match="preset shape"):
         atoms.get_forces()
     factory.side_effect = RuntimeError("CUDA out of memory")
     with pytest.raises(RuntimeError, match="CUDA out of memory") as exc:
@@ -134,10 +135,17 @@ def test_native_parity(tmp_path, precision):
     atoms = molecule("H2O")
     atoms.center(vacuum=4)
     atoms.pbc = True
-    atoms.calc = native.get_calculator(precision=precision)
+    # Native Polar FP32 loses precision when summing the large atomic energies.
+    polar = model.requires_full_pbc
+    atoms.calc = native.get_calculator(precision="high" if polar else precision)
     expected = atoms.get_potential_energy(), atoms.get_forces(), atoms.get_stress()
     atoms.calc = model.get_calculator(precision=precision)
     actual = atoms.get_potential_energy(), atoms.get_forces(), atoms.get_stress()
+    if polar:
+        assert abs(actual[0] - expected[0]) / len(atoms) < 5e-5
+        np.testing.assert_allclose(actual[1], expected[1], atol=1e-3, rtol=0)
+        np.testing.assert_allclose(actual[2], expected[2], atol=2e-5, rtol=0)
+        return
     for result, reference in zip(actual, expected, strict=True):
         np.testing.assert_allclose(result, reference, atol=1e-4, rtol=1e-4)
 
@@ -148,11 +156,74 @@ def test_backend_override_is_scoped(monkeypatch):
 
     name = "mace-mp-0b3"
     monkeypatch.setenv(BACKEND_ENV_VAR, BACKEND)
-    assert isinstance(load_models(name)[name], foundation.FoundationCalc)
+    assert isinstance(load_models(name)[name], backend.SymmetrixCalc)
     monkeypatch.setenv(BACKEND_ENV_VAR, "native")
     path = Path(__file__).parents[1] / "ml_peg/models/symmetrix.yml"
     assert not isinstance(
-        load_models(filepath=path)[name + "-foundation"], foundation.FoundationCalc
+        load_models(filepath=path)[name + "-foundation"], backend.SymmetrixCalc
     )
     monkeypatch.delenv(BACKEND_ENV_VAR)
-    assert not isinstance(load_models(name)[name], foundation.FoundationCalc)
+    assert not isinstance(load_models(name)[name], backend.SymmetrixCalc)
+
+
+@pytest.fixture
+def polar_factory(monkeypatch):
+    """Use a recording Polar evaluator without requiring compiled libraries."""
+    factory = Mock()
+    module = SimpleNamespace(MACEPolar=factory)
+    monkeypatch.setitem(sys.modules, "symmetrix", SimpleNamespace(experimental=module))
+    monkeypatch.setitem(sys.modules, "symmetrix.experimental", module)
+    monkeypatch.setattr(backend, "_checkpoint", lambda *_: Path("polar.model"))
+    monkeypatch.setattr(backend, "_converted", lambda *_: Path("polar.json"))
+    monkeypatch.setattr(backend.Device, "resolve_auto", lambda: "cuda")
+    return factory
+
+
+@pytest.mark.parametrize("size", ["s", "l"])
+def test_unsupported_polar_size(tmp_path, size):
+    """Reject sizes incompatible with the pinned exporter before loading."""
+    with pytest.raises(ValueError, match="Symmetrix does not support"):
+        _model(tmp_path, f"mace-polar-1-{size}")
+
+
+def test_polar_dispatch(tmp_path, polar_factory):
+    """Skip slabs before conversion and recalculate on charge and spin changes."""
+    model = _model(tmp_path, "mace-polar-1-m")
+    atoms = molecule("H2O")
+    atoms.center(vacuum=4)
+    atoms.calc = model.get_calculator(precision="low")
+    assert model.add_d3_calculator(atoms.calc) is atoms.calc
+    atoms.pbc = (True, True, False)
+    with pytest.raises(backend.UnsupportedSymmetrixModelError, match="fully periodic"):
+        atoms.get_potential_energy()
+    polar_factory.assert_not_called()
+    atoms.pbc = True
+    evaluator = polar_factory.return_value
+    evaluator.results = {"energy": 1.0}
+    atoms.get_potential_energy()
+    polar_factory.assert_called_once_with(
+        Path("polar.json"), device="cuda", dtype="float32"
+    )
+    atoms.get_potential_energy()
+    assert evaluator.calculate.call_count == 1
+    atoms.info["charge"] = -1
+    atoms.get_potential_energy()
+    atoms.info["spin"] = 2
+    atoms.get_potential_energy()
+    assert evaluator.calculate.call_count == 3
+    assert evaluator.calculate.call_args.args[0].info == {"charge": -1, "spin": 2}
+
+
+def test_polar_precision(tmp_path, polar_factory):
+    """Keep explicit device requests and never silently reduce precision."""
+    model = _model(tmp_path, "mace-polar-1-m")
+    with pytest.warns(UserWarning, match="CPU for float64"):
+        calc = model.get_calculator(precision="high")
+    assert (calc.device, calc.dtype) == ("cpu", "float64")
+    model.device = "cpu"
+    assert model.get_calculator(precision="low").dtype == "float64"
+    model.device = "cuda"
+    with pytest.raises(ValueError, match="float64 on CPU"):
+        model.get_calculator(precision="high")
+    model.default_dtype = "float32-mixed"
+    assert model.get_calculator(precision="low").dtype == "float32-mixed"

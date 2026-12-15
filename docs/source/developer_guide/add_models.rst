@@ -194,9 +194,11 @@ The common fields are:
 
 ``backend``
    Omit this key to use the native calculator. Setting
-   ``backend: symmetrix-foundation`` selects the experimental Foundation
-   evaluator for compatible ``mace_mp``, ``mace_off`` or ``NequIPCalculator``
-   entries. Keep ``kwargs.model`` and any MACE-MP ``kwargs.head``.
+   ``backend: symmetrix`` selects the experimental Symmetrix
+   evaluator for compatible ``mace_mp``, ``mace_off``, ``mace_polar`` or
+   ``NequIPCalculator`` entries. Polar requires ``kwargs.model: polar-1-m``
+   and full periodicity.
+   Keep ``kwargs.model`` and any MACE-MP ``kwargs.head``.
    Remove native-only options such as ``compile`` or ``enable_cueq`` and their
    ``performance_kwargs`` entries. The backend participates in the run digest
    because spline interpolation can change results. See

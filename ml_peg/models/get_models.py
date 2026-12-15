@@ -12,7 +12,7 @@ from warnings import warn
 
 import yaml
 
-from ml_peg.models import BACKEND_ENV_VAR
+from ml_peg.models import BACKEND_ENV_VAR, SYMMETRIX_BACKENDS
 
 #: Keys that may be set for a model in models.yml. Anything else would be ignored.
 MODEL_KEYS = frozenset(
@@ -147,7 +147,7 @@ def default_models_file() -> Path:
     return models.models_file
 
 
-def supports_foundation(cfg: dict[str, Any]) -> bool:
+def supports_symmetrix(cfg: dict[str, Any]) -> bool:
     """
     Check the model family before downloading a checkpoint.
 
@@ -159,7 +159,7 @@ def supports_foundation(cfg: dict[str, Any]) -> bool:
     Returns
     -------
     bool
-        Whether the family has a Foundation exporter. Custom checkpoint
+        Whether the family has a Symmetrix exporter. Custom checkpoint
         architectures are checked by Symmetrix on first evaluation.
     """
     if cfg.get("class_name") == "NequIPCalculator":
@@ -167,6 +167,9 @@ def supports_foundation(cfg: dict[str, Any]) -> bool:
         model = (cfg.get("kwargs") or {}).get("model")
         filename = str(model).removesuffix("/content").split("/")[-1]
         return not filename.lower().startswith("allegro")
+    if cfg.get("class_name") == "mace_polar":
+        # The pinned Polar exporter requires exactly two interaction blocks.
+        return (cfg.get("kwargs") or {}).get("model") == "polar-1-m"
     return cfg.get("class_name") in {"mace_mp", "mace_off"}
 
 
@@ -201,11 +204,11 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
         )
 
     if "backend" in cfg:
-        if cfg["backend"] != "symmetrix-foundation":
+        if cfg["backend"] not in SYMMETRIX_BACKENDS:
             raise ValueError(f"Unknown backend for '{name}': {cfg['backend']}")
         cls = cfg["class_name"]
-        if not supports_foundation(cfg):
-            raise ValueError(f"Symmetrix Foundation does not support {cls}")
+        if not supports_symmetrix(cfg):
+            raise ValueError(f"Symmetrix does not support {name} ({cls})")
         options = cfg.get("kwargs") or {}
         allowed = {"model", "head"} if cls == "mace_mp" else {"model"}
         if (
@@ -217,9 +220,12 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
                 f"'{name}' requires model and accepts only {sorted(allowed)}"
             )
         if cfg.get("device", "auto") not in ("auto", "cpu", "cuda"):
-            raise ValueError("Symmetrix Foundation requires auto, cpu or cuda")
-        if cfg.get("overwrite_dtype") not in (None, "float32", "float64"):
-            raise ValueError("Symmetrix Foundation requires float32 or float64")
+            raise ValueError("Symmetrix requires auto, cpu or cuda")
+        if cls == "mace_polar" and cfg.get("overwrite_dtype") == "float32-mixed":
+            if cfg.get("device") == "cpu":
+                raise ValueError("Symmetrix MACEPolar mixed precision requires CUDA")
+        elif cfg.get("overwrite_dtype") not in (None, "float32", "float64"):
+            raise ValueError("Symmetrix requires float32 or float64")
 
     validate_elements(name, cfg)
 
@@ -292,8 +298,10 @@ def _read_models_yaml(filepath: Path, backend: str | None = None) -> dict[str, A
     for cfg in registry.values():
         if backend == "native":
             cfg.pop("backend", None)
-        elif backend == "symmetrix-foundation" and supports_foundation(cfg):
-            cfg["backend"] = backend
+        elif backend in SYMMETRIX_BACKENDS and supports_symmetrix(cfg):
+            cfg["backend"] = "symmetrix"
+        elif cfg.get("backend") == "symmetrix-foundation":
+            cfg["backend"] = "symmetrix"
     return registry
 
 
@@ -437,10 +445,10 @@ def load_models(
         cfg = deepcopy(cfg)
         validate_config(name, cfg)
 
-        if cfg.get("backend") == "symmetrix-foundation":
-            from ml_peg.models.symmetrix_foundation import FoundationCalc
+        if cfg.get("backend") == "symmetrix":
+            from ml_peg.models.symmetrix_backend import SymmetrixCalc
 
-            loaded_models[name] = FoundationCalc(
+            loaded_models[name] = SymmetrixCalc(
                 class_name=cfg["class_name"],
                 device=cfg.get("device", "auto"),
                 default_dtype=cfg.get("overwrite_dtype"),

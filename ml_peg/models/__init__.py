@@ -9,6 +9,8 @@ from typing import Literal, get_args
 D3Backend = Literal["torch-dftd", "nvalchemi"]
 D3_BACKEND_ENV_VAR = "ML_PEG_D3_BACKEND"
 
+SYMMETRIX_BACKENDS = ("symmetrix", "symmetrix-foundation")
+
 # Pass calculation overrides to DVC subprocesses.
 BACKEND_ENV_VAR = "ML_PEG_BACKEND"
 MODELS_FILE_ENV_VAR = "ML_PEG_MODELS_FILE"
@@ -35,5 +37,5 @@ def d3_backend() -> str:
     return backend
 
 
-class UnsupportedFoundationModelError(RuntimeError):
-    """The Foundation exporter or evaluator rejected the model architecture."""
+class UnsupportedSymmetrixModelError(RuntimeError):
+    """Symmetrix cannot evaluate the requested checkpoint or structure."""

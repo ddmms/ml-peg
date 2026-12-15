@@ -276,7 +276,7 @@ def run_calcs(
         Option(help="Backend for added D3 corrections (default: torch-dftd)."),
     ] = None,
     backend: Annotated[
-        Literal["native", "symmetrix-foundation"] | None,
+        Literal["native", "symmetrix", "symmetrix-foundation"] | None,
         Option(help="Override the model backend. Unsupported models are skipped."),
     ] = None,
     category: Annotated[

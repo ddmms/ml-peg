@@ -97,7 +97,7 @@ def pytest_addoption(parser: Parser) -> None:
     )
     parser.addoption(
         "--backend",
-        choices=("native", "symmetrix-foundation"),
+        choices=("native", *models.SYMMETRIX_BACKENDS),
         help="Override the inference backend for this calculation.",
     )
     parser.addoption(
@@ -487,8 +487,8 @@ def pytest_runtest_call(item: Item) -> Generator[None, None, None]:
     """
     try:
         yield
-    except models.UnsupportedFoundationModelError as exc:
-        skip(f"Symmetrix Foundation cannot run {item.name}: {exc}")
+    except models.UnsupportedSymmetrixModelError as exc:
+        skip(f"Symmetrix cannot run {item.name}: {exc}")
 
 
 def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
@@ -508,21 +508,19 @@ def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     skip_multi_day = mark.skip(reason="need --run-multi-day option to run")
     resuming = config.getoption("--skip-completed")
     unsupported = set()
-    if config.getoption("--backend") == "symmetrix-foundation":
-        from ml_peg.models.get_models import _load_models_yaml, supports_foundation
+    if config.getoption("--backend") in models.SYMMETRIX_BACKENDS:
+        from ml_peg.models.get_models import _load_models_yaml, supports_symmetrix
 
         unsupported = {
             name
             for name, cfg in _load_models_yaml().items()
-            if not supports_foundation(cfg)
+            if not supports_symmetrix(cfg)
         }
     for item in items:
         if unsupported and hasattr(item, "callspec"):
             name = _model_name(item.callspec.params)
             if name in unsupported:
-                item.add_marker(
-                    mark.skip(reason=f"Symmetrix Foundation does not support {name}")
-                )
+                item.add_marker(mark.skip(reason=f"Symmetrix does not support {name}"))
                 continue
         # Checked first, as a completed calculation is worth skipping whatever
         # speed tier it belongs to
