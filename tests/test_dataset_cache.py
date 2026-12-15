@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -87,3 +88,48 @@ def test_direct_and_s3_extraction(tmp_path, monkeypatch):
     (tmp_path / "data").write_text("modified")
     utils.extract_zip(path, force=True)
     assert (tmp_path / "data").read_text() == "replacement"
+
+
+def test_shared_github_cache(tmp_path, monkeypatch):
+    """Concurrent GitHub callers download and extract only once."""
+    monkeypatch.setattr(utils, "BENCHMARK_DATA_DIR", tmp_path)
+    payload = BytesIO()
+    with ZipFile(payload, "w") as archive:
+        archive.writestr("data", "coordinates")
+    get = Mock(return_value=Mock(content=payload.getvalue()))
+    monkeypatch.setattr(utils.requests, "get", get)
+
+    def read_input(_):
+        root = utils.download_github_data("nested/inputs.zip", "https://example.org")
+        return (root / "data").read_text()
+
+    with (
+        patch.object(
+            ZipFile, "extractall", autospec=True, side_effect=ZipFile.extractall
+        ) as extract,
+        ThreadPoolExecutor(max_workers=8) as pool,
+    ):
+        assert list(pool.map(read_input, range(16))) == ["coordinates"] * 16
+        assert get.call_count == extract.call_count == 1
+        utils.download_github_data(
+            "nested/inputs.zip", "https://example.org", force=True
+        )
+        assert get.call_count == extract.call_count == 2
+
+
+def test_interrupted_github_refresh(tmp_path, monkeypatch):
+    """A failed write preserves the previous file and cleans up partial data."""
+    monkeypatch.setattr(utils, "BENCHMARK_DATA_DIR", tmp_path)
+    monkeypatch.setattr(utils.requests, "get", Mock(return_value=Mock(content=b"new")))
+    path = tmp_path / "data.extxyz"
+    path.write_text("original")
+
+    def interrupt(target, data):
+        target.write_text("partial")
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(Path, "write_bytes", interrupt)
+    with pytest.raises(OSError, match="interrupted"):
+        utils.download_github_data(path.name, "https://example.org", force=True)
+    assert path.read_text() == "original"
+    assert not any(item.is_dir() for item in tmp_path.iterdir())

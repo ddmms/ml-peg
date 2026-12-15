@@ -6,6 +6,7 @@ import contextlib
 import os
 import pathlib
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import zipfile
 
 from filelock import FileLock
@@ -81,22 +82,22 @@ def download_github_data(filename: str, github_uri: str, force: bool = False) ->
     uri = f"{github_uri}/{filename}"
     local_path = Path(BENCHMARK_DATA_DIR) / filename
 
-    # Download file if not already cached or if force is True
-    if force or not local_path.exists():
-        print(f"[download] Downloading {filename} from {uri}")
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(f"{local_path}.lock"):
+        if force or not local_path.exists():
+            print(f"[download] Downloading {filename} from {uri}")
+            response = requests.get(uri)
+            response.raise_for_status()
 
-        response = requests.get(uri)
-        response.raise_for_status()
-        local_path.parent.mkdir(parents=True, exist_ok=True)
+            # Publish only a complete file, preserving any previous download.
+            with TemporaryDirectory(dir=local_path.parent) as staging:
+                part = Path(staging) / local_path.name
+                part.write_bytes(response.content)
+                part.replace(local_path)
+        else:
+            print(f"[cache] Found cached file: {local_path.name}")
 
-        with open(local_path, "wb") as f_out:
-            f_out.write(response.content)
-
-    else:
-        print(f"[cache] Found cached file: {local_path.name}")
-
-    # Extract contents if necessary and return path
-    return extract_zip(local_path, force=force)
+        return _extract_zip_locked(local_path, force)
 
 
 def extract_zip(filename: Path, force: bool = False) -> Path:
