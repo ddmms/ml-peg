@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import csv
 from functools import cache
+import logging
 import os
 from pathlib import Path
+import time
 from typing import Any, NamedTuple
 
 from ase import Atoms, units
@@ -53,6 +55,7 @@ PDAMP = 500 * units.fs  # barostat time constant
 PRECISION = "low"  # ASE calculator precision
 LOG_INTERVAL = 100  # steps between scalar CSV rows
 TRAJ_INTERVAL = 10000  # steps between saved frames (restart points)
+PROGRESS_INTERVAL = 1000  # steps between progress messages
 PRESSURE_EV_PER_A3 = constants.atm * units.Pascal
 # Converts from ASE units (amu/Å³) by multiplication
 AMU_PER_A3_TO_G_PER_CM3 = (constants.centi * units.m) ** 3 / (
@@ -243,6 +246,20 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
             traj.write(atoms)
 
     total_steps = round(run_ps * PS / TIMESTEP)
+    start_time = time.time()
+
+    def log_progress() -> None:
+        """Log progress, with the walltime since this job started or restarted."""
+        if is_restart_step():
+            return
+        logging.info(
+            f"step: {dyn.nsteps}/{total_steps}  "
+            f"t: {dyn.nsteps * TIMESTEP / PS:.3f} ps  "
+            f"Walltime: {time.time() - start_time:.1f} s  "
+            f"T: {atoms.get_temperature():.1f} K  "
+            f"density: {get_density_g_cm3(atoms):.3f} g/cm^3"
+        )
+
     with (
         open(csv_path, "a", newline="") as handle,
         Trajectory(traj_path, "a", atoms) as traj,
@@ -250,6 +267,7 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
         writer = csv.writer(handle)
         dyn.attach(log_scalars, interval=LOG_INTERVAL)
         dyn.attach(save_frame, interval=TRAJ_INTERVAL)
+        dyn.attach(log_progress, interval=PROGRESS_INTERVAL)
         dyn.run(steps=total_steps - nsteps)
 
 
@@ -304,6 +322,13 @@ def test_binary_mixtures(
     calc = model.add_d3_calculator(calc)
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        format="%(message)s",
+        level=logging.INFO,
+        filename=out_dir / f"{box_path.stem}.log",
+        filemode="a",
+        force=True,
+    )
 
     atoms = read(box_path)
     assert atoms.pbc.all(), f"{box_path.name} is not periodic"

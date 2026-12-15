@@ -38,9 +38,14 @@ pytest -v ml_peg/calcs/molecular_dynamics/binary_mixtures/calc_binary_mixtures.p
 ```
 
 This writes `outputs/<model>/<box_id>.csv` (scalars every 100 fs) and
-`<box_id>.traj` (frames every 10 ps). A model whose runs are already on S3 (see
-below) is skipped, unless it already has local outputs or `--recompute` is
-passed.
+`<box_id>.traj` (frames every 10 ps), and logs progress every 1 ps to
+`<box_id>.log`. A model whose runs are already on S3 (see below) is skipped,
+unless it already has local outputs or `--recompute` is passed.
+
+A rerun always continues from existing local outputs, even with `--recompute`,
+and runs no more MD if the box is already complete. To run a box from scratch,
+e.g. after changing the model or its settings, first delete its `.csv` and
+`.traj` files from `outputs/<model>/`.
 
 When all 49 boxes are complete, zip the model's output directory (about
 0.7 GB), so that others can analyse it without rerunning the MD:
