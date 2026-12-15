@@ -695,8 +695,18 @@ class SumCalc:
             import torch
             from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
+            device = getattr(self, "device", None)
+            if (
+                isinstance(self, SO3LRCalc)
+                and device
+                and device.partition(":")[0] == "gpu"
+            ):
+                device = device.replace("gpu", "cuda", 1)
+            device = options.get("device", device)
             d3_calc = TorchDFTD3Calculator(
-                device=options.get("device", "cpu"),
+                device=Device.resolve_auto()
+                if device == Device.AUTO
+                else device or "cpu",
                 dtype=getattr(torch, dtype),
                 **common,
             )

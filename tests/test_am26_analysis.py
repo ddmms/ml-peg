@@ -90,6 +90,8 @@ def memory_files(monkeypatch):
     original_glob = Path.glob
     original_mkdir = Path.mkdir
     original_is_file = Path.is_file
+    original_replace = Path.replace
+    original_unlink = Path.unlink
 
     def is_virtual(path):
         return isinstance(path, (str, Path)) and Path(path).is_relative_to(root)
@@ -137,11 +139,28 @@ def memory_files(monkeypatch):
             return None
         return original_mkdir(path, *args, **kwargs)
 
+    def replace(path, target):
+        if is_virtual(path):
+            if path not in files:
+                raise FileNotFoundError(path)
+            files[Path(target)] = files.pop(path)
+            return Path(target)
+        return original_replace(path, target)
+
+    def unlink(path, missing_ok=False):
+        if is_virtual(path):
+            if files.pop(path, None) is None and not missing_ok:
+                raise FileNotFoundError(path)
+            return None
+        return original_unlink(path, missing_ok=missing_ok)
+
     monkeypatch.setattr(builtins, "open", opening)
     monkeypatch.setattr(io, "open", opening)
     monkeypatch.setattr(Path, "exists", exists)
     monkeypatch.setattr(Path, "glob", glob)
     monkeypatch.setattr(Path, "mkdir", mkdir)
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", unlink)
     monkeypatch.setattr(
         Path, "is_file", lambda p: p in files if is_virtual(p) else original_is_file(p)
     )

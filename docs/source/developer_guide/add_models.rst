@@ -225,8 +225,9 @@ The common fields are:
         backend: nvalchemi
 
    ``backend``
-      Defaults to ``torch-dftd`` on CPU. The optional ``nvalchemi`` backend uses
-      the real-space `NVIDIA ALCHEMI D3 kernels
+      The default backend, ``torch-dftd``, follows the model device unless
+      overridden. It uses CPU if the model has no device. The optional
+      ``nvalchemi`` backend uses the real-space `NVIDIA ALCHEMI D3 kernels
       <https://nvidia.github.io/nvalchemi-toolkit-ops/v0.6.0/modules/torch/dispersion.html>`_
       with torch-dftd reference tables. It requires CUDA, float32, BJ damping
       and a cutoff of at most 40 Bohr (the default). Retain any model-specific

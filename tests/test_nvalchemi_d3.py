@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from ml_peg.models.get_models import _load_models_yaml, validate_config
-from ml_peg.models.models import SumCalc
+from ml_peg.models.models import NequIPCalc, SumCalc
 from ml_peg.models.nvalchemi_d3 import NvalchemiD3
 
 
@@ -28,7 +28,8 @@ def test_nvalchemi_defaults():
     )
     validate_config("example", entry)
     with patch("ml_peg.models.nvalchemi_d3.NvalchemiD3", return_value=EMT()) as factory:
-        _correction(**entry["dispersion_kwargs"])
+        model = NequIPCalc(device="cpu", dispersion_kwargs=entry["dispersion_kwargs"])
+        model.add_d3_calculator(EMT())
         factory.assert_called_once_with(
             device="cuda", dtype="float32", damping="bj", xc="pbe", cutoff=40 * Bohr
         )
