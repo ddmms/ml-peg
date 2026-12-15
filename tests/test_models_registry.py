@@ -196,16 +196,19 @@ def test_device_is_set_where_supported(name: str):
 
 
 @pytest.mark.parametrize(
-    "device, override, expected",
+    "model, expected",
     [
-        ("auto", {}, "cuda"),
-        ("cpu", {}, "cpu"),
-        (None, {}, "cpu"),
-        ("cuda", {"device": "cpu"}, "cpu"),
-        ("cuda:1", {}, "cuda:1"),
+        (NequIPCalc(device="auto"), "cuda"),
+        (NequIPCalc(device="cpu"), "cpu"),
+        (NequIPCalc(device=None), "cpu"),
+        (NequIPCalc(device="cuda", dispersion_kwargs={"device": "cpu"}), "cpu"),
+        (NequIPCalc(device="cuda:1"), "cuda:1"),
+        (SO3LRCalc(device="gpu"), "cuda"),
+        (SO3LRCalc(device="gpu:1"), "cuda:1"),
+        (SO3LRCalc(device="gpu:1", dispersion_kwargs={"device": "cpu"}), "cpu"),
     ],
 )
-def test_d3_device(monkeypatch, device, override, expected):
+def test_d3_device(monkeypatch, model, expected):
     """D3 follows the model device unless explicitly overridden."""
     from unittest.mock import Mock
 
@@ -218,6 +221,5 @@ def test_d3_device(monkeypatch, device, override, expected):
         d3,
     )
     monkeypatch.setattr("ml_peg.models.models.Device.resolve_auto", lambda: "cuda")
-    model = NequIPCalc(device=device, dispersion_kwargs=override)
     model.add_d3_calculator(EMT())
     assert d3.call_args.kwargs["device"] == expected

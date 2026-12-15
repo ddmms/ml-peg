@@ -679,7 +679,10 @@ class SumCalc:
         if not isinstance(calcs, list):
             calcs = [calcs]
 
-        device = self.dispersion_kwargs.get("device", getattr(self, "device", None))
+        device = getattr(self, "device", None)
+        if isinstance(self, SO3LRCalc) and device and device.partition(":")[0] == "gpu":
+            device = device.replace("gpu", "cuda", 1)
+        device = self.dispersion_kwargs.get("device", device)
         d3_calc = TorchDFTD3Calculator(
             device=Device.resolve_auto() if device == Device.AUTO else device or "cpu",
             damping=self.dispersion_kwargs.get("damping", "bj"),
