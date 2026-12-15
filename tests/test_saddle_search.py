@@ -202,6 +202,19 @@ def _note_start_then_finish(started: str, finished: str) -> None:
     Path(finished).touch()
 
 
+def _note_pid_then_leave_a_thread_running(pid_file: str) -> None:
+    """
+    Write this process's ID to ``pid_file``, then leave a thread running.
+
+    Parameters
+    ----------
+    pid_file
+        File to write the process ID to.
+    """
+    Path(pid_file).write_text(str(os.getpid()))
+    _leave_a_thread_running()
+
+
 def test_a_search_in_a_fresh_process_leaves_this_one_alone(tmp_path: Path) -> None:
     """
     A search run in a fresh process reports back, and Sella never comes here.
@@ -324,6 +337,63 @@ def test_a_fresh_process_ends_with_this_one(tmp_path: Path, stop: int) -> None:
     # Long enough for an orphaned process to have finished.
     time.sleep(5)
     assert not finished.exists()
+
+
+def test_a_fresh_process_is_killed_if_this_one_is_interrupted_waiting_for_it(
+    tmp_path: Path,
+) -> None:
+    """
+    A fresh process is killed if this one is interrupted while it waits for it.
+
+    The fresh process has reported back but does not end, and this one is
+    interrupted while it gives it time to. Left alive, it would keep this one
+    from exiting, each waiting for the other to end.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    pid_file = tmp_path / "pid"
+    code = "\n".join(
+        [
+            # Python's own handler, which a shell starting this session in the
+            # background may have left ignoring interrupts.
+            "import signal",
+            "signal.signal(signal.SIGINT, signal.default_int_handler)",
+            "import sys",
+            f"sys.path.insert(0, {str(Path(__file__).parent)!r})",
+            "import test_saddle_search as tests",
+            "tests.calc._run_in_fresh_process(",
+            f"    tests._note_pid_then_leave_a_thread_running, {str(pid_file)!r}",
+            ")",
+        ]
+    )
+    parent = subprocess.Popen(
+        [sys.executable, "-P", "-c", code], stderr=subprocess.PIPE, text=True
+    )
+    fresh = None
+    try:
+        deadline = time.monotonic() + 60
+        while not pid_file.exists() or not pid_file.read_text():
+            assert time.monotonic() < deadline, "the fresh process never started"
+            time.sleep(0.1)
+        fresh = int(pid_file.read_text())
+        # Long enough for the report to have arrived, so that this one waits
+        # for the fresh process to end.
+        time.sleep(2)
+        parent.send_signal(signal.SIGINT)
+        _, errors = parent.communicate(timeout=30)
+        assert "KeyboardInterrupt" in errors
+        with pytest.raises(ProcessLookupError):
+            os.kill(fresh, 0)
+    finally:
+        parent.kill()
+        if fresh is not None:
+            try:
+                os.kill(fresh, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def test_the_benchmark_searches_in_a_fresh_process(

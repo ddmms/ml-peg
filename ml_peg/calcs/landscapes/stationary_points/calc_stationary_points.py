@@ -678,9 +678,13 @@ def _run_in_fresh_process(function: Callable[..., Any], *args: Any) -> Any:
         raise
     finally:
         receiver.close()
-        process.join(timeout=FRESH_PROCESS_EXIT_WAIT)
-        process.kill()
-        process.join()
+        try:
+            process.join(timeout=FRESH_PROCESS_EXIT_WAIT)
+        finally:
+            # Also if this one is interrupted while it waits: left alive, the
+            # fresh process would keep it from exiting.
+            process.kill()
+            process.join()
     for message, category, filename, lineno in caught:
         warn_explicit(message, category, filename, lineno)
     if error is not None:
