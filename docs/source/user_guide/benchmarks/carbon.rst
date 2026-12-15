@@ -14,6 +14,11 @@ used to validate GAP-20. All three benchmarks share one reference dataset:
 A D3 dispersion correction is added to models not already trained with dispersion
 corrections.
 
+The GAP-20 data and D3 correction described above apply only to the lattice
+parameter, surface energy and nanotube formation energy benchmarks.
+The pathway energetics benchmark uses a separate dataset and applies no
+D3 correction.
+
 Lattice parameters
 ==================
 
@@ -169,3 +174,73 @@ Data availability
 
 Monkhorst-Pack k-point grids: 1×1×8 for all 20 nanotubes, 3×3×3 for the graphene
 reference. Every nanotube reference INCAR uses ``NSW = 1`` (single point).
+
+Pathway energetics
+==================
+
+Summary
+-------
+
+This benchmark uses a separate set of structures and r²SCAN reference
+energies. It adds no D3 correction to the models.
+
+Two pathways connect graphite to diamond in an eight-atom periodic cell.
+The single-step pathway involves one transition state, while the two-step
+pathway involves two transition states separated by an intermediate minimum.
+
+The minima and transition states were located on the MACE energy landscape.
+Each MLIP and the DFT reference calculation use the same fixed atomic
+positions and cell vectors. Lines in the plots connect the sampled structures.
+The transition states have not been optimised with DFT.
+
+Metrics
+-------
+
+Both metrics report mean absolute errors (MAEs) in meV/atom.
+
+1. Relative energy MAE
+
+Each method uses its own graphite energy as the reference. The MAE compares
+MLIP and DFT relative energies for the three transition states, the intermediate
+minimum and diamond. The shared diamond endpoint is counted once.
+
+2. Stepwise energy difference MAE
+
+For each forward step, the energy difference between the transition-state
+geometry and its preceding minimum is calculated. The MAE compares these
+energy differences between the MLIP and DFT across all three steps.
+
+Computational cost
+------------------
+
+Six single-point calculations per model, each with eight atoms. A local
+run with ``mace-matpes-r2scan`` took about four seconds on an Apple silicon Mac.
+
+Data availability
+-----------------
+
+The structures in ``structures.extxyz`` come from the 0 GPa MACE database of
+Neuman et al., *J. Phys. Chem. Lett.* **17**, 11747–11753 (2026).
+https://doi.org/10.1021/acs.jpclett.6c02357
+
+In the data files and plots, M and TS denote minima and transition states,
+respectively, with numerical indices corresponding to their identifiers
+in the original database.
+
+* Single-step pathway: ``M121 → TS251 → M17``
+* Two-step pathway: ``M121 → TS253 → M119 → TS133 → M17``
+
+M121 and M17 correspond to graphite and diamond, respectively, and M119
+is the intermediate minimum.
+
+The reference energies in ``reference_1280.json`` are the estimated 0 K
+energies from spin-polarised CASTEP 25.12 calculations with r²SCAN, NCP19
+pseudopotentials, a 1280 eV plane-wave cutoff and 0.05 eV Gaussian smearing.
+The Monkhorst-Pack grids were 12×8×4 (M121), 11×8×6 (TS251), 9×9×8 (TS253
+and M119) and 8×8×8 (TS133 and M17).
+
+Tool and computational resource disclosure
+------------------------------------------
+
+The DFT calculations ran on the Pat cluster in the Department of Chemistry
+at the University of Cambridge.
