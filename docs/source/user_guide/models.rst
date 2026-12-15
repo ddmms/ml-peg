@@ -47,9 +47,3 @@ entry, keeping any existing functional setting such as ``xc: r2scan``.
 
    dispersion_kwargs:
      backend: nvalchemi
-
-Pass that registry to ``ml_peg calc --models-file``. This option selects
-CUDA for D3 independently of the model device. It requires a CUDA GPU and
-uses float32 D3(BJ) with a default cutoff of 40 Bohr. The first evaluation
-can take longer while Warp compiles the kernels. UPET pins an older
-ALCHEMI release. Models trained with dispersion receive no additional D3.
