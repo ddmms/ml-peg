@@ -24,6 +24,7 @@ from ml_peg.analysis.utils.periodic_table import (
     PERIODIC_TABLE_POSITIONS,
     PERIODIC_TABLE_ROWS,
 )
+from ml_peg.analysis.utils.run_log import logged_configs, model_run_states
 from ml_peg.analysis.utils.utils import (
     DENSITY_GRID_SIZE,
     DENSITY_MAX_POINTS_PER_CELL,
@@ -44,7 +45,7 @@ def plot_parity(
     title: str | None = None,
     x_label: str | None = None,
     y_label: str | None = None,
-    hoverdata: dict | None = None,
+    hoverdata: dict | Callable[[], dict] | None = None,
     filename: str = "parity.json",
     symbol_by: list | None = None,
     symbol_labels: dict[str, str] | None = None,
@@ -66,7 +67,9 @@ def plot_parity(
     y_label
         Label for the predicted (y) axis. Default is `None`.
     hoverdata
-        Hover data dictionary. Default is `{}`.
+        Hover data dictionary, or a callable returning one, called when the plot is
+        built. Pass a callable to defer reading calculation outputs until then, so
+        the module can be imported without them. Default is `{}`.
     filename
         Filename to save plot as JSON. Default is "parity.json".
     symbol_by
@@ -128,11 +131,13 @@ def plot_parity(
 
             hovertemplate = "<b>Ref: </b>%{x}<br>" + "<b>Pred: </b>%{y}<br>"
 
+            hover = hoverdata() if callable(hoverdata) else hoverdata
+
             customdata = []
-            if hoverdata:
-                for i, key in enumerate(hoverdata):
+            if hover:
+                for i, key in enumerate(hover):
                     hovertemplate += f"<b>{key}: </b>%{{customdata[{i}]}}<br>"
-                customdata = list(zip(*hoverdata.values(), strict=True))
+                customdata = list(zip(*hover.values(), strict=True))
 
             fig = go.Figure()
             marker_kwargs = {}
@@ -1992,6 +1997,66 @@ def warn_dropped_models(dropped_models: Iterable[str], filename: str | Path) -> 
     )
 
 
+def _is_missing(value: Any) -> bool:
+    """
+    Check whether a table value is a placeholder for a missing result.
+
+    Parameters
+    ----------
+    value
+        Value to check.
+
+    Returns
+    -------
+    bool
+        Whether the value is `None` or NaN.
+    """
+    return value is None or (isinstance(value, float) and np.isnan(value))
+
+
+def warn_unused_results(
+    metrics_data: list[dict[str, Any]],
+    run_states: dict[str, dict[str, str]],
+    filename: str | Path,
+) -> None:
+    """
+    Warn that a model's completed calculations produced nothing for a table.
+
+    Analyses fill in a placeholder for every file they cannot read, so a model
+    whose outputs are missing or unreadable is otherwise silently blank. Only
+    models logged as having completed are reported, as a model that failed, or was
+    never run, is expected to have no results.
+
+    Parameters
+    ----------
+    metrics_data
+        Table rows built for each model.
+    run_states
+        State of each model's calculations, keyed by model name.
+    filename
+        Filename of the table being written.
+    """
+    unused = sorted(
+        str(row["id"])
+        for row in metrics_data
+        if run_states.get(str(row["id"]), {}).get("state") == "completed"
+        and all(
+            _is_missing(value)
+            for key, value in row.items()
+            if key not in ("MLIP", "id")
+        )
+    )
+    if not unused:
+        return
+
+    warnings.warn(
+        f"Calculations completed for {', '.join(unused)}, but produced no results "
+        f"for {filename}. Their outputs may be missing, unreadable, or named "
+        "differently than the analysis expects.",
+        stacklevel=3,
+    )
+
+
 def order_models(model_data: dict[str, Any]) -> dict[str, Any]:
     """
     Order models to match the model registry, keeping unrecognised models last.
@@ -2421,6 +2486,7 @@ def build_table(
     normalizer: Callable[[float, float, float], float] | None = None,
     weights: dict[str, float] | None = None,
     mlip_name_map: dict[str, str] | None = None,
+    calc_path: Path | str | None = None,
 ) -> Callable:
     """
     Build DataTable, including optional metric normalisation.
@@ -2450,6 +2516,9 @@ def build_table(
         Optional mapping of model identifier -> display name. Use this to annotate
         table rows (e.g. append a suffix) without changing the underlying model
         configuration metadata.
+    calc_path
+        Output directory of the benchmark's calculations, to read run states from.
+        Default is `None`, reading ``CALC_PATH`` from the decorated function's module.
 
     Returns
     -------
@@ -2524,6 +2593,13 @@ def build_table(
             # Get all models (including those without results for this benchmark)
             mlips = tuple(get_model_names())
 
+            states_path = (
+                func.__globals__.get("CALC_PATH") if calc_path is None else calc_path
+            )
+            run_states = (
+                model_run_states(states_path, mlips) if states_path is not None else {}
+            )
+
             name_map = mlip_name_map if mlip_name_map else {}
             display_names = {mlip: name_map.get(mlip, mlip) for mlip in mlips}
             display_values = list(display_names.values())
@@ -2559,6 +2635,8 @@ def build_table(
                 row_data["id"] = mlip
                 metrics_data.append(row_data)
 
+            warn_unused_results(metrics_data, run_states, filename)
+
             summary_tooltips = {
                 "MLIP": "Model identifier, hover for configuration details.",
             }
@@ -2592,8 +2670,15 @@ def build_table(
 
             model_configs, model_levels = load_model_configs(mlips)
 
+            # What a model was run with, rather than what it is defined as now, so
+            # that the settings reported beside a result are the ones that produced
+            # it. Models with no logged configuration keep the current definition
+            recorded = (
+                logged_configs(states_path, mlips) if states_path is not None else {}
+            )
             model_configs = {
-                display_names[name]: config for name, config in model_configs.items()
+                display_names[name]: recorded.get(name) or config
+                for name, config in model_configs.items()
             }
             model_levels = {
                 display_names[name]: level for name, level in model_levels.items()
@@ -2625,6 +2710,7 @@ def build_table(
                         "metric_levels_of_theory": metric_levels,
                         "model_configs": model_configs,
                         "model_name_map": model_name_map,
+                        "model_run_states": run_states,
                     },
                     fp,
                 )

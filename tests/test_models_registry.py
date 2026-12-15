@@ -18,6 +18,7 @@ from ml_peg.models.models import (
     NequIPCalc,
     OrbCalc,
     SevenNetCalc,
+    SO3LRCalc,
     TaceCalc,
     TorchMDNetCalc,
     UPETCalc,
@@ -39,6 +40,7 @@ WRAPPERS = {
     "MatterSimCalculator": MatterSimCalc,
     "UPETCalculator": UPETCalc,
     "SevenNetCalculator": SevenNetCalc,
+    "So3lrCalculator": SO3LRCalc,
     "TACEAseCalc": TaceCalc,
     "TMDNETCalculator": TorchMDNetCalc,
     "MLFFCalculator": VivaceCalc,
@@ -87,6 +89,21 @@ def test_resolvable_coverage_accepted():
         "example",
         BASE_CONFIG
         | {"datasets": ["MPtrj"], "additional_supported_elements": ["No", "Lr"]},
+    )
+
+
+def test_performance_kwargs_must_be_set():
+    """A performance kwarg that is not set would silently be hashed instead."""
+    with pytest.raises(ValueError, match="performance_kwargs it does not set"):
+        validate_config(
+            "example",
+            BASE_CONFIG | {"kwargs": {"model": "x"}, "performance_kwargs": ["enable"]},
+        )
+
+    validate_config(
+        "example",
+        BASE_CONFIG
+        | {"kwargs": {"model": "x", "enable": True}, "performance_kwargs": ["enable"]},
     )
 
 
@@ -149,7 +166,12 @@ def test_unknown_precision_rejected():
 
 #: Wrappers that apply the configured device themselves, rather than passing it to
 #: the calculator they build, so it need not be an argument of that calculator.
-DEVICE_HANDLED_BY_WRAPPER = ("ORBCalculator", "FAIRChemCalculator", "MLFFCalculator")
+DEVICE_HANDLED_BY_WRAPPER = (
+    "ORBCalculator",
+    "FAIRChemCalculator",
+    "MLFFCalculator",
+    "So3lrCalculator",
+)
 
 
 @pytest.mark.parametrize("name", REGISTRY)

@@ -21,6 +21,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # The rotations form a single cumulative walk through orientation space: each
 # step composes a rotation onto the previous orientation, so the relative
 # rotation between successive frames is exactly the step applied. Successive

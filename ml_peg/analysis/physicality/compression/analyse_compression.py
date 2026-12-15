@@ -15,6 +15,7 @@ import pytest
 from scipy.signal import find_peaks
 
 from ml_peg.analysis.utils.decorators import build_table
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -384,7 +385,7 @@ def _load_structure_data() -> dict[str, pd.DataFrame]:
         Mapping of model name to curve dataframe.
     """
     structure_data: dict[str, pd.DataFrame] = {}
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dataframe = load_model_data(model_name)
         if not model_dataframe.empty:
             structure_data[model_name] = model_dataframe
