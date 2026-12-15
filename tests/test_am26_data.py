@@ -61,7 +61,9 @@ def test_existing_github_helper_caches_and_accepts_correct_checksum(cached_refer
     assert path == root / "cache/am26.extxyz"
     assert path.read_bytes() == payload
     assert data.get_reference_path() == path
-    getter.assert_called_once_with(f"{data.REFERENCE_URI}/am26.extxyz")
+    getter.assert_called_once_with(
+        f"{data.REFERENCE_URI}/am26.extxyz", timeout=(10, 120)
+    )
     getter.return_value.raise_for_status.assert_called_once()
 
 

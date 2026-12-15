@@ -9,7 +9,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
+from filelock import FileLock
 import pytest
+from requests import ReadTimeout
 
 from ml_peg.calcs.utils import utils
 
@@ -116,6 +118,24 @@ def test_shared_github_cache(tmp_path, monkeypatch):
             "nested/inputs.zip", "https://example.org", force=True
         )
         assert get.call_count == extract.call_count == 2
+
+
+def test_github_timeout_releases_lock(tmp_path, monkeypatch):
+    """A stalled refresh preserves cached data and allows another job to retry."""
+    monkeypatch.setattr(utils, "BENCHMARK_DATA_DIR", tmp_path)
+    path = tmp_path / "data.extxyz"
+    path.write_bytes(b"original")
+    get = Mock(side_effect=[ReadTimeout(), Mock(content=b"updated")])
+    monkeypatch.setattr(utils.requests, "get", get)
+
+    with pytest.raises(ReadTimeout):
+        utils.download_github_data(path.name, "https://example.org", force=True)
+    get.assert_called_once_with("https://example.org/data.extxyz", timeout=(10, 120))
+    with FileLock(f"{path}.lock", timeout=1):
+        assert path.read_bytes() == b"original"
+
+    utils.download_github_data(path.name, "https://example.org", force=True)
+    assert path.read_bytes() == b"updated"
 
 
 def test_interrupted_github_refresh(tmp_path, monkeypatch):

@@ -96,7 +96,7 @@ def download_github_data(filename: str, github_uri: str, force: bool = False) ->
             Temporary file to write.
         """
         print(f"[download] Downloading {filename} from {uri}")
-        response = requests.get(uri)
+        response = requests.get(uri, timeout=(10, 120))
         response.raise_for_status()
         target.write_bytes(response.content)
 
