@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+import multiprocessing
 from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -214,3 +215,40 @@ def test_interrupted_s3_download(tmp_path, monkeypatch, cached):
     )
     assert utils.download_s3_data("data", path.name, force=cached) == tmp_path
     assert path.read_bytes() == b"complete"
+
+
+def _read_shared_input(root, barrier):
+    """Start together and fail if two processes extract the same input."""
+    original = ZipFile.extractall
+
+    def extract(archive, target):
+        (root / "extracted").touch(exist_ok=False)
+        original(archive, target)
+
+    with patch.object(ZipFile, "extractall", extract):
+        barrier.wait(timeout=20)
+        directory = utils.extract_zip(root / "inputs.zip")
+        assert (directory / "data").read_text() == "coordinates"
+
+
+def test_shared_cache_across_processes(tmp_path):
+    """Independent array jobs must see the same completed extraction."""
+    with ZipFile(tmp_path / "inputs.zip", "w") as archive:
+        archive.writestr("data", "coordinates")
+    context = multiprocessing.get_context("spawn")
+    barrier = context.Barrier(4)
+    jobs = [
+        context.Process(target=_read_shared_input, args=(tmp_path, barrier))
+        for _ in range(4)
+    ]
+    try:
+        for job in jobs:
+            job.start()
+        for job in jobs:
+            job.join(timeout=30)
+            assert job.exitcode == 0
+    finally:
+        for job in jobs:
+            if job.is_alive():
+                job.terminate()
+                job.join()
