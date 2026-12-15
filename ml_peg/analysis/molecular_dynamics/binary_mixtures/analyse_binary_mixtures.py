@@ -57,6 +57,7 @@ from ml_peg.analysis.utils.timeseries import (
 )
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
+    check_frame_count,
     load_metrics_config,
     write_struct_info,
 )
@@ -95,7 +96,9 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 TOTAL_PS = EQUILIBRATION_PS + PRODUCTION_PS
 FRAME_TIMES_PS = np.arange(EQUILIBRATION_PS, TOTAL_PS + 1, 100.0)
 TRAJ_EVERY_PS = TRAJ_INTERVAL * TIMESTEP / PS
-# Frames of a finished run, including the starting frame at 0 ps
+# Frames of a finished run, including the starting frame at 0 ps. The calc flushes
+# the scalar log before writing each frame, so a job killed while writing the last
+# frame leaves a complete log but a short trajectory
 N_FRAMES = round(TOTAL_PS / TRAJ_EVERY_PS) + 1
 FLAG_P = 0.05  # family-wise, Holm-adjusted, as for the Sage reference runs
 DEMIX_SD = 5.0  # like-fraction above Sage by this many Sage SDs...
@@ -252,29 +255,6 @@ def model_box_result(model_name: str, box_id: str) -> BoxResult:
     return box_result(prod, N_MOLECULES[box_id], label=f"{model_name}/{box_id}")
 
 
-def check_frame_count(traj: Trajectory, traj_path: Path) -> None:
-    """
-    Check that a trajectory has every frame of a finished run.
-
-    The calc flushes the scalar log before writing each frame, so a job killed
-    while writing the last frame leaves a complete log but a short trajectory.
-
-    Parameters
-    ----------
-    traj
-        Open trajectory.
-    traj_path
-        Path of the trajectory, for the error message.
-
-    Raises
-    ------
-    ValueError
-        If the trajectory has fewer than ``N_FRAMES`` frames.
-    """
-    if len(traj) < N_FRAMES:
-        raise ValueError(f"{traj_path} is incomplete: {len(traj)} of {N_FRAMES} frames")
-
-
 def model_frame_checks(model_name: str, box_id: str) -> tuple[bool, float]:
     """
     Reaction and demixing checks on frames every 100 ps of production.
@@ -299,7 +279,7 @@ def model_frame_checks(model_name: str, box_id: str) -> tuple[bool, float]:
     """
     traj_path = run_path(model_name, box_id, ".traj")
     with Trajectory(traj_path) as traj:
-        check_frame_count(traj, traj_path)
+        check_frame_count(traj, N_FRAMES)
         frames = [traj[round(t / TRAJ_EVERY_PS)] for t in FRAME_TIMES_PS]
     reference = read(DATA_PATH / "boxes" / f"{box_id}.xyz")
     mixture = bool(BOXES.set_index("box_id").loc[box_id, "kind"] == "mixture")
@@ -1072,7 +1052,7 @@ def final_structures(box_results) -> None:
             # A missing, zero-byte, cut or short trajectory raises one of these
             try:
                 with Trajectory(traj_path) as traj:
-                    check_frame_count(traj, traj_path)
+                    check_frame_count(traj, N_FRAMES)
                     atoms = traj[-1]
             except (OSError, ValueError, IndexError) as err:
                 warnings.warn(
