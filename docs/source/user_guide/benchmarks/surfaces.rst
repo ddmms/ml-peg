@@ -548,7 +548,8 @@ Computational cost
 Very slow: 50,000 MD steps (50 ps at a 1 fs timestep) of a 612-atom system, for each of
 the five systems.
 
-**TODO (reviewer):** runtime estimate to be added after the first cluster run.
+Estimated runtime with ``mace-mh-1-omat`` plus D3 on one H200 GPU is approximately 3.6 h
+per system (0.26 s per step), with D3 also run on the GPU.
 
 Data availability
 -----------------
