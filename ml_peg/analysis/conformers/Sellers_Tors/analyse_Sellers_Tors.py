@@ -12,12 +12,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ase import units
-from ase.io import read, write
+from ase.io import write
 import numpy as np
 import plotly.graph_objects as go
 import pytest
 
+from ml_peg.analysis.conformers.Sellers_Tors.scans import (
+    reference_scans,
+    relative_energies,
+)
 from ml_peg.analysis.utils.decorators import build_table
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
@@ -42,8 +45,6 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
 
-EV_TO_KCAL = units.mol / units.kcal
-
 
 def sort_by_mol_id(path: Path) -> int:
     """
@@ -62,7 +63,15 @@ def sort_by_mol_id(path: Path) -> int:
     return int(path.stem)
 
 
-INFO = get_struct_info(
+try:
+    REF_SCANS = reference_scans(CALC_PATH / "mock")
+except ValueError as exc:
+    pytest.skip(
+        f"Incomplete Sellers references. Rerun the mock calculation. {exc}",
+        allow_module_level=True,
+    )
+
+get_struct_info(
     calc_path=CALC_PATH,
     glob_pattern="*.extxyz",
     sort_key=sort_by_mol_id,
@@ -72,11 +81,6 @@ INFO = get_struct_info(
     out_path=OUT_PATH,
 )
 
-# Reference scans are model-independent, so load them once from the mock outputs
-REF_SCANS = {
-    path.stem: read(path, index=":")
-    for path in sorted((CALC_PATH / "mock").glob("*.extxyz"), key=sort_by_mol_id)
-}
 SCAN_LABELS = list(REF_SCANS)
 SCAN_SMILES = [scan[0].info["smiles"] for scan in REF_SCANS.values()]
 
@@ -95,20 +99,10 @@ def get_model_rel_energies(model_name: str) -> dict[str, np.ndarray]:
     dict[str, np.ndarray]
         Relative energies in kcal/mol for each scan. NaN if missing or failed.
     """
-    rel_energies = {}
-    for label, ref_scan in REF_SCANS.items():
-        output_file = CALC_PATH / model_name / f"{label}.extxyz"
-        if not output_file.exists():
-            rel_energies[label] = np.full(len(ref_scan), np.nan)
-            continue
-
-        scan = read(output_file, index=":")
-        energies = np.array(
-            [atoms.info.get("model_energy", np.nan) for atoms in scan], dtype=float
-        )
-        ref_min_idx = int(np.argmin([atoms.info["ref_rel_energy"] for atoms in scan]))
-        rel_energies[label] = (energies - energies[ref_min_idx]) * EV_TO_KCAL
-    return rel_energies
+    return {
+        label: relative_energies(CALC_PATH / model_name / f"{label}.extxyz", ref_scan)
+        for label, ref_scan in REF_SCANS.items()
+    }
 
 
 @pytest.fixture
