@@ -86,9 +86,13 @@ class NvalchemiD3(Calculator):
         atoms = self.atoms
         if atoms.numbers.min() < 1 or atoms.numbers.max() >= len(self.tables["rcov"]):
             raise ValueError("nvalchemi D3 requires atomic numbers from 1 to 94")
-        pos = torch.as_tensor(atoms.positions, dtype=torch.float32, device=self.device)
-        numbers = torch.as_tensor(atoms.numbers, dtype=torch.int32, device=self.device)
         periodic = atoms.pbc.any()
+        # ALCHEMI 0.3 wraps every axis. For mixed PBC, let ASE wrap only
+        # periodic axes and use those same coordinates for neighbours and D3.
+        mixed_pbc = periodic and not atoms.pbc.all()
+        positions = atoms.get_positions(wrap=True) if mixed_pbc else atoms.positions
+        pos = torch.as_tensor(positions, dtype=torch.float32, device=self.device)
+        numbers = torch.as_tensor(atoms.numbers, dtype=torch.int32, device=self.device)
         cell = pbc = None
         if periodic:
             cell = torch.as_tensor(
@@ -96,13 +100,13 @@ class NvalchemiD3(Calculator):
             )
             pbc = torch.as_tensor(atoms.pbc, device=self.device)
         # Find neighbours in ASE units (Å). Only the D3 kernel needs Bohr.
-        # Integer image shifts follow the periodic axes, e.g. x and y for slabs.
         indices, counts, *shifts = self._neighbors(
             pos,
             cutoff=self.cutoff,
             cell=cell,
             pbc=pbc,
             method="naive",
+            wrap_positions=not mixed_pbc,
             fill_value=len(atoms),
             max_neighbors=None if periodic else len(atoms),
         )

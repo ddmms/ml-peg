@@ -70,7 +70,7 @@ def test_default_backend():
     assert str(calc.device) == "cpu"
 
 
-@pytest.mark.parametrize("case", ["atom", "molecule", "bulk", "slab"])
+@pytest.mark.parametrize("case", ["atom", "molecule", "bulk", "slab", "unwrapped_slab"])
 def test_cuda_parity(case):
     """Compare energies, forces and periodic stresses before and after moving atoms."""
     torch = pytest.importorskip("torch")
@@ -85,6 +85,14 @@ def test_cuda_parity(case):
         atoms.center()
     if case == "slab":
         atoms += Atoms("Cu", positions=[[3, 3, 1]])
+    if case == "unwrapped_slab":
+        # Only x should wrap, leaving the He atoms 9 Å apart along z.
+        atoms = Atoms(
+            "He2",
+            positions=[[0, 0, 0], [80, 0, 9]],
+            cell=[40, 40, 8],
+            pbc=[True, True, False],
+        )
     options = {"xc": "r2scan"} if case == "bulk" else {}
     native = _correction(device="cuda", **options)
     fast = _correction(backend="nvalchemi", **options)
@@ -94,7 +102,8 @@ def test_cuda_parity(case):
             fast.get_forces(atoms), native.get_forces(atoms), atol=2e-5
         )
         assert fast.get_potential_energy(atoms) == pytest.approx(
-            native.get_potential_energy(atoms), abs=1e-5
+            native.get_potential_energy(atoms),
+            abs=1e-9 if case == "unwrapped_slab" else 1e-5,
         )
         if atoms.pbc.any():
             np.testing.assert_allclose(
