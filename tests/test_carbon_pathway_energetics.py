@@ -30,7 +30,7 @@ def test_pathway_metrics(tmp_path, monkeypatch, structure, shift, last_step, ste
         "M119": -77.6,
         "TS133": -76.4,
     }
-    data = tmp_path / "pathway_energetics"
+    data = tmp_path / "mock"
     data.mkdir()
     (data / "reference_1280.json").write_text(json.dumps(reference))
     model = tmp_path / "model"
@@ -45,7 +45,6 @@ def test_pathway_metrics(tmp_path, monkeypatch, structure, shift, last_step, ste
             atoms.info["pred_energy"] += shift
         write(model / f"{name}.extxyz", atoms)
 
-    monkeypatch.setattr(pe, "download_s3_data", lambda **kwargs: tmp_path)
     monkeypatch.setattr(pe, "completed_models", lambda *_: ["model"])
     monkeypatch.setattr(pe, "CALC_PATH", tmp_path)
     monkeypatch.setattr(pe, "OUT_PATH", tmp_path / "app")
@@ -56,4 +55,5 @@ def test_pathway_metrics(tmp_path, monkeypatch, structure, shift, last_step, ste
     assert unwrap(pe.metric_1)(energies)["model"] == pytest.approx(3.0)
     assert steps["ref"] == pytest.approx([500.0, 400.0, 150.0])
     assert steps["model"] == pytest.approx([500.0, 400.0, last_step])
-    assert unwrap(pe.metric_2)(steps)["model"] == pytest.approx(step_mae, abs=1e-9)
+    value = unwrap(pe.metric_2)(steps, energies)["model"]
+    assert value == pytest.approx(step_mae, abs=1e-9)

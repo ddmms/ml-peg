@@ -3,7 +3,7 @@ Carbon
 ======
 
 Structural and energetic properties of carbon allotropes, ported from the test suite
-used to validate GAP-20. All three benchmarks share one reference dataset:
+used to validate GAP-20. The first three benchmarks share one reference dataset:
 
 * Rowe, P. et al. An accurate and transferable machine learning potential for carbon.
   *J. Chem. Phys.* **153**, 034702 (2020). https://doi.org/10.1063/5.0005084

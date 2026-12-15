@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from warnings import warn
 
-from ase.io import read
+from ase.io import read, write
 import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_scatter
-from ml_peg.analysis.utils.run_log import completed_models
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
-from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -30,8 +30,13 @@ START = "M121"
 SYSTEMS = ("TS251", "M17", "TS253", "M119", "TS133")
 STEPS = (("TS251", START), ("TS253", START), ("TS133", "M119"))
 PATHWAYS = {
-    "single": (START, "TS251", "M17"),
-    "two_step": (START, "TS253", "M119", "TS133", "M17"),
+    "Single-step": (START, "TS251", "M17"),
+    "Two-step": (START, "TS253", "M119", "TS133", "M17"),
+}
+# The shared endpoint M17 opens the single-step profile.
+PATHWAY_FOR = {
+    name: "Single-step" if name in PATHWAYS["Single-step"] else "Two-step"
+    for name in SYSTEMS
 }
 N_ATOMS = 8
 
@@ -42,7 +47,10 @@ N_ATOMS = 8
     title="Energies relative to the starting minimum",
     x_label="DFT relative energy / meV per atom",
     y_label="MLIP relative energy / meV per atom",
-    hoverdata={"Structure": SYSTEMS},
+    hoverdata={
+        "Structure": SYSTEMS,
+        "Pathway": [PATHWAY_FOR[name] for name in SYSTEMS],
+    },
 )
 def energies() -> dict[str, list[float]]:
     """
@@ -53,24 +61,37 @@ def energies() -> dict[str, list[float]]:
     dict[str, list[float]]
         DFT and MLIP relative energies in meV per atom, in SYSTEMS order.
     """
-    data_path = (
-        download_s3_data(
-            key="inputs/carbon/pathway_energetics/pathway_energetics.zip",
-            filename="pathway_energetics.zip",
-        )
-        / "pathway_energetics"
-    )
-    reference = json.loads((data_path / "reference_1280.json").read_text())
+    data_path = reference_path(CALC_PATH)
+    try:
+        reference = json.loads((data_path / "reference_1280.json").read_text())
+        if not all(np.isfinite(reference[name]) for name in (START, *SYSTEMS)):
+            pytest.skip("Non-finite reference energy. Please re-run mock calculation.")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        pytest.skip(f"Invalid reference data: {exc}. Please re-run mock calculation.")
+
     write_struct_info(data_path / "structures.extxyz", OUT_PATH)
+    structures = {
+        atoms.info["structure_id"]: atoms
+        for atoms in read(data_path / "structures.extxyz", index=":")
+    }
+    for key, names in PATHWAYS.items():
+        write(OUT_PATH / f"{key}.extxyz", [structures[name] for name in names])
     results = {"ref": reference}
 
     for model_name in completed_models(CALC_PATH, MODELS):
         results[model_name] = {}
         for name in (START, *SYSTEMS):
             path = CALC_PATH / model_name / f"{name}.extxyz"
-            results[model_name][name] = (
-                read(path).info.get("pred_energy", np.nan) if path.is_file() else np.nan
-            )
+            results[model_name][name] = np.nan
+            if not path.is_file():
+                continue
+            try:
+                value = float(read(path).info.get("pred_energy", np.nan))
+            except Exception as exc:
+                warn(f"Could not read {model_name}/{name}: {exc}", stacklevel=2)
+                continue
+            if np.isfinite(value):
+                results[model_name][name] = value
 
     # Both pathways share M17, so count it only once.
     return {
@@ -107,7 +128,10 @@ def metric_1(energies: dict[str, list[float]]) -> dict[str, float]:
     title="Energy differences from the preceding minimum",
     x_label="DFT energy difference / meV per atom",
     y_label="MLIP energy difference / meV per atom",
-    hoverdata={"Step": [f"{ts} − {minimum}" for ts, minimum in STEPS]},
+    hoverdata={
+        "Step": [f"{ts} − {minimum}" for ts, minimum in STEPS],
+        "Pathway": [PATHWAY_FOR[ts] for ts, _ in STEPS],
+    },
 )
 def steps(energies: dict[str, list[float]]) -> dict[str, list[float]]:
     """
@@ -133,7 +157,9 @@ def steps(energies: dict[str, list[float]]) -> dict[str, list[float]]:
 
 
 @pytest.fixture
-def metric_2(steps: dict[str, list[float]]) -> dict[str, float]:
+def metric_2(
+    steps: dict[str, list[float]], energies: dict[str, list[float]]
+) -> dict[str, float]:
     """
     Calculate the stepwise energy difference MAE.
 
@@ -141,6 +167,8 @@ def metric_2(steps: dict[str, list[float]]) -> dict[str, float]:
     ----------
     steps
         DFT and MLIP energy differences for the three forward steps.
+    energies
+        Relative energies used to check that all six predictions are available.
 
     Returns
     -------
@@ -149,6 +177,8 @@ def metric_2(steps: dict[str, list[float]]) -> dict[str, float]:
     """
     return {
         model: mae(steps["ref"], values)
+        if np.isfinite(energies[model]).all()
+        else np.nan
         for model, values in steps.items()
         if model != "ref"
     }
@@ -202,12 +232,13 @@ def write_profile(
     """
 
     @plot_scatter(
-        filename=OUT_PATH / f"profile_{key}.json",
-        title="Graphite to diamond",
+        filename=OUT_PATH / "profiles" / f"{key}.json",
+        title=f"{key} pathway from graphite to diamond",
         x_label="Structure in pathway order",
         y_label="Energy relative to M121 / meV per atom",
         show_line=True,
-        hovertemplate="%{x}<br>%{y:.3f} meV/atom<extra>%{fullData.name}</extra>",
+        hoverdata={"Pathway": [key] * len(names)},
+        hovertemplate="%{x}<br>%{y:.3f} meV/atom<br>",
     )
     def profile() -> dict[str, tuple[list[str], list[float]]]:
         """

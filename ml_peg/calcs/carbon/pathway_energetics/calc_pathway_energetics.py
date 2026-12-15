@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 from typing import Any
 from warnings import warn
 
@@ -44,6 +45,10 @@ def test_pathway_energetics(mlip: tuple[str, Any]) -> None:
 
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
+
+    if model_name == "mock":
+        for filename in ("reference_1280.json", "structures.extxyz"):
+            shutil.copy(data_path / filename, write_dir)
 
     for struct in structures:
         name = struct.info["structure_id"]
