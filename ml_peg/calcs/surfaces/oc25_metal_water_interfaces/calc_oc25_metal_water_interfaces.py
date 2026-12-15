@@ -27,6 +27,9 @@ CALC_VERSION = 1
 
 SYSTEMS = ("Ag111", "Au111", "Pd111", "Pt111", "Rh111")
 
+# Results are written per system, as OUT_PATH/[system]/[model]
+RESULT_PATHS = [OUT_PATH / system for system in SYSTEMS]
+
 # Reference files the analysis reads, staged per system.
 REFERENCE_FILES = (
     "init.xyz",
