@@ -210,6 +210,13 @@ For each forward step, the energy difference between the transition-state
 geometry and its preceding minimum is calculated. The MAE compares these
 energy differences between the MLIP and DFT across all three steps.
 
+The scoring thresholds are based on two energy scales from the DFT
+reference calculations. The highest sampled energies of the two pathways
+differ by 22.3 meV/atom, while the smallest forward energy difference
+is 41.7 meV/atom. The ``bad`` thresholds are therefore set to 20 and
+40 meV/atom, respectively, with the ``good`` thresholds set to 10% of
+these values.
+
 Computational cost
 ------------------
 

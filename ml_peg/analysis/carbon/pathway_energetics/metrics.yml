@@ -1,15 +1,15 @@
 metrics:
   Relative energy MAE:
-    good: 5.0
-    bad: 50.0
+    good: 2.0
+    bad: 20.0
     unit: "meV/atom"
     tooltip: "MAE in energies relative to the starting minimum."
     level_of_theory: r2SCAN
     weight: 1
 
   Stepwise energy difference MAE:
-    good: 5.0
-    bad: 50.0
+    good: 4.0
+    bad: 40.0
     unit: "meV/atom"
     tooltip: "MAE in energy differences between transition states and preceding minima."
     level_of_theory: r2SCAN
