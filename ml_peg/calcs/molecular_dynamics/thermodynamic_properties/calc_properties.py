@@ -27,6 +27,8 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 OUT_PATH = Path(__file__).parent / "outputs"
+CALC_VERSION = 1
+
 
 try:
     from tqdm.auto import tqdm as tqdm
