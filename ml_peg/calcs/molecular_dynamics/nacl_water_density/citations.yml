@@ -3,6 +3,9 @@ implementers:
     github: niamhon
 contributors: []
 citations:
+  - bibtex_key: ONeill2024NaClWater
+    role: benchmark_method
+    detail: Input structures from the MP2-based C-NNP concentration series
   - key: liu-2009-nacl-water-density
     bibtex_key: Liu2009NaClWaterDensity
     role: reference_data

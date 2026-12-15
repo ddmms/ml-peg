@@ -1,8 +1,6 @@
-"""Display NaCl water densities using the liquid-density app pattern."""
+"""Run the NaCl water density app."""
 
 from __future__ import annotations
-
-import json
 
 from dash.html import Div
 
@@ -10,65 +8,74 @@ from ml_peg.app import APP_ROOT
 from ml_peg.app.base_app import BaseApp
 from ml_peg.app.utils.build_callbacks import (
     plot_from_table_column,
-    struct_from_scatter,
+    struct_from_multi_scatters,
 )
 from ml_peg.app.utils.load import read_plot
 
 BENCHMARK_NAME = "NaCl Water Density"
-DATA_PATH = APP_ROOT / "data/molecular_dynamics/nacl_water_density"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/molecular_dynamics.html#nacl-water-density"
+DATA_PATH = APP_ROOT / "data" / "molecular_dynamics" / "nacl_water_density"
+INFO_PATH = DATA_PATH / "info.json"
 
 
 class NaClWaterDensityApp(BaseApp):
-    """NaCl density app layout and structure callbacks."""
+    """NaCl water density benchmark layout and callbacks."""
 
     def register_callbacks(self) -> None:
-        """Show density versus molality and the clicked model's structure."""
+        """Register callbacks to show the curve and each model's final structure."""
         scatter = read_plot(
             DATA_PATH / "figure_nacl_water_density.json",
             id=f"{BENCHMARK_NAME}-figure",
         )
+
+        # Use the saved trace order, including any models retained by --update.
+        labels = self.info["filenames"] if self.info else []
+        structs = []
+        for trace in (scatter.figure or {}).get("data", []):
+            model = trace["name"]
+            structs.append(
+                []
+                if model == "Reference"
+                else [
+                    f"/assets/molecular_dynamics/nacl_water_density/{model}/{label}.xyz"
+                    for label in labels
+                ]
+            )
+
         plot_from_table_column(
             table_id=self.table_id,
             plot_id=f"{BENCHMARK_NAME}-figure-placeholder",
             column_to_plot={"MAE": scatter},
         )
-        struct_from_scatter(
+        struct_from_multi_scatters(
             scatter_id=f"{BENCHMARK_NAME}-figure",
             struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
-            structs=self.info.get("structure_assets", {}) if self.info else {},
+            structs=structs,
             mode="struct",
         )
 
 
 def get_app() -> NaClWaterDensityApp:
     """
-    Get the NaCl density benchmark layout and callbacks.
+    Get the NaCl water density benchmark layout and callbacks.
 
     Returns
     -------
     NaClWaterDensityApp
-        Density benchmark app.
+        Benchmark layout and callback registration.
     """
-    info = json.loads((DATA_PATH / "info.json").read_text())
-    description = (
-        "Performance in predicting aqueous NaCl densities versus molality. "
-        "Reference data are NIST ThermoML experimental densities, "
-        "interpolated to 298 K."
-    )
-    if info.get("smoke_test_data"):
-        description += " Current results use ten-step test trajectories."
-    if info.get("reference_provisional"):
-        description += " Experimental reference values are provisional."
     return NaClWaterDensityApp(
         name=BENCHMARK_NAME,
-        description=description,
+        description=(
+            "Performance in predicting aqueous NaCl densities versus molality. "
+            "Reference data are NIST ThermoML experimental densities, "
+            "interpolated to 298 K."
+        ),
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "nacl_water_density_metrics_table.json",
         extra_components=[
             Div(id=f"{BENCHMARK_NAME}-figure-placeholder"),
             Div(id=f"{BENCHMARK_NAME}-struct-placeholder"),
         ],
-        info_path=DATA_PATH / "info.json",
-        framework_ids="mace-polar-1",
+        info_path=INFO_PATH,
     )

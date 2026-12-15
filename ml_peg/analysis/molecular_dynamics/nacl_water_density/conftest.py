@@ -17,5 +17,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("nacl-density-analysis")
     group.addoption("--nacl-analysis-input-dir", default=None)
     group.addoption("--nacl-reference-file", default=None)
-    group.addoption("--nacl-run-tag", default="latest")
+    group.addoption(
+        "--nacl-run-tag", help="Read the original tagged simulation outputs"
+    )
     group.addoption("--nacl-equilibration-ps", type=float, default=500.0)

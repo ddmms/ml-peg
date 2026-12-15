@@ -49,68 +49,45 @@ Summary
 
 Density of aqueous NaCl at 298 K and 1 atm, using 270 waters and 4, 8, 12,
 16 and 20 NaCl pairs. The five molalities are 0.822347, 1.644694, 2.467042,
-3.289389 and 4.111736 mol/kg water. Starting configurations are final complete
-frames of pre-equilibrated CP2K NPT trajectories at 300 K and 1 bar, exported
-with matching periodic cells using MDAnalysis and ASE.
+3.289389 and 4.111736 mol/kg water.
 
 Metrics
 -------
 
 1. Mean absolute density error, in g/cm^3.
 
-For each concentration, density is averaged after the first 500 ps of NPT
-dynamics and compared with experiment, following the liquid- and water-density
-benchmarks. The default run is 1 ns with a 1 fs timestep, isotropic MTK pressure
-control, 50 fs thermostat damping and 500 fs barostat damping. Actual logged
-times determine the cutoff. Missing required results make the overall MAE
-unavailable. The app uses the standard MAE/Score table and plots experimental
-and predicted densities against NaCl molality in mol/kg water.
+For each concentration, density is averaged after the first 500 ps of a 1 ns NPT
+dynamics and compared with experiment.
 
-The score is 1 for MAE at or below 0.001 g/cm^3 and 0 at or above
-0.025 g/cm^3, with linear scaling between these limits. The good threshold is
-a practical 1 kg/m^3 accuracy target, above the reported 0.1--0.2 kg/m^3
-expanded measurement uncertainties and the maximum 0.423 kg/m^3 residual
-from leaving out each interior molality point and interpolating between its
-neighbours in the source data. This cross-check is not a total uncertainty
-bound. The bad threshold of 25 kg/m^3 is approximately the smallest density
-separation between adjacent benchmark concentrations (25.3--29.7 kg/m^3).
-Both limits are based on reference-data resolution and the ability to resolve
-the selected concentration steps, independently of model performance.
+
 
 Benchmark speed
 ---------------
 
-Multi-day: MACE-polar-1-m reached approximately 1.02--1.04 ns per concentration
-in five days on an NVIDIA A100-SXM4-80GB GPU.
-As with the other density benchmarks, this multi-day benchmark has zero weight
-in default aggregate scores.
+Multi-day: tests take several days to run on GPU.
 
 Data availability
 -----------------
 
 Input structures:
 
-* Pre-equilibrated CP2K configurations, supplied in the separate benchmark
-  input archive and downloaded at runtime with ML-PEG's standard S3 helper.
+* Pre-equilibrated CP2K configurations from the MP2-based C-NNP concentration
+  series in `O'Neill et al. (2024) <https://doi.org/10.1021/acs.jpclett.4c01030>`_
+  (`Supporting Information, p. S10 <https://doi.org/10.1021/acs.jpclett.4c01030.s001>`_).
 
 Reference data:
 
 * `Liu et al. (2009), NIST ThermoML dataset 2
   <https://trc.nist.gov/ThermoML/10.1021/je8004062.html>`_: binary NaCl + H2O
-  experimental densities, DOI 10.1021/je8004062. Lanthanum-containing data
-  are excluded.
+  experimental densities, DOI 10.1021/je8004062.
 
 Densities are linearly interpolated in molality and between 293.15 and
-298.15 K to obtain 298.00 K references, without extrapolation. The measured
-reference pressure is 101 kPa, compared with 101.325 kPa in MD; no pressure
-correction is applied. The input archive retains the original measurements,
-provenance and interpolation script. Total interpolation uncertainty is not
-estimated.
+298.15 K to obtain 298.00 K references.
 
 Tool and computational resource disclosure
 ------------------------------------------
 
-Codex assisted with the implementation, tests and documentation.
+Codex assisted with the implementation, tests and documentation. The implementer manually inspected and verified the code and the tests and takes responsibility for them.
 
 
 Polymer densities
