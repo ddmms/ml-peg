@@ -9,7 +9,8 @@ from typing import Literal, get_args
 D3Backend = Literal["torch-dftd", "nvalchemi"]
 D3_BACKEND_ENV_VAR = "ML_PEG_D3_BACKEND"
 
-# Passes --models-file to calculations dvc runs in a subprocess
+# Pass calculation overrides to DVC subprocesses.
+BACKEND_ENV_VAR = "ML_PEG_BACKEND"
 MODELS_FILE_ENV_VAR = "ML_PEG_MODELS_FILE"
 
 MODELS_ROOT = Path(__file__).parent
@@ -32,3 +33,7 @@ def d3_backend() -> str:
     if backend not in get_args(D3Backend):
         raise ValueError(f"Unknown D3 backend: {backend}")
     return backend
+
+
+class UnsupportedFoundationModelError(RuntimeError):
+    """The Foundation exporter or evaluator rejected the model architecture."""

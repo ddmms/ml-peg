@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 from functools import lru_cache
+from os import environ
 from pathlib import Path
 from typing import Any
 from warnings import warn
 
 import yaml
+
+from ml_peg.models import BACKEND_ENV_VAR
 
 #: Keys that may be set for a model in models.yml. Anything else would be ignored.
 MODEL_KEYS = frozenset(
@@ -144,6 +147,29 @@ def default_models_file() -> Path:
     return models.models_file
 
 
+def supports_foundation(cfg: dict[str, Any]) -> bool:
+    """
+    Check the model family before downloading a checkpoint.
+
+    Parameters
+    ----------
+    cfg
+        Model registry entry.
+
+    Returns
+    -------
+    bool
+        Whether the family has a Foundation exporter. Custom checkpoint
+        architectures are checked by Symmetrix on first evaluation.
+    """
+    if cfg.get("class_name") == "NequIPCalculator":
+        # Allegro shares the native NequIP ASE factory.
+        model = (cfg.get("kwargs") or {}).get("model")
+        filename = str(model).removesuffix("/content").split("/")[-1]
+        return not filename.lower().startswith("allegro")
+    return cfg.get("class_name") in {"mace_mp", "mace_off"}
+
+
 def validate_config(name: str, cfg: dict[str, Any]) -> None:
     """
     Check that a model's configuration only sets keys that are read.
@@ -178,7 +204,7 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
         if cfg["backend"] != "symmetrix-foundation":
             raise ValueError(f"Unknown backend for '{name}': {cfg['backend']}")
         cls = cfg["class_name"]
-        if cls not in {"mace_mp", "mace_off", "NequIPCalculator"}:
+        if not supports_foundation(cfg):
             raise ValueError(f"Symmetrix Foundation does not support {cls}")
         options = cfg.get("kwargs") or {}
         allowed = {"model", "head"} if cls == "mace_mp" else {"model"}
@@ -239,18 +265,22 @@ def _load_models_yaml(
         Parsed models.yml registry.
     """
     # Resolved before caching, so a change to the default is not hidden
-    return _read_models_yaml(Path(filepath or default_models_file()).resolve())
+    return _read_models_yaml(
+        Path(filepath or default_models_file()).resolve(), environ.get(BACKEND_ENV_VAR)
+    )
 
 
 @lru_cache(maxsize=8)
-def _read_models_yaml(filepath: Path) -> dict[str, Any]:
+def _read_models_yaml(filepath: Path, backend: str | None = None) -> dict[str, Any]:
     """
-    Parse a models file, cached by its resolved path.
+    Parse a models file, cached by its resolved path and backend.
 
     Parameters
     ----------
     filepath
         Absolute path to YAML file with models.
+    backend
+        Optional calculation override, also reflected in the run log.
 
     Returns
     -------
@@ -258,7 +288,13 @@ def _read_models_yaml(filepath: Path) -> dict[str, Any]:
         Parsed models registry.
     """
     with open(filepath, encoding="utf8") as file:
-        return yaml.safe_load(file) or {}
+        registry = yaml.safe_load(file) or {}
+    for cfg in registry.values():
+        if backend == "native":
+            cfg.pop("backend", None)
+        elif backend == "symmetrix-foundation" and supports_foundation(cfg):
+            cfg["backend"] = backend
+    return registry
 
 
 def load_model_configs(

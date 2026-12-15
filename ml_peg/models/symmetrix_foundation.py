@@ -14,6 +14,7 @@ from filelock import FileLock
 from mlipx.nodes.generic_ase import Device
 import numpy as np
 
+from ml_peg.models import UnsupportedFoundationModelError
 from ml_peg.models.models import (
     Precision,
     SumCalc,
@@ -182,9 +183,31 @@ class _FoundationCalculator(Calculator):
         else:
             species = self._species
         if species != self._species:
-            model = _converted(self.path, self.family, species, self.head)
+            # A failed load must not leave the previous composition active on retry.
+            self._species = self._evaluator = None
             cls = MACEFoundation if self.family == "mace" else NequIPFoundation
-            self._evaluator = cls(model, device=self.device, dtype=self.dtype)
+            try:
+                model = _converted(self.path, self.family, species, self.head)
+                self._evaluator = cls(model, device=self.device, dtype=self.dtype)
+            except RuntimeError as exc:
+                # Symmetrix 0.3.1 uses RuntimeError for both unsupported
+                # architectures and operational failures such as CUDA errors.
+                message = str(exc)
+                if (
+                    message.startswith(
+                        (
+                            "Currently, symmetrix only supports",
+                            "Currently, symmetrix does not support",
+                            "Not a NequIP model:",
+                        )
+                    )
+                    or "not of a preset shape" in message
+                    or "not of its preset shape" in message
+                ):
+                    raise UnsupportedFoundationModelError(
+                        f"{self.path.name}: {exc}"
+                    ) from exc
+                raise
             self._species = species
             system_changes = all_changes
         self._evaluator.calculate(self.atoms, properties, system_changes)

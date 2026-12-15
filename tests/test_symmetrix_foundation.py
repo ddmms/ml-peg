@@ -107,6 +107,20 @@ def test_foundation_cache(tmp_path, monkeypatch, name):
     atoms.get_forces()
     assert extract.call_count == 3
 
+    # Only a recognised architecture rejection should become a benchmark skip.
+    factory.side_effect = RuntimeError(
+        "model is not of a preset shape: supported shapes"
+    )
+    atoms.numbers[0] = 8
+    with pytest.raises(
+        foundation.UnsupportedFoundationModelError, match="preset shape"
+    ):
+        atoms.get_forces()
+    factory.side_effect = RuntimeError("CUDA out of memory")
+    with pytest.raises(RuntimeError, match="CUDA out of memory") as exc:
+        atoms.get_forces()
+    assert type(exc.value) is RuntimeError
+
 
 @pytest.mark.skipif(not os.getenv("ML_PEG_TEST_FOUNDATION"), reason="opt-in model test")
 @pytest.mark.parametrize("precision", ["low", "high"])
@@ -126,3 +140,19 @@ def test_native_parity(tmp_path, precision):
     actual = atoms.get_potential_energy(), atoms.get_forces(), atoms.get_stress()
     for result, reference in zip(actual, expected, strict=True):
         np.testing.assert_allclose(result, reference, atol=1e-4, rtol=1e-4)
+
+
+def test_backend_override_is_scoped(monkeypatch):
+    """Changing backend must not modify the cached registry for later runs."""
+    from ml_peg.models import BACKEND_ENV_VAR
+
+    name = "mace-mp-0b3"
+    monkeypatch.setenv(BACKEND_ENV_VAR, BACKEND)
+    assert isinstance(load_models(name)[name], foundation.FoundationCalc)
+    monkeypatch.setenv(BACKEND_ENV_VAR, "native")
+    path = Path(__file__).parents[1] / "ml_peg/models/symmetrix.yml"
+    assert not isinstance(
+        load_models(filepath=path)[name + "-foundation"], foundation.FoundationCalc
+    )
+    monkeypatch.delenv(BACKEND_ENV_VAR)
+    assert not isinstance(load_models(name)[name], foundation.FoundationCalc)

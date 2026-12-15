@@ -67,6 +67,17 @@ with the CUDA toolkit on the target machine. Foundation can run without Kokkos::
 For NequIP, replace ``--extra mace`` with ``--extra nequip`` in a separate
 environment because the exporters require different e3nn versions.
 
+Select Foundation for a calculation without editing the registry::
+
+   ml_peg calc --backend symmetrix-foundation --models mace-mp-0b3 --category aqueous_solutions --test bulk_water --run-very-slow --no-run-mock
+
+The override keeps the original model name, output directory and D3 settings.
+Use separate names for side-by-side comparisons so a run cannot resume a
+checkpoint from the other backend. The run log records the selected backend.
+Omit the flag to follow the models file or pass ``--backend native`` to use the
+original factory. Unsupported model families are skipped individually.
+Installation, device and calculation failures are not unsupported-model skips.
+
 The example registry uses separate output names and requests CUDA for
 both the model and D3. Set both device fields to ``cpu`` for CPU runs.
 
@@ -76,7 +87,7 @@ both the model and D3. Set both device fields to ``cpu`` for CPU runs.
 Check the file and run a benchmark in the activated MACE environment::
 
    ml_peg list models --models-file ml_peg/models/symmetrix.yml
-   ml_peg calc --models-file ml_peg/models/symmetrix.yml --models mace-mp-0b3-foundation --category aqueous_solutions --test bulk_water --run-very-slow
+   ml_peg calc --models-file ml_peg/models/symmetrix.yml --models mace-mp-0b3-foundation --category aqueous_solutions --test bulk_water --run-very-slow --no-run-mock
 
 For other checkpoints, add the same ``backend`` field to a copy of the existing
 entry, retaining the checkpoint and head. Check the `supported model shapes

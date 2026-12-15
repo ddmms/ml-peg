@@ -569,3 +569,57 @@ def test_import_failure_environment_hint(tmp_path, body, expected_hint):
         assert "uv sync --extra <model-extra>" in result.stdout
         assert "uv sync --extra <model-extra> --extra d3" in result.stdout
         assert "ImportError" in result.stdout or "ModuleNotFoundError" in result.stdout
+
+
+def test_calc_backend(pytest_args):
+    """Only valid backend names reach pytest."""
+    run_calc_cli("--backend", "symmetrix-foundation")
+    assert pytest_args[pytest_args.index("--backend") + 1] == "symmetrix-foundation"
+    assert runner.invoke(app, ["calc", "--backend", "typo"]).exit_code == 2
+
+
+def test_mixed_backend_selection(tmp_path):
+    """Skip unsupported families and architectures without hiding real failures."""
+    result = run_pytest(
+        tmp_path,
+        """
+import pytest
+from ml_peg.models import UnsupportedFoundationModelError
+from ml_peg.models.get_models import load_models
+from ml_peg.calcs.utils.run_log import model_config
+from ml_peg.models.symmetrix_foundation import FoundationCalc
+
+models = load_models("mace-mp-0b3,mace-polar-1-m,allegro-oam-s-0p2")
+
+@pytest.mark.parametrize("mlip", models.items())
+def test_family(mlip):
+    name, model = mlip
+    assert name == "mace-mp-0b3"
+    assert isinstance(model, FoundationCalc)
+    assert model_config(name)["config"]["backend"] == "symmetrix-foundation"
+
+@pytest.mark.parametrize("model_name", ["mace-omol"])
+def test_name(model_name):
+    pytest.fail("unsupported name reached the benchmark")
+
+def test_late_rejection():
+    raise UnsupportedFoundationModelError("unsupported shape")
+
+def test_failure():
+    raise RuntimeError("CUDA out of memory")
+""",
+        "--backend",
+        "symmetrix-foundation",
+        "--no-run-log",
+        "-rs",
+    )
+    assert result.returncode == 1, result.stdout
+    assert "1 failed, 1 passed, 4 skipped" in result.stdout
+    for reason in (
+        "mace-polar-1-m",
+        "allegro-oam-s-0p2",
+        "mace-omol",
+        "unsupported shape",
+        "CUDA out of memory",
+    ):
+        assert reason in result.stdout
