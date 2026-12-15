@@ -31,7 +31,7 @@ metrics:
     bad: 0.3
     weight: 0
     unit: Å
-    tooltip: "90th percentile of the same distribution, distinguishing a model that places most minima well but loses a few from one that is uniformly imprecise."
+    tooltip: "90th percentile of the same distribution, over the matched minima only: it tells a model that places most of them well but a few poorly from one that is uniformly imprecise. Minima the search missed show in Minima recovered and Nearest minima RMSD instead."
     level_of_theory: ωB97M-V/def2-TZVPD
   Saddles recovered:
     good: 1.0
@@ -52,7 +52,7 @@ metrics:
     bad: 0.3
     weight: 0
     unit: Å
-    tooltip: "90th percentile of the saddle RMSD distribution."
+    tooltip: "90th percentile of the same distribution, over the matched saddles only. Saddles the search missed show in Saddles recovered and Nearest saddle RMSD instead."
     level_of_theory: ωB97M-V/def2-TZVPD
   Connectivity preserved:
     good: 1.0

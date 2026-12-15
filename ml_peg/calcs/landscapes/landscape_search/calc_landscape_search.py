@@ -14,13 +14,15 @@ DFT does not have becomes visible.
 
 A start that finishes writes ``<molecule>_start<i>_found.extxyz``, every
 structure it found, and one that fails writes ``<molecule>_start<i>_failed.json``
-saying why. A success removes the record of an earlier failure only after its
-own file is in place, so a run killed in between can leave both, and the
-analysis then takes the found file. A second step judges each found structure
-under the same model, without moving it, in ``<molecule>_start<i>_checks.npz``.
-Beside them, ``<molecule>_start<i>_failed_saddle_searches.extxyz`` keeps every
-saddle guess that came to nothing, and where Sella left it, for inspection; the
-analysis does not read it.
+saying why. One whose results cannot be written leaves neither and stops the
+run, and the model scores NaN until a rerun writes them. A success removes the
+record of an earlier failure only after its own file is in place, so a run
+killed in between can leave both, and the analysis then takes the found file.
+A second step judges each found structure under the same model, without moving
+it, in ``<molecule>_start<i>_checks.npz``. Beside them,
+``<molecule>_start<i>_failed_saddle_searches.extxyz`` keeps every saddle guess
+that came to nothing, and where Sella left it, for inspection; the analysis
+does not read it.
 
 Notes
 -----
@@ -647,9 +649,10 @@ def _search_start(
     """
     Search from one start, and write what it found or why it failed.
 
-    Anything that raises -- the search, converting its network, or writing the
-    result -- fails the start, and so does a search that finds nothing at all.
-    A success removes any failure record left by an earlier run.
+    A search or a conversion of its network that raises fails the start, and so
+    does a search that finds nothing at all. A start whose results cannot be
+    written is not failed but left missing, and the run stops. Both that and a
+    success remove any failure record left by an earlier run.
 
     Parameters
     ----------
@@ -667,6 +670,11 @@ def _search_start(
         Chemical symbols.
     potential
         Potential to search on.
+
+    Raises
+    ------
+    RuntimeError
+        If the start's results cannot be written.
     """
     try:
         network, failed_searches = _search(
@@ -678,6 +686,10 @@ def _search_start(
             atoms.info["start_frame"] = int(conformer.info.get("frame", -1))
         for atoms in failed_searches:
             atoms.info["molecule"] = molecule
+    except Exception as exc:
+        _record_failure(out_dir, molecule, start, seed, _describe(exc))
+        return
+    try:
         failed = _unit_path(out_dir, molecule, start, FAILED_SEARCHES_SUFFIX)
         if failed_searches:
             with _atomic(failed) as partial:
@@ -690,8 +702,20 @@ def _search_start(
             with _atomic(found) as partial:
                 write(partial, frames, format="extxyz")
     except Exception as exc:
-        _record_failure(out_dir, molecule, start, seed, _describe(exc))
-        return
+        # Like starts that cannot be read, this says nothing about the model:
+        # recorded as failed, the start would score as a search that found
+        # nothing. Left missing, with nothing of it beside, the model scores
+        # NaN until a rerun searches it again. An earlier run's failure record
+        # would score it the same way, so it goes too. The run stops, as when a
+        # failure cannot be recorded: the next start would most likely meet the
+        # same full disk, after hours of searching. The message carries the
+        # cause, which does not survive the trip back from a fresh process.
+        for suffix in (FAILED_SUFFIX, FAILED_SEARCHES_SUFFIX):
+            _unit_path(out_dir, molecule, start, suffix).unlink(missing_ok=True)
+        raise RuntimeError(
+            f"{out_dir.name} {molecule} start {start}: results not written, "
+            f"left missing to be searched again: {_describe(exc)}"
+        ) from exc
     if not frames:
         error = "the search returned no structures"
         _record_failure(out_dir, molecule, start, seed, error)
@@ -744,9 +768,10 @@ def _landscape_search(model_name: str, model: Any, starts_dir: Path) -> None:
         # One file per start, not one per molecule. The searches are
         # independent and comparing them is part of reading the result, so
         # they are kept apart here and merged in the analysis. A start that
-        # fails leaves a record saying so, rather than silently fewer rows.
-        # A start whose structures are already written is done; a failed one,
-        # or one that left an empty file, is tried again.
+        # fails leaves a record saying so, rather than silently fewer rows; one
+        # whose results cannot be written stops the run instead. A start whose
+        # structures are already written is done; a failed one, an unwritten
+        # one, or one that left an empty file, is tried again.
         try:
             symbols, potential, starts = _starts(molecule, starts_dir, calc)
         except Exception as exc:

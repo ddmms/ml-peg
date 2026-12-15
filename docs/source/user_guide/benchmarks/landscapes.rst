@@ -320,7 +320,10 @@ between the two closest distinct DFT structures of each kind (paracetamol's
 minima 2 and 3, 0.340 Å apart; aspirin's two closest saddles, 0.195 Å apart),
 so that a model that finds both of such a pair is not taken to have found one.
 A merged structure is compared with DFT through its closest copy, and a
-structure the model does not hold is never merged with ones it does.
+structure the model does not hold is never merged with ones it does. Only
+structures the model holds that have the molecule's bonding and no distorted
+bond (items 5 and 6) are matched to the reference or measured against it: the
+others count in none of items 1 to 4, 7 and 8.
 
 1. Minima and transition states recovered
 
@@ -364,17 +367,17 @@ structure the model does not hold is never merged with ones it does.
 
 4. Extra minima and transition states
 
-   Structures with the molecule's bonding, held by the model, further than
-   0.3 Å from every reference structure, per reference structure. Divided by the reference
-   count rather than by what the model found, so that finding more cannot
-   dilute it. Neither is scored. The reference maps the low-energy landscape,
-   and a search can wander far above it: all ten of mace-omol's extra minima
-   come from one of its five salicylic acid searches, each a reference
-   conformer with the benzene ring bent into a boat, 4 to 5 eV above its lowest
-   minimum in its own energies. How many such structures a model turns up
-   depends on where its searches happen to go. Extra transition states may
-   also be genuine DFT saddles the reference lacks, as it was built with a
-   narrower search than this one.
+   Structures with the molecule's bonding and no distorted bond, held by the
+   model, further than 0.3 Å from every reference structure, per reference
+   structure. Divided by the reference count rather than by what the model
+   found, so that finding more cannot dilute it. Neither is scored. The
+   reference maps the low-energy landscape, and a search can wander far above
+   it: all ten of mace-omol's extra minima come from one of its five salicylic
+   acid searches, each a reference conformer with the benzene ring bent into a
+   boat, 4 to 5 eV above its lowest minimum in its own energies. How many such
+   structures a model turns up depends on where its searches happen to go.
+   Extra transition states may also be genuine DFT saddles the reference lacks,
+   as it was built with a narrower search than this one.
 
 5. Off-reference minima
 
@@ -428,11 +431,14 @@ columns are shown but not scored. Distorted minima weigh less than the coverage
 rows because they measure what a model got wrong among what it found, and a
 model that finds little has little to get wrong: at equal weight, a model whose
 searches all crashed would outscore one that ran and found a fair share of the
-landscape. A model whose outputs are
-incomplete -- a search missing, one the protocol does not run, a file that
-cannot be read, or found structures the check step has not judged -- scores
-NaN on every metric, rather than being scored on the searches that happen to
-exist. A search that raised counts as one that found nothing.
+landscape. A model whose outputs are incomplete -- a search missing, one the
+protocol does not run, a file that cannot be read, or found structures the
+check step has not judged -- scores NaN on every metric, rather than being
+scored on the searches that happen to exist. A search that raised counts as one
+that found nothing; one whose results could not be written stops the run and is
+left missing, so the model scores NaN until a rerun writes it. A found
+structure the model could not evaluate in the check step counts as one it does
+not hold, with a warning, and is evaluated again the next time the step runs.
 
 The thresholds:
 

@@ -2898,11 +2898,23 @@ def test_an_empty_found_file_does_not_outlive_a_failed_rerun(
     assert _failure(out_dir, 2)["error"] == "RuntimeError: the search broke"
 
 
+@pytest.mark.parametrize(
+    ("failed_searches", "crashing"),
+    [
+        (False, FOUND),
+        (True, calc_landscape_search.FAILED_SEARCHES_SUFFIX),
+        (True, FOUND),
+    ],
+    ids=["found", "failed searches", "found after failed searches"],
+)
 def test_a_crash_while_writing_leaves_nothing_at_the_final_path(
-    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch, failed_searches: bool, crashing: str
 ) -> None:
     """
-    Half a file is never where the analysis looks, and is recorded as a failure.
+    Half a file is never where the analysis looks, and the start is not failed.
+
+    Nor is a start left half written: failed saddle searches written before the
+    found file crashed go too.
 
     Parameters
     ----------
@@ -2910,12 +2922,17 @@ def test_a_crash_while_writing_leaves_nothing_at_the_final_path(
         The toy model's output directory.
     monkeypatch
         Pytest monkeypatch fixture.
+    failed_searches
+        Whether the search comes back with failed saddle searches.
+    crashing
+        Suffix of the file whose write crashes; the others are written.
     """
+    real_write = calc_landscape_search.write
     targets: list[Path] = []
 
     def crash(path, frames, **kwargs) -> None:
         """
-        Write half a file, then fail.
+        Write half of the crashing file, then fail; write the others whole.
 
         Parameters
         ----------
@@ -2924,23 +2941,100 @@ def test_a_crash_while_writing_leaves_nothing_at_the_final_path(
         frames
             Structures to write.
         **kwargs
-            Passed by the caller and ignored.
+            Passed on to the real write.
         """
+        if crashing not in Path(path).name:
+            real_write(path, frames, **kwargs)
+            return
         targets.append(Path(path))
         Path(path).write_text("half a frame")
         raise OSError("disk full")
 
-    _stub(monkeypatch)
+    guesses = [_frame(_chain(), "transition_state", "ts0_1_0")]
+    _stub(monkeypatch, failed_searches=guesses if failed_searches else None)
     monkeypatch.setattr(calc_landscape_search, "write", crash)
-    with pytest.warns(UserWarning, match="disk full"):
+    with pytest.raises(RuntimeError, match="start 0: results not written.*disk full"):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
+    assert targets
     assert not list(out_dir.glob(f"*{FOUND}"))
+    assert not list(out_dir.glob(f"*{calc_landscape_search.FAILED_SEARCHES_SUFFIX}"))
     assert not list(out_dir.glob("*.partial"))
-    assert _failure(out_dir, 0)["error"] == "OSError: disk full"
+    assert not list(out_dir.glob(f"*{FAILED}"))
     # Written beside the final file, under a name the analysis glob cannot match.
     assert all(target.parent == out_dir for target in targets)
     assert not any(fnmatch(target.name, f"*{FOUND}") for target in targets)
+
+
+def test_a_start_whose_results_were_not_written_voids_the_model_until_rerun(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    An unwritten start stops the run and scores NaN, not as finding nothing.
+
+    An earlier run's failure record would score it the same way, so it goes
+    too. The next run searches that start and the one the stop left, and the
+    model is scored again.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    real_write = calc_landscape_search.write
+
+    def crash_on_start_3(path, frames, **kwargs) -> None:
+        """
+        Fail to write start 3's structures, and write the others.
+
+        Parameters
+        ----------
+        path
+            Where the structures are written.
+        frames
+            Structures to write.
+        **kwargs
+            Passed on to the real write.
+        """
+        if Path(path).name.startswith(f"{TOY}_start3_"):
+            raise OSError("disk full")
+        real_write(path, frames, **kwargs)
+
+    out_dir.mkdir(parents=True)
+    seeds_left = list(calc_landscape_search.SEED_OFFSETS[3:])
+    earlier = {
+        "molecule": TOY,
+        "start": 3,
+        "seed": seeds_left[0],
+        "error": "an earlier one",
+    }
+    _path(out_dir, 3, FAILED).write_text(json.dumps(earlier))
+    seeds = _stub(monkeypatch)
+    monkeypatch.setattr(calc_landscape_search, "write", crash_on_start_3)
+    with pytest.raises(RuntimeError, match="start 3: results not written"):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+    calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+
+    assert not _path(out_dir, 3, FAILED).exists()
+    assert not _path(out_dir, 3, FOUND).exists()
+    monkeypatch.setattr(analyse_landscape_search, "CALC_PATH", out_dir.parent)
+    monkeypatch.setattr(
+        analyse_landscape_search, "MOLECULES", (SimpleNamespace(key=TOY),)
+    )
+    # Start 4 was never reached, so it is missing too.
+    with pytest.warns(
+        UserWarning, match=r"2 problems .* toy_start3_found\.extxyz missing; every"
+    ):
+        assert _read_searches(out_dir.name) is None
+
+    seeds.clear()
+    monkeypatch.setattr(calc_landscape_search, "write", real_write)
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+    calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+    assert seeds == seeds_left
+    assert _read_searches(out_dir.name) is not None
 
 
 def test_a_crash_while_recording_a_failure_leaves_nothing_at_the_final_path(
