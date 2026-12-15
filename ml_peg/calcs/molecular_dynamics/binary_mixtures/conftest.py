@@ -21,22 +21,20 @@ def pytest_addoption(parser):
     parser.addoption("--recompute", action="store_true", default=False)
 
 
-@pytest.fixture
-def box_id(request):
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """
-    Get the index of the box to simulate.
+    Parametrise over the box requested, so each is logged separately.
+
+    Read as a fixture, the box would not reach the run log, and every box would be
+    recorded as the same calculation.
 
     Parameters
     ----------
-    request
-        Request.
-
-    Returns
-    -------
-    int
-        Index into the sorted list of benchmark boxes.
+    metafunc
+        Test being collected.
     """
-    return request.config.getoption("--box-id")
+    if "box_id" in metafunc.fixturenames:
+        metafunc.parametrize("box_id", [metafunc.config.getoption("--box-id")])
 
 
 @pytest.fixture
