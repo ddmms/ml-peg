@@ -255,7 +255,7 @@ def test_documentation_loads_without_warnings_or_external_tools():
     # the simplified docs page only describes the provenance.
     for expected in (
         "ddof=0",
-        "RAW, UNSHIFTED",
+        "All 934 finite predictions are required",
         "under peer review",
         "licensing and redistribution terms are still being finalised",
         "no dataset licence is asserted",
