@@ -38,7 +38,7 @@ def download_s3_data(
     endpoint
         Endpoint URL. Default is "https://s3.echo.stfc.ac.uk".
     force
-        Whether to ignored cached download. Default is False.
+        Whether to ignore cached download. Default is False.
 
     Returns
     -------
@@ -55,25 +55,7 @@ def download_s3_data(
         else:
             print(f"[cache] Found cached file: {local_path.name}")
 
-        if local_path.suffix != ".zip":
-            return local_path.parent
-
-        # The ZIP can predate a failed extraction. Mark success only after
-        # every member is on disk, so interrupted Slurm tasks can be retried.
-        stamp = local_path.with_suffix(".zip.extracted")
-        stat = local_path.stat()
-        version = f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
-        if not force and stamp.is_file() and stamp.read_text() == version:
-            with zipfile.ZipFile(local_path) as archive:
-                if all(
-                    (local_path.parent / name).exists() for name in archive.namelist()
-                ):
-                    return local_path.parent
-
-        stamp.unlink(missing_ok=True)
-        extracted = extract_zip(local_path)
-        stamp.write_text(version)
-        return extracted
+        return _extract_zip_locked(local_path, force)
 
 
 def download_github_data(filename: str, github_uri: str, force: bool = False) -> Path:
@@ -114,32 +96,71 @@ def download_github_data(filename: str, github_uri: str, force: bool = False) ->
         print(f"[cache] Found cached file: {local_path.name}")
 
     # Extract contents if necessary and return path
-    return extract_zip(local_path)
+    return extract_zip(local_path, force=force)
 
 
-def extract_zip(filename: Path) -> Path:
+def extract_zip(filename: Path, force: bool = False) -> Path:
     """
-    Attempt to extract a zip file.
+    Extract a ZIP once across concurrent jobs sharing a cache.
 
     Parameters
     ----------
     filename
-        Name of potential zip file to extract.
+        Path to the cached file. Non-ZIP files are left untouched.
+    force
+        Re-extract even if the cached contents are complete.
 
     Returns
     -------
     Path
-        Parent directory of unziped file.
+        Parent directory of the file.
     """
-    extract_dir = filename.parent
-    # If it's a zip, try to extract it
-    if filename.suffix == ".zip":
-        try:
-            with zipfile.ZipFile(filename, "r") as zip_ref:
-                zip_ref.extractall(extract_dir)
-        except (ValueError, RuntimeError, zipfile.BadZipFile) as err:
-            raise ValueError(f"Unable to unzip file: {filename}") from err
-    return extract_dir
+    if filename.suffix != ".zip":
+        return filename.parent
+    with FileLock(f"{filename}.lock"):
+        return _extract_zip_locked(filename, force)
+
+
+def _extract_zip_locked(filename: Path, force: bool) -> Path:
+    """
+    Check and extract the archive while the caller holds its download lock.
+
+    Parameters
+    ----------
+    filename
+        Path protected by the caller's lock.
+    force
+        Ignore any previous successful extraction.
+
+    Returns
+    -------
+    Path
+        Directory containing the cached data.
+    """
+    root = filename.parent
+    if filename.suffix != ".zip":
+        return root
+
+    stamp = filename.with_suffix(".zip.extracted")
+    stat = filename.stat()
+    version = f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
+    try:
+        with zipfile.ZipFile(filename) as archive:
+            if (
+                not force
+                and stamp.is_file()
+                and stamp.read_text() == version
+                and all((root / name).exists() for name in archive.namelist())
+            ):
+                return root
+
+            # An interrupted extraction must be retried by the next job.
+            stamp.unlink(missing_ok=True)
+            archive.extractall(root)
+    except (ValueError, RuntimeError, zipfile.BadZipFile) as err:
+        raise ValueError(f"Unable to unzip file: {filename}") from err
+    stamp.write_text(version)
+    return root
 
 
 @contextlib.contextmanager
