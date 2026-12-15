@@ -18,7 +18,7 @@ def pytest_addoption(parser):
     # None: the protocol length set in calc_binary_mixtures.py
     parser.addoption("--run-ps", action="store", default=None, type=float)
     # Run models whose pre-computed runs are already on S3
-    parser.addoption("--recompute", action="store_true", default=False)
+    parser.addoption("--ignore-s3", action="store_true", default=False)
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -56,9 +56,9 @@ def run_ps(request):
 
 
 @pytest.fixture
-def recompute(request):
+def ignore_s3(request):
     """
-    Get whether to rerun models whose runs are already on S3.
+    Get whether to run models whose runs are already on S3.
 
     Parameters
     ----------
@@ -70,4 +70,4 @@ def recompute(request):
     bool
         Whether to run the box regardless of the runs on S3.
     """
-    return request.config.getoption("--recompute")
+    return request.config.getoption("--ignore-s3")

@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import time
 from typing import Any, NamedTuple
+from warnings import warn
 
 from ase import Atoms, units
 from ase.io import Trajectory, read
@@ -172,6 +173,9 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
     """
     Run (or continue) NPT MD with the isotropic MTK barostat.
 
+    A run continues from its last saved frame, whatever calculator produced it. If
+    it already reached ``run_ps``, no MD is run and a warning is raised.
+
     Parameters
     ----------
     atoms
@@ -186,7 +190,16 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
     traj_path, csv_path = out_stem.with_suffix(".traj"), out_stem.with_suffix(".csv")
     temperature = float(atoms.info["exp_temperature"])
     info = dict(atoms.info)
+    total_steps = round(run_ps * PS / TIMESTEP)
     restart, nsteps = restart_state(traj_path, csv_path)
+    if restart is not None and nsteps >= total_steps:
+        warn(
+            f"{out_stem.name} already has {nsteps * TIMESTEP / PS:g} ps of MD, so its "
+            f"results were kept and no MD was run. To run it from scratch, delete "
+            f"{csv_path} and {traj_path}",
+            stacklevel=2,
+        )
+        return
     if restart is None:
         traj_path.unlink(missing_ok=True)
         with open(csv_path, "w", newline="") as handle:
@@ -196,6 +209,7 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
     else:
         atoms = restart
         atoms.info.update(info)
+        logging.info(f"Continuing from step {nsteps}/{total_steps} in {traj_path}")
 
     atoms.calc = calc
     atoms.info["charge"] = int(atoms.info.get("charge", 0))
@@ -245,7 +259,6 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
             handle.flush()
             traj.write(atoms)
 
-    total_steps = round(run_ps * PS / TIMESTEP)
     start_time = time.time()
 
     def log_progress() -> None:
@@ -274,7 +287,7 @@ def run_npt(atoms: Atoms, calc, out_stem: Path, run_ps: float) -> None:
 @pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_binary_mixtures(
-    mlip: tuple[str, Any], box_id: int, run_ps: float | None, recompute: bool
+    mlip: tuple[str, Any], box_id: int, run_ps: float | None, ignore_s3: bool
 ) -> None:
     """
     Run one binary mixtures box.
@@ -288,17 +301,17 @@ def test_binary_mixtures(
     run_ps
         Total NPT length (equilibration plus production) in ps. ``None`` runs
         the benchmark protocol, ``EQUILIBRATION_PS + PRODUCTION_PS``.
-    recompute
+    ignore_s3
         Whether to run the box even if the model's runs are already on S3.
     """
     model_name, model = mlip
     out_dir = OUT_PATH / model_name
     # Only defer to S3 for models with no local outputs: once any box has been run
-    # here (e.g. with --recompute), keep running and restarting its boxes
-    if not recompute and not any(out_dir.glob("*.csv")) and runs_on_s3(model_name):
+    # here (e.g. with --ignore-s3), keep running and restarting its boxes
+    if not ignore_s3 and not any(out_dir.glob("*.csv")) and runs_on_s3(model_name):
         pytest.skip(
             f"Pre-computed runs are on S3 at {RUNS_KEY.format(model=model_name)}, "
-            "and are downloaded by the analysis; pass --recompute to rerun"
+            "and are downloaded by the analysis; pass --ignore-s3 to run them here"
         )
 
     if run_ps is None:

@@ -453,11 +453,13 @@ be run in parallel as a Slurm array (``#SBATCH --array=0-48``):
    pytest -v ml_peg/calcs/molecular_dynamics/binary_mixtures/calc_binary_mixtures.py \
        --run-multi-day --models <model> --box-id $SLURM_ARRAY_TASK_ID
 
-If a job is interrupted, rerunning it continues from the last saved frame.
+If a job is interrupted, rerunning it continues from the last saved frame. A box that is
+already complete keeps its existing results, with a warning: to run it from scratch, e.g.
+after changing the model or its settings, first delete its ``.csv`` and ``.traj`` files.
 
 Pre-computed runs of each model are stored in the ML-PEG S3 bucket and used by default.
-The calculation skips any model whose runs are already on S3 (pass ``--recompute`` to
-rerun it), and the analysis downloads the runs of any box that has not been run locally
+The calculation skips any model whose runs are already on S3 (pass ``--ignore-s3`` to
+run it locally), and the analysis downloads the runs of any box that has not been run locally
 (about 0.7 GB per model). The analysis warns about any missing or unfinished box, or
 one with gaps in its scalar log, and gives NaN for every metric that uses it, so a model with neither local nor S3 runs gets
 NaN metrics. ``--models`` can restrict the analysis to models that have been run.

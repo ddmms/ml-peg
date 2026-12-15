@@ -40,10 +40,10 @@ pytest -v ml_peg/calcs/molecular_dynamics/binary_mixtures/calc_binary_mixtures.p
 This writes `outputs/<model>/<box_id>.csv` (scalars every 100 fs) and
 `<box_id>.traj` (frames every 10 ps), and logs progress every 1 ps to
 `<box_id>.log`. A model whose runs are already on S3 (see below) is skipped,
-unless it already has local outputs or `--recompute` is passed.
+unless it already has local outputs or `--ignore-s3` is passed.
 
-A rerun always continues from existing local outputs, even with `--recompute`,
-and runs no more MD if the box is already complete. To run a box from scratch,
+A rerun always continues from existing local outputs. If the box is already
+complete, it warns that no MD was run and keeps the existing results. To run a box from scratch,
 e.g. after changing the model or its settings, first delete its `.csv` and
 `.traj` files from `outputs/<model>/`.
 
@@ -77,7 +77,7 @@ ml_peg analyse --category molecular_dynamics --test binary_mixtures \
 The analysis takes each box from `outputs/<model>/` if it was run locally, and
 otherwise from the model's zip on S3, which is downloaded to and extracted in
 `~/.cache/ml_peg/binary_mixtures/outputs/`. So a box rerun locally with
-`--recompute --box-id <n>` replaces just that box. A model with neither local
+`--ignore-s3 --box-id <n>` replaces just that box. A model with neither local
 nor S3 runs fails the analysis, so pass `--models` rather than analysing every
 model in `models.yml`. The cached runs are not checked against S3 again: after a
 zip is re-uploaded, delete both the cached `<model>.zip` and the extracted
