@@ -31,21 +31,19 @@ def _model(tmp_path, name, **options):
     return load_models(name, filepath=path)[name]
 
 
-def test_example_registry(monkeypatch):
-    """The examples retain checkpoint metadata and load without Symmetrix."""
+@pytest.mark.parametrize("name", ["mace-mp-0b3", "nequip-oam-s-0p2", "mace-polar-1-m"])
+def test_registry_without_symmetrix(tmp_path, monkeypatch, name):
+    """Registry entries retain checkpoint metadata and load without Symmetrix."""
     monkeypatch.setitem(sys.modules, "symmetrix", None)
     monkeypatch.setitem(sys.modules, "symmetrix.experimental", None)
-    path = Path(__file__).parents[1] / "ml_peg/models/symmetrix.yml"
-    for name, model in load_models(filepath=path).items():
-        assert isinstance(model, backend.SymmetrixCalc)
-        original = REGISTRY[name.removesuffix("-foundation").removesuffix("-symmetrix")]
-        assert model.model == original["kwargs"]["model"]
-        assert model.trained_on_dispersion == original["trained_on_dispersion"]
-        assert model.dispersion_kwargs == (
-            {} if model.trained_on_dispersion else {"device": "cuda"}
-        )
-        with pytest.raises(ImportError, match="--group symmetrix"):
-            model.get_calculator(precision="low")
+    original = REGISTRY[name]
+    model = _model(tmp_path, name)
+    assert isinstance(model, backend.SymmetrixCalc)
+    assert model.model == original["kwargs"]["model"]
+    assert model.trained_on_dispersion == original["trained_on_dispersion"]
+    assert model.dispersion_kwargs == original.get("dispersion_kwargs", {})
+    with pytest.raises(ImportError, match="--group symmetrix"):
+        model.get_calculator(precision="low")
 
 
 @pytest.mark.parametrize(
@@ -150,7 +148,7 @@ def test_native_parity(tmp_path, precision):
         np.testing.assert_allclose(result, reference, atol=1e-4, rtol=1e-4)
 
 
-def test_backend_override_is_scoped(monkeypatch):
+def test_backend_override_is_scoped(tmp_path, monkeypatch):
     """Changing backend must not modify the cached registry for later runs."""
     from ml_peg.models import BACKEND_ENV_VAR
 
@@ -158,10 +156,7 @@ def test_backend_override_is_scoped(monkeypatch):
     monkeypatch.setenv(BACKEND_ENV_VAR, BACKEND)
     assert isinstance(load_models(name)[name], backend.SymmetrixCalc)
     monkeypatch.setenv(BACKEND_ENV_VAR, "native")
-    path = Path(__file__).parents[1] / "ml_peg/models/symmetrix.yml"
-    assert not isinstance(
-        load_models(filepath=path)[name + "-foundation"], backend.SymmetrixCalc
-    )
+    assert not isinstance(_model(tmp_path, name), backend.SymmetrixCalc)
     monkeypatch.delenv(BACKEND_ENV_VAR)
     assert not isinstance(load_models(name)[name], backend.SymmetrixCalc)
 

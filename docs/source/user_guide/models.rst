@@ -83,17 +83,6 @@ Omit the flag to follow the models file or pass ``--backend native`` to use the
 original factory. Unsupported model families are skipped individually.
 Installation, device and calculation failures are not unsupported-model skips.
 
-The example registry uses separate output names and requests CUDA for
-the Foundation models and D3. Polar uses automatic device selection without D3.
-
-.. literalinclude:: ../../../ml_peg/models/symmetrix.yml
-   :language: yaml
-
-Check the file and run a benchmark in the activated MACE environment::
-
-   ml_peg list models --models-file ml_peg/models/symmetrix.yml
-   ml_peg calc --models-file ml_peg/models/symmetrix.yml --models mace-mp-0b3-foundation --category aqueous_solutions --test bulk_water --run-very-slow --no-run-mock
-
 For other checkpoints, add the same ``backend`` field to a copy of the existing
 entry, retaining the checkpoint and head. Check the `supported model shapes
 <https://github.com/wcwitt/symmetrix/blob/f82a095252e4a43e789e4a486f6f560ce5a2f4ba/pair_symmetrix/README.md>`_
