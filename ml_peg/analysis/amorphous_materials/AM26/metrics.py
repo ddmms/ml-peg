@@ -26,10 +26,29 @@ def align_elemental_energies(
     atom_counts: ArrayLike,
     symbols: Sequence[Sequence[str]],
 ) -> tuple[np.ndarray, np.ndarray, int | None]:
-    """Fit full-dataset elemental energy references and return aligned energies.
+    """
+    Fit full-dataset elemental energy references and return aligned energies.
 
-    Invalid or incomplete predictions, or non-finite least-squares results,
-    produce NaN aligned values without affecting the caller's force data.
+    Invalid predictions or non-finite least-squares results produce NaN aligned
+    energies; this function does not modify force data.
+
+    Parameters
+    ----------
+    predicted_energies
+        Predicted total energies in eV, one per configuration.
+    reference_energies
+        Reference total energies in eV, aligned with ``predicted_energies``.
+    atom_counts
+        Positive atom count for each configuration.
+    symbols
+        Element symbols for each configuration, in atom order.
+
+    Returns
+    -------
+    tuple of np.ndarray, np.ndarray, int or None
+        Aligned predicted energies in eV/atom, elemental offsets in
+        ``ELEMENT_ORDER``, and the least-squares rank. Aligned energies and
+        offsets are NaN, with rank ``None``, when fitting is unavailable.
     """
     predicted = np.asarray(predicted_energies, dtype=float)
     reference = np.asarray(reference_energies, dtype=float)
