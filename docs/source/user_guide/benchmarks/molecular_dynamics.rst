@@ -343,9 +343,14 @@ Each property is scored by its mean absolute z-score (MAZE). Each prediction's e
 divided by a fixed reference uncertainty for that point,
 σ_ref = sqrt(σ_exp² + σ_Sage²), and the MAZE is the mean of these absolute z-scores.
 σ_exp is the experimental uncertainty and σ_Sage the standard deviation of 5
-independent OpenFF Sage runs of the same box with the same protocol (pooled per system
-and floored at the median over systems), so σ_ref measures how closely the property can
-be pinned down by experiment and by a single run of this length. Because σ_ref does not
+independent OpenFF Sage runs of the same box with the same protocol, so σ_ref measures
+how closely the property can be pinned down by experiment and by a single run of this
+length. For the mixture properties, σ_Sage is pooled (RMS) over each mixture's
+compositions, then raised to at least the median over mixtures. For the pure densities,
+it is not pooled, but is raised to at least the median over pure liquids. There are two
+exceptions: σ_Sage is set to the median for NMP + 1,2-dichloroethane (every mixture
+property) and for pure 1,2-dichloroethane, as their spread comes from a slow torsion in
+Sage that other models need not share. Because σ_ref does not
 depend on the model, a model is not rewarded for noisy predictions, and MAZEs from
 different models can be compared directly. A MAZE of 1 means that the errors are, on
 average, as large as the reference uncertainty, and a MAZE of 5 means five times as
