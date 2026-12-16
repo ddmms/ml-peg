@@ -421,12 +421,31 @@ def analyse_thermodynamic_properties(
                 continue
 
             try:
+                temperature = float(atoms.info["exp_temperature"])
+                pressure = float(atoms.info["exp_pressure"])
+                n_molecules = float(atoms.info["n_molecules"])
+
+                if not np.isfinite(temperature) or temperature <= 0:
+                    raise ValueError("Invalid temperature")
+                if not np.isfinite(pressure):
+                    raise ValueError("Invalid pressure")
+                if not n_molecules.is_integer() or n_molecules <= 0:
+                    raise ValueError("Invalid number of molecules")
+
+            except (KeyError, TypeError, ValueError, OverflowError) as exc:
+                warn(
+                    f"Skipping {model_name}, {label}: "
+                    f"invalid or missing metadata ({exc})",
+                    stacklevel=2,
+                )
+                continue
+            try:
                 calculated = analyse_liquid(
                     log_file_liq=log_file,
                     log_file_gas=log_file_gas,
-                    temperature=atoms.info["exp_temperature"],
-                    pressure=atoms.info["exp_pressure"],
-                    n_molecules=atoms.info["n_molecules"],
+                    temperature=temperature,
+                    pressure=pressure,
+                    n_molecules=int(n_molecules),
                     block_size=block_size,
                     equil_time_ps=equil_time_ps,
                 )
