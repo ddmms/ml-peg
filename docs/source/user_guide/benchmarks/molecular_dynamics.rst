@@ -92,9 +92,9 @@ Statistical uncertainties are estimated using block analysis.
 Benchmark speed
 ---------------
 
-Very slow for molecular dynamics simulations.
-The precomputed variant requires no additional molecular dynamics
-simulations.
+Multi-day: molecular dynamics simulations can take more than one
+day per system. The precomputed variant requires no additional
+molecular dynamics simulations.
 
 Data availability
 -----------------

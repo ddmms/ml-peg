@@ -307,7 +307,7 @@ def run_md(
             pbar.close()
 
 
-@pytest.mark.very_slow
+@pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_thermodynamic_properties(
     mlip: tuple[str, Any],
