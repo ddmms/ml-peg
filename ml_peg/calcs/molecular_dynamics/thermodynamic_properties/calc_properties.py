@@ -401,5 +401,5 @@ def test_thermodynamic_properties(
                     f"Error running MD for {system_name[phase]}: {exc}",
                     stacklevel=2,
                 )
-        if failed_systems:
-            pytest.fail(f"MD failed for: {', '.join(failed_systems)}")
+    if failed_systems:
+        pytest.fail(f"MD failed for: {', '.join(failed_systems)}")
