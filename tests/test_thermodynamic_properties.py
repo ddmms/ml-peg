@@ -460,3 +460,73 @@ def test_invalid_simulations(tmp_path, monkeypatch):
             "b-liq",
             "c-liq",
         ]
+
+
+def test_md_completion_rate(tmp_path):
+    """Test MD completion rates for complete and failed systems."""
+    assert np.isnan(utils.md_completion_rate(tmp_path))
+
+    # Both phases completed
+    (tmp_path / "a-liq.log").touch()
+    (tmp_path / "a-gas.log").touch()
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(100.0)
+
+    # Failed liquid simulation with a partial log
+    (tmp_path / "b-liq.log").touch()
+    (tmp_path / "b-liq.failed").touch()
+    (tmp_path / "b-gas.log").touch()
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(50.0)
+
+    # Missing precomputed gas simulation
+    (tmp_path / "c-gas.failed").touch()
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(100.0 / 3)
+
+    # Previously failed simulation successfully restarted
+    (tmp_path / "b-liq.failed").unlink()
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(200.0 / 3)
+
+
+def test_precomputed_completion_rate(tmp_path, monkeypatch):
+    """Test completion rates when staging precomputed simulations."""
+    from ml_peg.calcs.molecular_dynamics.thermodynamic_properties_precomputed import (
+        calc_properties as precomputed,
+    )
+
+    config_path = tmp_path / "config"
+    xyz_path = config_path / "equilibrated_structures_xyz"
+    logs_path = tmp_path / "logs"
+    out_path = tmp_path / "outputs"
+
+    xyz_path.mkdir(parents=True)
+    logs_path.mkdir()
+
+    monkeypatch.setattr(precomputed, "OUT_PATH", out_path)
+
+    for cas in ("a", "b"):
+        for phase in ("liq", "gas"):
+            (xyz_path / f"{cas}-{phase}.xyz").touch()
+            (logs_path / f"{cas}-{phase}.log").touch()
+
+    # Simulate a failed gas calculation for molecule a
+    (logs_path / "a-gas.log").unlink()
+
+    with pytest.warns(UserWarning, match="Skipping"):
+        assert not precomputed.stage_precomputed_results(
+            "model", "a", config_path, logs_path
+        )
+
+    assert precomputed.stage_precomputed_results("model", "b", config_path, logs_path)
+
+    model_path = out_path / "model"
+
+    assert (model_path / "a-gas.failed").is_file()
+    assert not (model_path / "a-liq.log").exists()
+    assert utils.md_completion_rate(model_path) == pytest.approx(50.0)
+
+    # Restore the missing simulation and stage again
+    (logs_path / "a-gas.log").touch()
+
+    assert precomputed.stage_precomputed_results("model", "a", config_path, logs_path)
+
+    assert not (model_path / "a-gas.failed").exists()
+    assert utils.md_completion_rate(model_path) == pytest.approx(100.0)

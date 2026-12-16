@@ -54,3 +54,10 @@ metrics:
     unit: dimensionless
     tooltip: "Mean absolute thermal-expansion error normalized by simulation uncertainty"
     level_of_theory: Experimental
+
+  stability:
+    good: 100.0
+    bad: 0.0
+    unit: "%"
+    tooltip: "Percentage of attempted systems for which both liquid and gas simulations completed successfully"
+    level_of_theory: null

@@ -86,17 +86,16 @@ def stage_precomputed_results(
     bool
         Whether both phases were staged successfully.
     """
-    files = []
+    out_dir = OUT_PATH / model_name
+    phases = ("liq", "gas")
 
-    for phase in ("liq", "gas"):
-        label = f"{cas}-{phase}"
+    xyz_files = [
+        config_path / "equilibrated_structures_xyz" / f"{cas}-{phase}.xyz"
+        for phase in phases
+    ]
+    log_files = [logs_path / f"{cas}-{phase}.log" for phase in phases]
 
-        log_file = logs_path / f"{label}.log"
-        xyz_file = config_path / "equilibrated_structures_xyz" / f"{label}.xyz"
-
-        files.extend((log_file, xyz_file))
-
-    missing = [path.name for path in files if not path.is_file()]
+    missing = [path.name for path in xyz_files if not path.is_file()]
     if missing:
         warn(
             f"Skipping {model_name}, {cas}: missing {', '.join(missing)}",
@@ -104,11 +103,24 @@ def stage_precomputed_results(
         )
         return False
 
-    out_dir = OUT_PATH / model_name
     out_dir.mkdir(exist_ok=True, parents=True)
 
-    for path in files:
+    missing_logs = [path for path in log_files if not path.is_file()]
+    if missing_logs:
+        for path in missing_logs:
+            (out_dir / path.with_suffix(".failed").name).touch()
+        warn(
+            f"Skipping {model_name}, {cas}: missing "
+            f"{', '.join(path.name for path in missing_logs)}",
+            stacklevel=2,
+        )
+        return False
+
+    for path in xyz_files + log_files:
         copy2(path, out_dir / path.name)
+
+    for path in log_files:
+        (out_dir / path.with_suffix(".failed").name).unlink(missing_ok=True)
 
     return True
 

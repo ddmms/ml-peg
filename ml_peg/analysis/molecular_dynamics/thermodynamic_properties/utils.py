@@ -581,7 +581,51 @@ def property_fixture_factory(property_name: str, info, out_path, models):
     return _results
 
 
-def get_metrics_factory(models):
+def md_completion_rate(model_path: Path) -> float:
+    """
+    Calculate the percentage of successfully completed MD systems.
+
+    A system is considered attempted if at least one phase has a
+    simulation log or a failure marker. Both phases must have logs
+    and neither may have a failure marker for the system to be
+    considered complete.
+
+    Parameters
+    ----------
+    model_path
+        Directory containing the simulation outputs for one model.
+
+    Returns
+    -------
+    float
+        Percentage of completed systems, or NaN if none were attempted.
+    """
+    phases = ("liq", "gas")
+
+    attempted = {
+        path.stem.removesuffix(f"-{phase}")
+        for phase in phases
+        for suffix in ("log", "failed")
+        for path in model_path.glob(f"*-{phase}.{suffix}")
+        if path.is_file()
+    }
+
+    if not attempted:
+        return np.nan
+
+    completed = sum(
+        all(
+            (model_path / f"{cas}-{phase}.log").is_file()
+            and not (model_path / f"{cas}-{phase}.failed").exists()
+            for phase in phases
+        )
+        for cas in attempted
+    )
+
+    return 100.0 * completed / len(attempted)
+
+
+def get_metrics_factory(models, calc_path):
     """
     Create the thermodynamic properties metrics fixture.
 
@@ -589,6 +633,8 @@ def get_metrics_factory(models):
     ----------
     models
         Models included in the benchmark.
+    calc_path
+        Directory containing the calculation outputs.
 
     Returns
     -------
@@ -613,7 +659,13 @@ def get_metrics_factory(models):
         dict[str, dict[str, float]]
             MAE and MAZE values for each property and model.
         """
-        return _get_metrics(models, thermodynamic_properties)
+        results = _get_metrics(models, thermodynamic_properties)
+
+        results["stability"] = {
+            model: md_completion_rate(calc_path / model) for model in models
+        }
+
+        return results
 
     return get_metrics
 
@@ -767,7 +819,7 @@ def get_struct_info_thermodynamic_properties(calc_path, out_path):
                     stacklevel=2,
                 )
 
-    if not structures:
+    if not structures and not any(calc_path.glob("*/*-*.failed")):
         pytest.skip(
             f"No complete thermodynamic property results in {calc_path}.",
             allow_module_level=True,
