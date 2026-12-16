@@ -25,6 +25,9 @@ MODELS = load_models(current_models)
 KCAL_TO_EV = units.kcal / units.mol
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 EXCLUDE_NOBLE_GASES = True
 
 
@@ -94,7 +97,7 @@ def get_monomers(atoms: Atoms) -> tuple[Atoms, Atoms]:
     return (atoms_a, atoms_b)
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_ncia_r739x5(mlip: tuple[str, Any]) -> None:

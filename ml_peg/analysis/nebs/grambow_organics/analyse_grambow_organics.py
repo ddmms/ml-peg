@@ -147,8 +147,8 @@ def write_neb_profiles(model_name: str, states: list, references: list) -> None:
     ]
 
     @plot_parity(
-        x_label="MLIP forward barrier / kcal/mol",
-        y_label="DFT forward barrier / kcal/mol",
+        x_label="DFT forward barrier / kcal/mol",
+        y_label="MLIP forward barrier / kcal/mol",
         hoverdata={"Convergence": statuses, "Reaction": reactions},
         symbol_by=statuses,
         group_colors={
@@ -309,6 +309,7 @@ def metrics(neb_metrics: dict[str, dict[str, float]]) -> dict[str, dict]:
     return neb_metrics
 
 
+@pytest.mark.test_suite("mlip_audit")
 def test_grambow_organics(metrics: dict[str, dict], struct_info: dict) -> None:
     """
     Run Grambow organics NEB analysis.

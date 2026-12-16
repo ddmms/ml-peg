@@ -20,8 +20,11 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 
-@pytest.mark.framework("mace-polar-1")
+
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_lattice_energy(mlip: tuple[str, Any]) -> None:

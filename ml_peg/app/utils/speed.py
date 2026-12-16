@@ -78,7 +78,7 @@ def _marker_names(tree: ast.Module) -> set[str]:
             continue
         function_names: set[str] = set()
         for decorator in node.decorator_list:
-            # Strip the call form, so @pytest.mark.framework("x") is handled
+            # Strip the call form, so @pytest.mark.test_suite("x") is handled
             # alongside the bare @pytest.mark.slow form.
             target = decorator.func if isinstance(decorator, ast.Call) else decorator
             if isinstance(target, ast.Attribute):

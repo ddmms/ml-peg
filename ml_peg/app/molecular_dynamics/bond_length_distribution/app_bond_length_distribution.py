@@ -43,7 +43,7 @@ def get_app() -> BondLengthApp:
     """
     return BondLengthApp(
         name="Bond Length Distribution",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in maintaining physically reasonable covalent bond "
             "lengths during molecular dynamics of small organic molecules. "

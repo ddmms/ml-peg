@@ -6,7 +6,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 import functools
 import json
 from json import dump
-from numbers import Real
 from pathlib import Path
 from typing import Any
 import warnings
@@ -25,15 +24,17 @@ from ml_peg.analysis.utils.periodic_table import (
     PERIODIC_TABLE_POSITIONS,
     PERIODIC_TABLE_ROWS,
 )
+from ml_peg.analysis.utils.run_log import logged_configs, model_run_states
 from ml_peg.analysis.utils.utils import (
     DENSITY_GRID_SIZE,
     DENSITY_MAX_POINTS_PER_CELL,
     DENSITY_SAMPLE_SEED,
     calc_table_scores,
+    dump_json,
     sample_density_grid,
     symlog_transform,
 )
-from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
+from ml_peg.app.utils.plot_helpers import add_parity_line
 from ml_peg.app.utils.utils import Thresholds
 from ml_peg.models.get_models import get_model_names, load_model_configs
 
@@ -45,7 +46,7 @@ def plot_parity(
     title: str | None = None,
     x_label: str | None = None,
     y_label: str | None = None,
-    hoverdata: dict | None = None,
+    hoverdata: dict | Callable[[], dict] | None = None,
     filename: str = "parity.json",
     symbol_by: list | None = None,
     symbol_labels: dict[str, str] | None = None,
@@ -56,16 +57,20 @@ def plot_parity(
     """
     Plot parity plot of MLIP results against reference data.
 
+    Reference values are plotted on the x-axis, predictions on the y-axis.
+
     Parameters
     ----------
     title
         Graph title.
     x_label
-        Label for x-axis. Default is `None`.
+        Label for the reference (x) axis. Default is `None`.
     y_label
-        Label for y-axis. Default is `None`.
+        Label for the predicted (y) axis. Default is `None`.
     hoverdata
-        Hover data dictionary. Default is `{}`.
+        Hover data dictionary, or a callable returning one, called when the plot is
+        built. Pass a callable to defer reading calculation outputs until then, so
+        the module can be imported without them. Default is `{}`.
     filename
         Filename to save plot as JSON. Default is "parity.json".
     symbol_by
@@ -125,13 +130,15 @@ def plot_parity(
             results = func(*args, **kwargs)
             ref = results["ref"]
 
-            hovertemplate = "<b>Pred: </b>%{x}<br>" + "<b>Ref: </b>%{y}<br>"
+            hovertemplate = "<b>Ref: </b>%{x}<br>" + "<b>Pred: </b>%{y}<br>"
+
+            hover = hoverdata() if callable(hoverdata) else hoverdata
 
             customdata = []
-            if hoverdata:
-                for i, key in enumerate(hoverdata):
+            if hover:
+                for i, key in enumerate(hover):
                     hovertemplate += f"<b>{key}: </b>%{{customdata[{i}]}}<br>"
-                customdata = list(zip(*hoverdata.values(), strict=True))
+                customdata = list(zip(*hover.values(), strict=True))
 
             fig = go.Figure()
             marker_kwargs = {}
@@ -157,8 +164,8 @@ def plot_parity(
                     continue
                 fig.add_trace(
                     go.Scatter(
-                        x=value,
-                        y=ref,
+                        x=ref,
+                        y=value,
                         name=mlip,
                         mode="markers",
                         customdata=customdata,
@@ -201,41 +208,8 @@ def plot_parity(
                             )
                         )
 
-                if log:
-                    # Include preserved models when spanning the positive data range.
-                    all_vals = [
-                        value
-                        for trace in fig.data
-                        for coords in (trace.x, trace.y)
-                        if coords is not None
-                        for value in coords
-                    ]
-                    positive = [
-                        v
-                        for v in all_vals
-                        if isinstance(v, Real) and np.isfinite(v) and v > 0
-                    ]
-                    lims = [min(positive), max(positive)] if positive else [1e-3, 1.0]
-                else:
-                    full_fig = fig.full_figure_for_development()
-                    x_range = full_fig.layout.xaxis.range
-                    y_range = full_fig.layout.yaxis.range
-
-                    lims = [
-                        np.min([x_range, y_range]),  # min of both axes
-                        np.max([x_range, y_range]),  # max of both axes
-                    ]
-
-                fig.add_trace(
-                    go.Scatter(
-                        x=lims,
-                        y=lims,
-                        mode="lines",
-                        name=PARITY_LINE_NAME,
-                        showlegend=False,
-                        hoverinfo="skip",
-                    )
-                )
+                # Limits span preserved models as well as those just analysed
+                add_parity_line(fig, log=log)
 
                 xaxis = {"title": {"text": x_label}}
                 yaxis = {"title": {"text": y_label}}
@@ -296,9 +270,9 @@ def cell_to_scatter(
     filename
         Path where JSON data with pre-made figures will be saved.
     x_label
-        Label for x-axis (typically "Predicted"). Default is None.
+        Label for the reference (x) axis. Default is None.
     y_label
-        Label for y-axis (typically "Reference"). Default is None.
+        Label for the predicted (y) axis. Default is None.
     metric_axis_labels
         Optional mapping from metric key to ``(x_label, y_label)``. This overrides
         the default labels for metrics with different quantities or units.
@@ -367,7 +341,7 @@ def cell_to_scatter(
 
                     # Build hovertemplate
                     hovertemplate = (
-                        "<b>Pred: </b>%{x}<br><b>Ref: </b>%{y}<br>"
+                        "<b>Ref: </b>%{x}<br><b>Pred: </b>%{y}<br>"
                         "<b>ID: </b>%{customdata[0]}<br>"
                     )
                     customdata = [[id_val] for id_val in ids]
@@ -376,8 +350,8 @@ def cell_to_scatter(
                     fig = go.Figure()
                     fig.add_trace(
                         go.Scatter(
-                            x=preds,
-                            y=refs,
+                            x=refs,
+                            y=preds,
                             mode="markers",
                             customdata=customdata,
                             hovertemplate=hovertemplate,
@@ -385,24 +359,7 @@ def cell_to_scatter(
                         )
                     )
 
-                    # Add parity line
-                    full_fig = fig.full_figure_for_development()
-                    x_range = full_fig.layout.xaxis.range
-                    y_range = full_fig.layout.yaxis.range
-                    lims = [
-                        np.min([x_range, y_range]),
-                        np.max([x_range, y_range]),
-                    ]
-                    fig.add_trace(
-                        go.Scatter(
-                            x=lims,
-                            y=lims,
-                            mode="lines",
-                            name=PARITY_LINE_NAME,
-                            showlegend=False,
-                            hoverinfo="skip",
-                        )
-                    )
+                    add_parity_line(fig)
 
                     # Update layout
                     metric_label = metric_labels.get(metric_key, metric_key)
@@ -956,8 +913,10 @@ def plot_density_scatter(
                     sampled_x = [float(ref_vals[idx]) for idx in sampled_indices]
                     sampled_y = [float(pred_vals[idx]) for idx in sampled_indices]
                     sampled = (sampled_x, sampled_y, sampled_density)
-                    global_min = min(global_min, ref_vals.min(), pred_vals.min())
-                    global_max = max(global_max, ref_vals.max(), pred_vals.max())
+                    # Bound the sampled points, as NaNs are dropped when sampling
+                    if sampled_x:
+                        global_min = min(global_min, min(sampled_x), min(sampled_y))
+                        global_max = max(global_max, max(sampled_x), max(sampled_y))
 
                 # Build annotation text from annotation metadata
                 summary_text = ""
@@ -1067,17 +1026,10 @@ def plot_density_scatter(
             line_start = global_min - padding
             line_end = global_max + padding
 
-            fig.add_trace(
-                go.Scatter(
-                    x=[line_start, line_end],
-                    y=[line_start, line_end],
-                    mode="lines",
-                    name=PARITY_LINE_NAME,
-                    showlegend=False,
-                    hoverinfo="skip",
-                    line={"color": "black", "dash": "dash"},
-                    visible=True,
-                )
+            add_parity_line(
+                fig,
+                lims=[line_start, line_end],
+                line={"color": "black", "dash": "dash"},
             )
 
             # Store all annotations and model order in layout meta so consumers
@@ -1250,6 +1202,41 @@ def plot_violin(
     return plot_violin_decorator
 
 
+def label_colours(
+    values: np.ndarray, colorscale: str, zmin: float, zmax: float
+) -> list[str]:
+    """
+    Get a label colour that stays readable on each heatmap cell.
+
+    Parameters
+    ----------
+    values
+        Plotted values of the cells, ``nan`` for cells without a value.
+    colorscale
+        Plotly colourscale name of the heatmap.
+    zmin, zmax
+        Colour scale limits.
+
+    Returns
+    -------
+    list[str]
+        ``"white"`` on dark cells, ``"black"`` otherwise.
+    """
+    scale = pc.get_colorscale(colorscale)
+    span = zmax - zmin if zmax > zmin else 1.0
+    colours = []
+    for value in values:
+        if not np.isfinite(value):
+            colours.append("black")
+            continue
+        fraction = float(np.clip((value - zmin) / span, 0, 1))
+        red, green, blue = pc.unlabel_rgb(pc.sample_colorscale(scale, fraction)[0])
+        # Relative luminance of the cell colour (ITU-R BT.709 weights)
+        luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
+        colours.append("white" if luminance < 0.45 else "black")
+    return colours
+
+
 def plot_periodic_table(
     title: str | None = None,
     colorbar_title: str | None = None,
@@ -1259,6 +1246,7 @@ def plot_periodic_table(
     zmin: float | None = None,
     zmax: float | None = None,
     symlog_scale: float | None = None,
+    value_format: str | None = None,
 ) -> Callable:
     """
     Plot a periodic-table heatmap for element-wise metrics.
@@ -1284,6 +1272,9 @@ def plot_periodic_table(
         while outliers remain distinguishable instead of saturating the scale.
         The colour bar is labelled in the original units. Default is `None`,
         corresponding to a linear scale.
+    value_format
+        Optional format specification, such as ``".0f"``, to print each element's
+        value below its symbol. Default is None, showing values only on hover.
 
     Returns
     -------
@@ -1349,6 +1340,14 @@ def plot_periodic_table(
 
                 hover_grid[row, col] = "<br>".join(hover_parts)
                 text_grid[row, col] = element
+                if (
+                    value_format is not None
+                    and value is not None
+                    and not np.isnan(value)
+                ):
+                    text_grid[row, col] += (
+                        f"<br><span style='font-size:9px'>{value:{value_format}}</span>"
+                    )
 
             colorbar = {"title": colorbar_title}
             plot_min, plot_max = zmin, zmax
@@ -1403,13 +1402,27 @@ def plot_periodic_table(
                 ys.append(row)
                 labels.append(text_grid[row, col] or element)
 
+            # Without limits, Plotly spans the colour scale over the finite values
+            finite = grid[np.isfinite(grid)]
+            if plot_min is not None:
+                colour_min = plot_min
+            else:
+                colour_min = finite.min() if finite.size else 0
+            if plot_max is not None:
+                colour_max = plot_max
+            else:
+                colour_max = finite.max() if finite.size else 1
+            colours = label_colours(
+                grid[ys, xs], colorscale, float(colour_min), float(colour_max)
+            )
+
             fig.add_trace(
                 go.Scatter(
                     x=xs,
                     y=ys,
                     mode="text",
                     text=labels,
-                    textfont={"size": 12, "color": "black"},
+                    textfont={"size": 12, "color": colours},
                     hoverinfo="skip",
                 )
             )
@@ -1985,6 +1998,66 @@ def warn_dropped_models(dropped_models: Iterable[str], filename: str | Path) -> 
     )
 
 
+def _is_missing(value: Any) -> bool:
+    """
+    Check whether a table value is a placeholder for a missing result.
+
+    Parameters
+    ----------
+    value
+        Value to check.
+
+    Returns
+    -------
+    bool
+        Whether the value is `None` or NaN.
+    """
+    return value is None or (isinstance(value, float) and np.isnan(value))
+
+
+def warn_unused_results(
+    metrics_data: list[dict[str, Any]],
+    run_states: dict[str, dict[str, str]],
+    filename: str | Path,
+) -> None:
+    """
+    Warn that a model's completed calculations produced nothing for a table.
+
+    Analyses fill in a placeholder for every file they cannot read, so a model
+    whose outputs are missing or unreadable is otherwise silently blank. Only
+    models logged as having completed are reported, as a model that failed, or was
+    never run, is expected to have no results.
+
+    Parameters
+    ----------
+    metrics_data
+        Table rows built for each model.
+    run_states
+        State of each model's calculations, keyed by model name.
+    filename
+        Filename of the table being written.
+    """
+    unused = sorted(
+        str(row["id"])
+        for row in metrics_data
+        if run_states.get(str(row["id"]), {}).get("state") == "completed"
+        and all(
+            _is_missing(value)
+            for key, value in row.items()
+            if key not in ("MLIP", "id")
+        )
+    )
+    if not unused:
+        return
+
+    warnings.warn(
+        f"Calculations completed for {', '.join(unused)}, but produced no results "
+        f"for {filename}. Their outputs may be missing, unreadable, or named "
+        "differently than the analysis expects.",
+        stacklevel=3,
+    )
+
+
 def order_models(model_data: dict[str, Any]) -> dict[str, Any]:
     """
     Order models to match the model registry, keeping unrecognised models last.
@@ -2414,6 +2487,7 @@ def build_table(
     normalizer: Callable[[float, float, float], float] | None = None,
     weights: dict[str, float] | None = None,
     mlip_name_map: dict[str, str] | None = None,
+    calc_path: Path | str | None = None,
 ) -> Callable:
     """
     Build DataTable, including optional metric normalisation.
@@ -2443,6 +2517,9 @@ def build_table(
         Optional mapping of model identifier -> display name. Use this to annotate
         table rows (e.g. append a suffix) without changing the underlying model
         configuration metadata.
+    calc_path
+        Output directory of the benchmark's calculations, to read run states from.
+        Default is `None`, reading ``CALC_PATH`` from the decorated function's module.
 
     Returns
     -------
@@ -2517,6 +2594,13 @@ def build_table(
             # Get all models (including those without results for this benchmark)
             mlips = tuple(get_model_names())
 
+            states_path = (
+                func.__globals__.get("CALC_PATH") if calc_path is None else calc_path
+            )
+            run_states = (
+                model_run_states(states_path, mlips) if states_path is not None else {}
+            )
+
             name_map = mlip_name_map if mlip_name_map else {}
             display_names = {mlip: name_map.get(mlip, mlip) for mlip in mlips}
             display_values = list(display_names.values())
@@ -2552,6 +2636,8 @@ def build_table(
                 row_data["id"] = mlip
                 metrics_data.append(row_data)
 
+            warn_unused_results(metrics_data, run_states, filename)
+
             summary_tooltips = {
                 "MLIP": "Model identifier, hover for configuration details.",
             }
@@ -2585,8 +2671,15 @@ def build_table(
 
             model_configs, model_levels = load_model_configs(mlips)
 
+            # What a model was run with, rather than what it is defined as now, so
+            # that the settings reported beside a result are the ones that produced
+            # it. Models with no logged configuration keep the current definition
+            recorded = (
+                logged_configs(states_path, mlips) if states_path is not None else {}
+            )
             model_configs = {
-                display_names[name]: config for name, config in model_configs.items()
+                display_names[name]: recorded.get(name) or config
+                for name, config in model_configs.items()
             }
             model_levels = {
                 display_names[name]: level for name, level in model_levels.items()
@@ -2605,25 +2698,158 @@ def build_table(
                 for original_name, display_name in display_names.items()
             }
 
-            Path(filename).parent.mkdir(parents=True, exist_ok=True)
-            with open(filename, "w") as fp:
-                dump(
-                    {
-                        "data": table.data,
-                        "columns": table.columns,
-                        "tooltip_header": tooltip_header,
-                        "thresholds": thresholds,
-                        "weights": metric_weights,
-                        "model_levels_of_theory": model_levels,
-                        "metric_levels_of_theory": metric_levels,
-                        "model_configs": model_configs,
-                        "model_name_map": model_name_map,
-                    },
-                    fp,
-                )
+            dump_json(
+                {
+                    "data": table.data,
+                    "columns": table.columns,
+                    "tooltip_header": tooltip_header,
+                    "thresholds": thresholds,
+                    "weights": metric_weights,
+                    "model_levels_of_theory": model_levels,
+                    "metric_levels_of_theory": metric_levels,
+                    "model_configs": model_configs,
+                    "model_name_map": model_name_map,
+                    "model_run_states": run_states,
+                },
+                filename,
+            )
 
             return results
 
         return build_table_wrapper
 
     return build_table_decorator
+
+
+def cell_to_bar(
+    *,
+    filename: str | Path,
+    x_label: str | None = None,
+    y_label: str | None = None,
+    title_template: str = "{model} - {metric}",
+) -> Callable:
+    """
+    Pre-generate bar plots for each table cell (model-metric pair).
+
+    Use this for benchmarks where each table CELL generates its own bar plot
+    (e.g., clicking MACE's ω_max shows a bar for that specific model-metric
+    pair). For benchmarks where clicking a COLUMN shows all models on one bar
+    (like S24 or OC157), use @plot_parity instead.
+
+    This decorator generates complete Plotly figures during analysis instead of
+    saving raw points for the app to process on-the-fly.
+
+    Parameters
+    ----------
+    filename
+        Path where JSON data with pre-made figures will be saved.
+    x_label
+        Label for x-axis (typically species or pair names). Default is None.
+    y_label
+        Label for y-axis (typically "Score"). Default is None.
+    title_template
+        Template for plot titles with {model} and {metric} placeholders.
+        Default is "{model} - {metric}".
+
+    Returns
+    -------
+    Callable
+        Decorator that wraps analysis functions to pre-generate bar figures.
+    """
+
+    def decorator(func: Callable) -> Callable:
+        """
+        Wrap the decorated callable to pre-generate bar figures.
+
+        Parameters
+        ----------
+        func
+            Analysis function returning the dataset consumed by the Dash app.
+
+        Returns
+        -------
+        Callable
+            Wrapped function that runs ``func`` and emits Plotly figures.
+        """
+
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            """
+            Execute func and generate bar plots for each model-metric pair.
+
+            Parameters
+            ----------
+            *args
+                Positional arguments forwarded to ``func``.
+            **kwargs
+                Keyword arguments forwarded to ``func``.
+
+            Returns
+            -------
+            dict
+                The dataset produced by ``func`` (with ``figures`` entries).
+            """
+            data_bundle = func(*args, **kwargs)
+
+            # Extract metadata
+            metric_labels = data_bundle.get("metrics", {})
+            models_data = data_bundle.get("models", {})
+
+            # Create figures for each model-metric pair
+            for model_name, model_data in models_data.items():
+                model_data["figures"] = {}
+                metrics_data = model_data.get("metrics", {})
+
+                for metric_key, metric_info in metrics_data.items():
+                    # Extract ref and pred values
+
+                    labels = [minfo["label"] for minfo in metric_info]
+                    values = [minfo["value"] for minfo in metric_info]
+
+                    # Build hovertemplate
+                    hovertemplate = "<b>Label: </b>%{x}<br><b>Score: </b>%{y}<br>"
+                    # Create figure
+                    fig = go.Figure()
+                    fig.add_trace(
+                        go.Bar(
+                            x=labels,
+                            y=values,
+                            customdata=[
+                                [lab, minfo["data"]]
+                                for lab, minfo in zip(labels, metric_info, strict=False)
+                            ],
+                            hovertemplate=hovertemplate,
+                            showlegend=False,
+                        )
+                    )
+                    # Set ylimits as 0 to 105
+                    fig.update_yaxes(range=[0, 105])
+
+                    # Update layout
+                    metric_label = metric_labels.get(metric_key, metric_key)
+                    title = title_template.format(model=model_name, metric=metric_label)
+                    fig.update_layout(
+                        title={"text": title},
+                        xaxis={"title": {"text": x_label}},
+                        yaxis={"title": {"text": y_label}},
+                    )
+
+                    # Store figure as JSON-serializable dict
+                    models_data[model_name]["figures"][metric_key] = json.loads(
+                        fig.to_json()
+                    )
+
+            data_bundle["models"] = merge_saved_models(
+                models_data, filename, key="models"
+            )
+
+            # Save to file
+            Path(filename).parent.mkdir(parents=True, exist_ok=True)
+            with open(filename, "w", encoding="utf8") as f:
+                dump(data_bundle, f)
+
+            return data_bundle
+
+        return wrapper
+
+    return decorator

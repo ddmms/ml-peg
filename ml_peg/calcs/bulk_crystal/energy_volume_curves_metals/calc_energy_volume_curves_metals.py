@@ -30,6 +30,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 magnetic_moments = {
     "Ni": {"FCC": 0.6, "HCP": 0.59, "BCC": 0.55},
     "Fe": {"BCC": 2.0, "FCC": 2.2, "A15": 2.2, "C15": 2.2},
@@ -258,7 +261,7 @@ def equation_of_state(
     return structures
 
 
-@pytest.mark.framework("mace-mp")
+@pytest.mark.test_suite("mace-mp")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_equation_of_state(mlip: tuple[str, Any]) -> None:

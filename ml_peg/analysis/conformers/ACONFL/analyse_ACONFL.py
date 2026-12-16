@@ -57,8 +57,8 @@ REF_ENERGIES = [energy * EV_TO_KCAL for energy in INFO["ref_rel_energy"]]
 @plot_parity(
     filename=OUT_PATH / "figure_aconfl.json",
     title="Energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={
         "Labels": INFO["filenames"],
     },
@@ -136,7 +136,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_aconfl(metrics: dict[str, dict]) -> None:
     """
     Run ACONFL test.

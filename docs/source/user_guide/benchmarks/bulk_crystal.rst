@@ -666,7 +666,7 @@ minimum count as infinitely bad, and also towards the unphysical E(V) metric.
    Not included in the score.
 
 Each metric can also be shown on a periodic table, as the median over the ten
-structures of each element. Clicking an element shows its ten E(V) curves; hovering
+structures of each element, printed below its symbol. Clicking an element shows its ten E(V) curves; hovering
 over a fitted curve shows the residuals (1 - R²) of the fit.
 
 Clicking a V0, B0 or B1 error shows box plots of the signed relative differences in
@@ -1106,29 +1106,30 @@ Reference data:
   phonon benchmark database.
 
 
-Elemental TM Vacancy Formation Energies
-=======================================
+Elemental TM Vacancy Formation Enthalpies
+=========================================
 
 Summary
 -------
 
-Performance in predicting vacancy formation energies for 42 fcc or hcp elemental transition metal structures.
+Performance in predicting vacancy formation enthalpies for 42 fcc or hcp elemental transition metal structures.
 
 Metrics
 -------
 
 1. MAE
 
-Mean absolute error (MAE) between predicted and reference (PBE) vacancy formation energies values.
+Mean absolute error (MAE) between predicted and reference (PBE) vacancy formation enthalpy values.
 
-For each elemental transition metal structure, the vacancy formation enthalpy is determined by evaluating the total energy of the cell containing the monovacancy and evaluating the total energy of the undefected cell and comparing these. Note: the undefected cell energy is scaled by a fraction in order to conserve the appropriate number of atoms.
+For each elemental transition metal structure, the vacancy formation enthalpy is determined by evaluating the total energies of the cell containing the monovacancy and the undefected cell, and then comparing these. In order to conserve the number of atoms, the undefected cell energy is scaled by an appropriate fraction.
 
-From the reference paper providing the structures, the elemental transition metals are a subset. Note:
-    * For magnetic structures, the reference spin-polarized calculations only is used.
-    * Unstable element-structure combinations are not included.
+From the reference paper providing the structures, it is important to note that:
+
+* Unstable element-structure combinations are not included in this test.
+* For magnetic structures, only the spin-polarized reference calculations are used in this test.
 
 Benchmark speed
-------------------
+---------------
 
 Fast: tests are likely to take a couple of minutes to run on CPU.
 
@@ -1144,3 +1145,196 @@ Reference data:
 
 * Same as input data
 * PBE
+
+
+Convex hull (Alexandria)
+========================
+
+Summary
+-------
+
+Energy above the convex hull and formation energy of 41,048 binary crystals from the
+Alexandria PBE database, using single-point energies on the PBE structures. For each
+binary chemical system, the hull is built from the model energies of its binaries and
+of the ground states of its two elements, and compared with the hull built from the
+PBE energies.
+
+The hull uses raw PBE energies, without the MP2020-style energy corrections stored in
+Alexandria, for both the reference and the models. Chemical systems containing a
+PBE+U calculation (oxides and fluorides of Co, Cr, Fe, Mn, Mo, Ni, V and W) are
+excluded, so that all reference energies are plain PBE. As MLIPs are trained on raw
+energies, no corrections are applied to any model.
+
+The structures are all 7,419 binaries on the PBE hull of the 3,482 remaining systems,
+the ground states of the 89 elements, and up to five unstable binaries per system,
+drawn with a fixed seed so that each falls in a different range of energy above the
+hull (0-25, 25-50, 50-100, 100-200 and above 200 meV/atom) where possible. Up to ten
+more unstable binaries per system are drawn close to the hull, seven within
+25 meV/atom and three between 25 and 50 meV/atom, as this is where a model is most
+likely to place a phase on its hull wrongly. As every binary on the reference hull is
+included, the reference energies above the hull are the same as for the full
+database.
+
+Metrics
+-------
+
+Systems in which any calculation failed are excluded from metrics 1, 2 and 4-6, and
+counted in metric 3.
+
+1. Energy above hull MAE
+
+   Mean absolute error in the energy above the hull of each binary, in meV/atom.
+
+2. Stability F1
+
+   F1 score for classifying binaries as stable, that is, on the hull (within
+   10\ :sup:`-6` eV/atom). Stable binaries make up 18% of this set, far more than
+   among all Alexandria binaries, because every stable binary is kept while unstable
+   ones are sampled. The F1 score is therefore higher than it would be on the full
+   database, and is meant for comparing models rather than as an estimate of
+   screening performance.
+
+3. Failed systems
+
+   Percentage of binary systems in which a calculation failed, including systems with
+   elements the model does not support.
+
+4. Formation energy MAE
+
+   Mean absolute error in the formation energy of each binary, relative to the
+   ground states of its elements, in meV/atom. Not included in the score.
+
+5. Formation energy RMSE
+
+   Root-mean-square error in the formation energy, in meV/atom. Not included in the
+   score.
+
+6. Formation energy R²
+
+   Coefficient of determination of the formation energies. Not included in the score.
+
+Clicking the MAE of a model shows the parity plot, violin plots of the signed errors of
+all models (as in Figure 5 of Yu *et al.*, Mater. Genome Eng. Adv. 2, e58 (2024)), and a
+periodic table of the MAE over the binaries containing each element (as in Figure 4
+of Yu *et al.*, on a 0-100 meV/atom colour scale). Clicking the failed systems shows a
+periodic table of the percentage of failed systems containing each element. Below the
+table, the PBE and model hulls of any system can be compared side by side; the systems
+of each model are listed from the largest to the smallest energy above hull MAE.
+Clicking an element on one of the periodic tables of a model shows the hulls of its
+system with the largest MAE containing that element, and clicking a point of the hulls
+shows its structure (for an element, its ground state).
+
+**Score thresholds**
+
+The thresholds in ``metrics.yml`` are set against the energy scale of metastability:
+the DFT median energy above the hull of known inorganic crystals is 15 meV/atom, and
+the 90th percentile 67 meV/atom (Sun *et al.*). The good energy above hull MAE,
+10 meV/atom, is below this median, so that typical metastable phases are placed
+correctly. The bad threshold, 50 meV/atom, approaches the 90th percentile, beyond which
+known metastable phases cannot be told apart from unstable ones. For the stability F1
+score, 18% of the binaries are stable, so classifying every binary as stable already
+gives 0.31; the bad threshold, 0.6, is set clearly above this trivial classifier. The
+bad threshold for failed systems, 10%, reflects that a model that fails on one system
+in ten cannot be used to screen across the periodic table. The formation-energy metrics are not scored; their
+thresholds only set the colours.
+
+Benchmark speed
+---------------
+
+Medium: 41,137 single-point calculations on cells of 1 to 184 atoms (451,303 atoms in
+total), taking an estimated 15-20 minutes per model on GPU (about 10 minutes for the
+first 24,815 structures). On an Apple M2 Max CPU, ``mace-mp-0a`` takes about
+45 minutes and ``uma-s-1p1-omat`` about 4 hours.
+
+Data availability
+-----------------
+
+Input structures:
+
+* Alexandria PBE database, release 2025.07.02 (https://alexandria.icams.rub.de,
+  CC BY 4.0). J. Schmidt *et al.*, Machine-Learning-Assisted Determination of the
+  Global Zero-Temperature Phase Diagram of Materials, Adv. Mater. 35, 2210788 (2023);
+  T. Cavignac *et al.*, AI-Driven expansion and application of the Alexandria
+  database, J. Phys. Mater. 9, 025014 (2026).
+
+Reference data:
+
+* Same as input data, raw PBE energies
+* PBE
+
+Score thresholds:
+
+* W. Sun *et al.*, The thermodynamic scale of inorganic crystalline metastability,
+  Sci. Adv. 2, e1600225 (2016). https://doi.org/10.1126/sciadv.1600225
+
+
+Elemental cohesive energy
+=========================
+
+Summary
+-------
+
+Performance in predicting the cohesive energies of 25 elemental crystals: 21 metals in
+their cubic phases, and C, Si, Ge and Sn in the diamond structure.
+
+Metrics
+-------
+
+1. MAE (PBE)
+
+   Mean absolute error (MAE) between predicted and reference (PBE) cohesive energies.
+   This metric is shown for comparison. Only the experimental MAE contributes to the
+   default score.
+
+   For each element, the bulk cell is relaxed while keeping its cubic symmetry, and a
+   single atom is evaluated without a cell or periodic boundaries. The cohesive energy
+   is the energy of the isolated atom minus the bulk energy per atom.
+
+   Both are neutral. As in the reference, the crystal is treated as closed-shell (spin
+   multiplicity 1), and the isolated atom is given the spin multiplicity of its ground
+   state, taken from the NIST Atomic Spectra Database. The multiplicity only affects
+   models that use it as an input.
+
+2. MAE (Experimental)
+
+   Mean absolute error (MAE) between predicted and experimental cohesive energies.
+
+   The experimental values include zero-point energy and spin-orbit coupling, which
+   the PBE values do not. The two references differ by 0.23 eV/atom on average, and by
+   0.99 eV/atom for Pb.
+
+3. Unconverged relaxations
+
+   Number of bulk relaxations that did not reach the force threshold. These elements
+   are still included in metrics 1 and 2: a crystal above its minimum underestimates
+   the cohesive energy, so the error already counts against the model. Not included in
+   the score.
+
+**Score thresholds**
+
+The thresholds in ``metrics.yml`` are set from the reference. The bad threshold of both
+MAEs, 1.0 eV/atom, is the error of LDA for these 25 elements: 0.92 eV/atom from
+experiment, and 0.95 eV/atom from PBE. The good MAE (PBE), 0.05 eV/atom, is close to
+the 0.03 eV/atom by which all-electron codes differ in PBE cohesive energies. The good
+MAE (Experimental), 0.25 eV/atom, is the error of PBE itself from experiment for these
+elements (0.23 eV/atom), so that a model reproducing PBE exactly scores 1 for both.
+
+Benchmark speed
+---------------
+
+Fast: tests are likely to take less than a minute to run on CPU.
+
+Data availability
+-----------------
+
+Input structures:
+
+* Generated with ASE
+
+Reference data:
+
+* G.-X. Zhang, A. M. Reilly, A. Tkatchenko and M. Scheffler. Performance of various
+  density-functional approximations for cohesive properties of 64 bulk solids. New J.
+  Phys. 2018 20 063020
+* PBE (all-electron, without zero-point correction) and experiment (0 K, from C.
+  Kittel, Introduction to Solid State Physics, 7th edition)

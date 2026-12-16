@@ -24,10 +24,13 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 EV_TO_KCAL = units.mol / units.kcal
 
 
-@pytest.mark.framework("mace-mp")
+@pytest.mark.test_suite("mace-mp")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_crbh20_barrier_calculation(mlip: tuple[str, Any]) -> None:

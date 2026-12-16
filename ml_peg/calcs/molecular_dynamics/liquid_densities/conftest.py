@@ -20,19 +20,17 @@ def pytest_addoption(parser):
         pass
 
 
-@pytest.fixture
-def system_id(request):
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """
-    Get system_id argument.
+    Parametrise over the selection requested, so each is logged separately.
+
+    Read as a fixture, the selection would not reach the run log, and every
+    selection would be recorded as the same calculation.
 
     Parameters
     ----------
-    request
-        Request.
-
-    Returns
-    -------
-    option
-        Requested command line argument.
+    metafunc
+        Test being collected.
     """
-    return request.config.getoption("--system-id")
+    if "system_id" in metafunc.fixturenames:
+        metafunc.parametrize("system_id", [metafunc.config.getoption("--system-id")])

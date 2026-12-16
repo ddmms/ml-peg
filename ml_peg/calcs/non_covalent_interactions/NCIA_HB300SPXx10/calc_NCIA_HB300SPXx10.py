@@ -26,6 +26,9 @@ KCAL_TO_EV = units.kcal / units.mol
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 def get_ref_energies(data_path: Path) -> dict[str, float]:
     """
@@ -93,7 +96,7 @@ def get_monomers(atoms: Atoms) -> tuple[Atoms, Atoms]:
     return (atoms_a, atoms_b)
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_ncia_hb300spxx10(mlip: tuple[str, Any]) -> None:

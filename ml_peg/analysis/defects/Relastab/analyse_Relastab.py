@@ -89,8 +89,8 @@ def grouped_data() -> dict[str, dict[str, list[dict]]]:
 @plot_parity(
     filename=OUT_PATH / "figure_energy.json",
     title="Relastab Energies (Shifted per subset)",
-    x_label="Predicted Energy (Shifted) / eV",
-    y_label="Reference Energy (Shifted) / eV",
+    x_label="Reference Energy (Shifted) / eV",
+    y_label="Predicted Energy (Shifted) / eV",
     hoverdata={
         "System": SYSTEM_INFO["filenames"],
         "Subset": SYSTEM_INFO["subset"],

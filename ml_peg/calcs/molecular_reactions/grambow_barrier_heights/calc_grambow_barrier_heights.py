@@ -32,9 +32,13 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
+@pytest.mark.test_suite("mlip_audit")
 def test_grambow_barrier_heights(mlip: tuple[str, Any]) -> None:
     """
     Benchmark the Grambow reaction barrier dataset.

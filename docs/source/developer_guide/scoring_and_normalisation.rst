@@ -37,6 +37,10 @@ For developers to specify custom default weights, you can do so in the benchmark
 See :doc:`Levels of theory </developer_guide/levels_of_theory>` for the full list of accepted
 ``level_of_theory`` strings.
 
+Metrics whose values are calculated from their thresholds, rather than only scored
+against them, must also set ``threshold_dependent: true``. See
+:ref:`Benchmarks that cannot be updated on their own <metadata-only-opt-out>`.
+
 These weights are returned as part of the tuple from ``load_metrics_config``
 
 .. code-block:: python
@@ -97,6 +101,49 @@ changing an existing benchmark's speed marker, remember to update ``benchmark_we
 to match. ``tests/test_speed_markers.py::test_slow_benchmarks_are_zero_weighted`` enforces
 this, and will fail with the entry that needs adding. The reverse is not enforced: a fast
 benchmark may be weighted 0 for its own reasons.
+
+Missing results
+---------------
+
+Results are missing for all sorts of reasons: a benchmark has not been run yet, a model
+crashed on one system, a model is absent from a benchmark entirely, or an element filter
+removed every system a benchmark covers. Cells show this as either ``None`` or ``NaN``,
+and which one a cell holds reflects where it came from, not anything about the model.
+
+Scoring therefore treats them identically, and decides **per column, not per row**, so
+that a score always means the same thing for every model
+(``calc_table_scores``, ``ml_peg/analysis/utils/utils.py``):
+
+- A column weighted 0 is excluded for every model. Missing values in it are harmless.
+- A column holding a value for **at least one** model is scored for **every** model. Any
+  model missing a value there scores ``NaN``, and that ``NaN`` propagates up the
+  hierarchy, so the model has no benchmark, category or overall score.
+- A column holding a value for **no** model is discarded for everyone, exactly as a
+  weight of 0 would be. It therefore does not stop anyone reaching an overall score.
+- If no column survives, the score is ``None`` rather than ``NaN``: nothing was scored,
+  as opposed to something being wrong.
+
+The guarantee this buys is that, for a given set of weights and element filters, every
+model's score at every level is the weighted average of exactly the same combination of
+metrics. Scores stay comparable between models, which is the point of the leaderboard.
+
+.. warning::
+
+   Do not reintroduce a per-row rule such as "skip a missing value and score the rest".
+   It silently averages different models over different metrics, and lets a weighted
+   column vanish from one model's score while counting in another's.
+
+``build_summary_table`` (``ml_peg/app/utils/build_components.py``) applies the same rule to
+the weights themselves: a summarised benchmark or category that scores nothing for anyone
+has its default weight overridden to 0, so it is visibly weighted 0 and says so in its
+header tooltip, rather than being silently ignored.
+
+A column dropped by an element filter is not treated this way, because overwriting the
+stored weight would discard the user's own setting once the filter is lifted. Instead
+``get_table_style`` dims any column holding no value for any model, exactly as it dims a
+zero-weighted one, so a column that stops counting always looks switched off whether it
+was weighted out, never run, or filtered away. Dimming is display only and reverses with
+the filter.
 
 Scoring and normalisation
 -------------------------

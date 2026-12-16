@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 from ase import units
@@ -10,6 +11,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -34,26 +36,38 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 # Unit conversion
 EV_TO_KJ_PER_MOL = units.mol / units.kJ
 
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    index="0",
-    info_keys=["system"],
-    write_info=True,
-    write_structs=True,
-    out_path=OUT_PATH,
-)
+
+@cache
+def get_info() -> dict[str, list]:
+    """
+    Get and write out metadata for each system, from the mock calculation.
+
+    Reading the mock outputs is deferred rather than run at import, so that the app
+    can import the metric functions below without the calculation having been run.
+
+    Returns
+    -------
+    dict[str, list]
+        Metadata for each system.
+    """
+    return get_struct_info(
+        calc_path=CALC_PATH,
+        glob_pattern="*.xyz",
+        index="0",
+        info_keys=["system"],
+        write_info=True,
+        write_structs=True,
+        out_path=OUT_PATH,
+    )
 
 
 @pytest.fixture
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_energies.json",
     title="X23 Lattice Energies",
-    x_label="Predicted lattice energy / kJ/mol",
-    y_label="Reference lattice energy / kJ/mol",
-    hoverdata={
-        "System": INFO["system"],
-    },
+    x_label="Reference lattice energy / kJ/mol",
+    y_label="Predicted lattice energy / kJ/mol",
+    hoverdata=lambda: {"System": get_info()["system"]},
 )
 def lattice_energies() -> dict[str, list]:
     """
@@ -65,19 +79,22 @@ def lattice_energies() -> dict[str, list]:
         Dictionary of reference and predicted lattice energies.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
-        model_dir = CALC_PATH / model_name
+    # References come from the same calculation as the structure info
+    ref_dir = reference_path(CALC_PATH)
+    filenames = sorted(path.name for path in ref_dir.glob("*.xyz"))
+    for filename in filenames:
+        results["ref"].append(read(ref_dir / filename, index="0").info["ref"])
 
-        if not model_dir.exists():
-            continue
+    for model_name in completed_models(CALC_PATH, MODELS):
+        for filename in filenames:
+            xyz_file = CALC_PATH / model_name / filename
 
-        xyz_files = sorted(model_dir.glob("*.xyz"))
-        if not xyz_files:
-            continue
+            # Placeholders keep predictions aligned with their references
+            if not xyz_file.exists():
+                results[model_name].append(float("nan"))
+                continue
 
-        for xyz_file in xyz_files:
             structs = read(xyz_file, index=":")
 
             solid_energy = structs[0].get_potential_energy()
@@ -92,12 +109,6 @@ def lattice_energies() -> dict[str, list]:
             structs_dir = OUT_PATH / model_name
             structs_dir.mkdir(parents=True, exist_ok=True)
             write(structs_dir / f"{system}.xyz", structs)
-
-            # Store reference energies (only once)
-            if not ref_stored:
-                results["ref"].append(structs[0].info["ref"])
-
-        ref_stored = True
 
     return results
 
@@ -170,7 +181,7 @@ def metrics(lattice_energies: dict[str, list]) -> dict[str, dict]:
     return get_metrics(lattice_energies)
 
 
-@pytest.mark.framework("mace-multihead", "mace-polar-1")
+@pytest.mark.test_suite("mace-multihead", "mace-polar-1")
 def test_x23(metrics: dict[str, dict]) -> None:
     """
     Run X23 test.

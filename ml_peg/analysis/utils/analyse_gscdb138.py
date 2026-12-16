@@ -52,8 +52,8 @@ def get_relative_energy(
     @plot_parity(
         filename=out_path / f"figure_gscdb138_{dataset}.json",
         title=f"GSCDB138 {dataset} relative energies",
-        x_label="Predicted relative energy / kcal/mol",
-        y_label="Reference relative energy / kcal/mol",
+        x_label="Reference relative energy / kcal/mol",
+        y_label="Predicted relative energy / kcal/mol",
         hoverdata={"System": system_names},
     )
     def relative_energies() -> dict[str, list]:
@@ -188,6 +188,7 @@ def get_gscdb138_metrics(
     }
 
     @build_table(
+        calc_path=calc_path,
         filename=out_path / "gscdb138_metrics_table.json",
         metric_tooltips=metric_tooltips,
         thresholds=thresholds,

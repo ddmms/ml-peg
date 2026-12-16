@@ -22,24 +22,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 @pytest.fixture
-def poly_id(request: pytest.FixtureRequest) -> str:
-    """
-    Return the ``--poly-id`` value (a polymer identifier from data.csv).
-
-    Parameters
-    ----------
-    request
-        Pytest fixture request injected by the framework.
-
-    Returns
-    -------
-    str
-        The value passed to ``--poly-id`` on the command line.
-    """
-    return str(request.config.getoption("--poly-id"))
-
-
-@pytest.fixture
 def time_prefactor(request: pytest.FixtureRequest) -> float:
     """
     Return the ``--time-prefactor`` value (multiplier on all stage durations).
@@ -47,7 +29,7 @@ def time_prefactor(request: pytest.FixtureRequest) -> float:
     Parameters
     ----------
     request
-        Pytest fixture request injected by the framework.
+        Pytest fixture request injected by the test suite.
 
     Returns
     -------
@@ -55,3 +37,21 @@ def time_prefactor(request: pytest.FixtureRequest) -> float:
         The value passed to ``--time-prefactor`` on the command line.
     """
     return float(request.config.getoption("--time-prefactor"))
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """
+    Parametrise over the polymer requested, so each is logged separately.
+
+    Read as a fixture, the polymer would not reach the run log, and every
+    polymer would be recorded as the same calculation. ``--time-prefactor``
+    stays a fixture, as it tunes how long the calculation runs rather than
+    selecting which calculation runs, and is recorded through ``LOGGED_OPTIONS``.
+
+    Parameters
+    ----------
+    metafunc
+        Test being collected.
+    """
+    if "poly_id" in metafunc.fixturenames:
+        metafunc.parametrize("poly_id", [metafunc.config.getoption("--poly-id")])

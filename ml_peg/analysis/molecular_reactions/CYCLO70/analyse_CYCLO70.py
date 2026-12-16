@@ -17,6 +17,7 @@ from ase.io import read, write
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -59,8 +60,8 @@ LABELS = [filename.removesuffix("_forward") for filename in INFO["filenames"]]
 @plot_parity(
     filename=OUT_PATH / "figure_cyclo70_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "Labels": [
             f"{label}_{direction}"
@@ -79,13 +80,16 @@ def barrier_heights() -> dict[str, list]:
         Dictionary of all reference and predicted barrier heights.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
+    # References come from the same calculation as the labels
+    ref_dir = reference_path(CALC_PATH)
+    for label in LABELS:
+        for direction in ("forward", "reverse"):
+            atoms = read(ref_dir / f"{label}_{direction}.xyz", index=":")
+            results["ref"].append(atoms[-1].info[f"ref_{direction}_bh"] * EV_TO_KCAL)
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
-        if not model_dir.exists():
-            results[model_name] = [float("nan")] * len(LABELS) * 2
-            continue
 
         for label in LABELS:
             for direction in ("forward", "reverse"):
@@ -99,17 +103,6 @@ def barrier_heights() -> dict[str, list]:
                 results[model_name].append(
                     atoms[-1].info[f"model_{direction}_bh"] * EV_TO_KCAL
                 )
-
-                if not ref_stored:
-                    results["ref"].append(
-                        atoms[-1].info[f"ref_{direction}_bh"] * EV_TO_KCAL
-                    )
-
-        if not ref_stored:
-            if len(results["ref"]) == len(INFO["filenames"]) * 2:
-                ref_stored = True
-            else:
-                results["ref"] = []
 
     return results
 
@@ -159,7 +152,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     return {"MAE": get_mae}
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_cyclo70_barriers(metrics: dict[str, dict]) -> None:
     """
     Run CYCLO70 barriers test.

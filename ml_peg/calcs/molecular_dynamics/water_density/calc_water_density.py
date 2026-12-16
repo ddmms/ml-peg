@@ -26,6 +26,9 @@ TEMPERATURES = [270.0, 290.0, 300.0, 330.0]
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 AU_TO_G_CM3 = 1e24 / units.mol
 NUM_MD_STEPS = 1000_000
 TIMESTEP = 1 * units.fs
@@ -126,7 +129,7 @@ def run_npt(atoms, calc, output_fname, temperature):
         dyn.atoms.info["energy"] = np.nan
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.multi_day
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_liquid_densities(mlip: tuple[str, Any], temperature_idx: int) -> None:

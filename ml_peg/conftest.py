@@ -6,6 +6,7 @@ Based on https://docs.pytest.org/en/latest/example/simple.html.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
@@ -42,12 +43,12 @@ def pytest_addoption(parser: Parser) -> None:
         help="Filepath to model definitions. Default models.yml in models directory.",
     )
     parser.addoption(
-        "--framework",
+        "--test-suite",
         action="store",
         default=None,
         help=(
-            "Run only tests belonging to these MLIP framework(s), as a "
-            "comma-separated list of framework ids. Default is all tests."
+            "Run only tests belonging to these MLIP test suite(s), as a "
+            "comma-separated list of test suite ids. Default is all tests."
         ),
     )
 
@@ -96,11 +97,11 @@ class CitationReporter:
         """
         self.rootpath = Path(config.rootpath)
         self.script_paths: set[Path] = set()
-        self.framework_ids: dict[Path, set[str]] = {}
+        self.test_suite_ids: dict[Path, set[str]] = {}
 
     def pytest_collection_modifyitems(self, items: list[Item]) -> None:
         """
-        Record the source frameworks attached to calculation tests.
+        Record the source test suites attached to calculation tests.
 
         Parameters
         ----------
@@ -111,12 +112,12 @@ class CitationReporter:
             if not _is_calculation(item.path):
                 continue
             ids = {
-                framework_id
-                for marker in item.iter_markers(name="framework")
-                for framework_id in marker.args
+                test_suite_id
+                for marker in item.iter_markers(name="test_suite")
+                for test_suite_id in marker.args
             }
             if ids:
-                self.framework_ids.setdefault(item.path, set()).update(ids)
+                self.test_suite_ids.setdefault(item.path, set()).update(ids)
 
     def pytest_runtest_logreport(self, report: TestReport) -> None:
         """
@@ -153,7 +154,7 @@ class CitationReporter:
         try:
             summary = build_run_citations(
                 self.script_paths,
-                framework_ids_by_script=self.framework_ids,
+                test_suite_ids_by_script=self.test_suite_ids,
             )
         except CitationMetadataError as err:
             terminalreporter.write_line("")
@@ -177,7 +178,7 @@ def pytest_configure(config: Config) -> None:
     # Create custom markers
     config.addinivalue_line(
         "markers",
-        "framework(*ids): mark test as belonging to MLIP framework(s)",
+        "test_suite(*ids): mark test as belonging to MLIP test suite(s)",
     )
 
     # Set current models from CLI input
@@ -185,6 +186,8 @@ def pytest_configure(config: Config) -> None:
     model_file = config.getoption("--models-file")
     if model_file:
         models.models_file = model_file
+        # Absolute, as dvc subprocesses run from the benchmark directory
+        os.environ[models.MODELS_FILE_ENV_VAR] = str(Path(model_file).resolve())
 
     config.pluginmanager.register(CitationReporter(config))
 
@@ -226,7 +229,7 @@ def pytest_terminal_summary(terminalreporter: TerminalReporter) -> None:
 
 def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     """
-    Deselect tests outside the requested framework(s).
+    Deselect tests outside the requested test suite(s).
 
     Parameters
     ----------
@@ -235,18 +238,18 @@ def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     items
         Collected test items, modified in place to remove deselected tests.
     """
-    # Keep only tests tagged with one of the requested frameworks
-    framework = config.getoption("--framework")
-    if not framework:
+    # Keep only tests tagged with one of the requested test suites
+    test_suite = config.getoption("--test-suite")
+    if not test_suite:
         return
-    requested = {name.strip() for name in framework.split(",") if name.strip()}
+    requested = {name.strip() for name in test_suite.split(",") if name.strip()}
     selected = []
     deselected = []
     for item in items:
-        item_frameworks = {
-            fw for marker in item.iter_markers(name="framework") for fw in marker.args
+        item_test_suites = {
+            fw for marker in item.iter_markers(name="test_suite") for fw in marker.args
         }
-        (selected if item_frameworks & requested else deselected).append(item)
+        (selected if item_test_suites & requested else deselected).append(item)
     if deselected:
         config.hook.pytest_deselected(items=deselected)
     items[:] = selected

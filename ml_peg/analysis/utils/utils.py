@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Iterable
 import json
+import os
 from pathlib import Path
 import threading
 from typing import Any
@@ -16,15 +17,21 @@ from matplotlib import colormaps
 from matplotlib.colors import Colormap
 import numpy as np
 import pytest
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    mean_squared_error,
+)
 from yaml import safe_load
 
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    RESERVED_TABLE_COLUMNS,
     ThresholdEntry,
     Thresholds,
     clean_thresholds,
     clean_weights,
+    is_missing_score,
 )
 from ml_peg.models.get_models import get_model_names, load_model_configs
 
@@ -40,6 +47,39 @@ ZERO_WEIGHT_OPACITY = 0.4
 # colour steps out to pastel). Deliberately theme-independent — the cell
 # palette is calibrated data-ink shared by light and dark mode.
 TABLE_CELL_ALPHA = 0.85
+
+# Metric key declaring that its values are calculated from its thresholds, so they
+# cannot be rescored against changed thresholds without rerunning the analysis
+THRESHOLD_DEPENDENT_KEY = "threshold_dependent"
+
+
+def dump_json(data: Any, filename: Path | str) -> None:
+    """
+    Save data as json, without overwriting the saved file if writing fails.
+
+    Data is written to a temporary file in the same directory, which replaces the
+    saved file only once it has been written successfully. Saved tables preserve
+    results that cannot be recovered without rerunning the analysis, so a failed
+    write must leave them intact. The temporary file is named for the current
+    process, so concurrent writes cannot overwrite each other's data.
+
+    Parameters
+    ----------
+    data
+        Data to save.
+    filename
+        Filename to save data as.
+    """
+    path = Path(filename)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with tmp_path.open("w", encoding="utf8") as file:
+            json.dump(data, file)
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def build_dispersion_name_map(
@@ -133,6 +173,10 @@ def load_metrics_config(
             "level_of_theory": level_of_theory,
         }
 
+        # Only set when declared, so saved tables of other benchmarks are unchanged
+        if metric_config.get(THRESHOLD_DEPENDENT_KEY, False):
+            metric_threshold[THRESHOLD_DEPENDENT_KEY] = True
+
         thresholds[metric_name] = metric_threshold
 
         tooltip = metric_config.get("tooltip")
@@ -180,6 +224,27 @@ def mae(ref: list, prediction: list) -> float:
     if len(ref) != len(prediction) or not len(ref) or np.isnan(np.sum(prediction)):
         return np.nan
     return mean_absolute_error(ref, prediction)
+
+
+def mape(ref: list, prediction: list) -> float:
+    """
+    Get mean absolute percentage error.
+
+    Parameters
+    ----------
+    ref
+        Reference data.
+    prediction
+        Predicted data.
+
+    Returns
+    -------
+    float
+        Mean absolute percentage error, as a percentage.
+    """
+    if not np.isfinite(np.sum(ref) + np.sum(prediction)):
+        return np.nan
+    return mean_absolute_percentage_error(ref, prediction) * 100
 
 
 def rmse(ref: list, prediction: list) -> float:
@@ -562,28 +627,39 @@ def calc_table_scores(
     ]
     metric_weights = {key: weights.get(key, 1.0) for key in metric_columns}
 
+    # Decide per column, not per row, so every model's score combines the same
+    # columns. A column with a value for nobody is discarded like a zero weight.
+    scored_columns = {
+        key
+        for key in metric_columns
+        if metric_weights[key] != 0
+        and any(not is_missing_score(row.get(key)) for row in metrics_scores)
+    }
+
     for metrics_row, scores_row in zip(metrics_data, metrics_scores, strict=True):
         weighted_sum = 0.0
         weight_sum = 0.0
-        contains_nan = False
+        missing = []
 
         for key in metric_columns:
             score = scores_row[key]
             weight = metric_weights[key]
 
-            # If weight is zero or score is None, no contribution to overall score
-            if weight == 0 or score is None:
+            if key not in scored_columns:
                 continue
 
-            # If score is NaN, overall score will be NaN
-            if (isinstance(score, float) and np.isnan(score)) or score == "NaN":
-                contains_nan = True
-                break
+            # Missing a value another model has makes this model's score NaN
+            if is_missing_score(score):
+                missing.append(score)
+                continue
 
             weighted_sum += score * weight
             weight_sum += weight
 
-        if contains_nan:
+        if missing and weight_sum == 0 and all(value is None for value in missing):
+            # Filtered out rather than failed, so the score is filtered too
+            metrics_row["Score"] = None
+        elif missing:
             metrics_row["Score"] = "NaN"
         elif weight_sum > 0:
             metrics_row["Score"] = weighted_sum / weight_sum
@@ -617,6 +693,7 @@ def get_table_style(
     col_names: list[str] | str | None = None,
     cmap_name: str = DEFAULT_COLORMAP,
     weights: dict[str, float] | None = None,
+    score_rows: list[TableRow] | None = None,
 ) -> list[TableRow]:
     """
     Memoized wrapper around :func:`_compute_table_style`.
@@ -644,6 +721,10 @@ def get_table_style(
         Current weight per column id. Columns with a weight of ``0`` are excluded
         from the score, so their cells are dimmed to signal they are switched off.
         Default is None.
+    score_rows
+        Rows that scoring runs on, used to decide which columns hold a value for
+        no model. Pass the unfiltered rows when ``data`` is filtered by model.
+        Default is `None`, which uses ``data``.
 
     Returns
     -------
@@ -653,7 +734,16 @@ def get_table_style(
     """
     try:
         key = json.dumps(
-            [data, scored_data, normalized, all_cols, col_names, cmap_name, weights],
+            [
+                data,
+                scored_data,
+                normalized,
+                all_cols,
+                col_names,
+                cmap_name,
+                weights,
+                score_rows,
+            ],
             sort_keys=True,
             default=str,
         )
@@ -666,6 +756,7 @@ def get_table_style(
             col_names=col_names,
             cmap_name=cmap_name,
             weights=weights,
+            score_rows=score_rows,
         )
 
     with _TABLE_STYLE_CACHE_LOCK:
@@ -684,6 +775,7 @@ def get_table_style(
             col_names=col_names,
             cmap_name=cmap_name,
             weights=weights,
+            score_rows=score_rows,
         )
         with _TABLE_STYLE_CACHE_LOCK:
             _TABLE_STYLE_CACHE[key] = cached
@@ -697,6 +789,34 @@ def get_table_style(
     ]
 
 
+def _column_is_scored(rows: list[TableRow], col: str) -> bool:
+    """
+    Check whether a column holds a usable value for any model.
+
+    Parameters
+    ----------
+    rows
+        Rows that scoring runs on.
+    col
+        Column identifier to check.
+
+    Returns
+    -------
+    bool
+        `True` if any row holds a numeric value in the column.
+    """
+    for row in rows:
+        value = row.get(col)
+        if is_missing_score(value):
+            continue
+        try:
+            float(value)
+        except (TypeError, ValueError):
+            continue
+        return True
+    return False
+
+
 def _compute_table_style(
     data: list[TableRow],
     *,
@@ -706,6 +826,7 @@ def _compute_table_style(
     col_names: list[str] | str | None = None,
     cmap_name: str = DEFAULT_COLORMAP,
     weights: dict[str, float] | None = None,
+    score_rows: list[TableRow] | None = None,
 ) -> list[TableRow]:
     """
     Viridis-style colormap for Dash DataTable.
@@ -729,6 +850,9 @@ def _compute_table_style(
         Current weight per column id. Columns with a weight of ``0`` are excluded
         from the score, so their cells are dimmed to signal they are switched off.
         Default is None.
+    score_rows
+        Rows that scoring runs on, used to decide which columns hold a value for
+        no model at all. Default is `None`, which uses ``data``.
 
     Returns
     -------
@@ -814,6 +938,8 @@ def _compute_table_style(
         if col not in data[0]:
             raise ValueError(f"Column '{col}' not found in data.")
 
+    unscored_columns: set[str] = set()
+
     for col in cols:
         numeric_entries: list[tuple[object, float, float]] = []
         none_row_indices: list[int] = []  # Track rows with None values
@@ -897,6 +1023,12 @@ def _compute_table_style(
             )
 
         if not numeric_entries:
+            # Scored for nobody, so dim it like a zero weight. Checked against
+            # the rows scoring uses, so hiding a model cannot switch a column off.
+            if col not in RESERVED_TABLE_COLUMNS and not _column_is_scored(
+                score_rows if score_rows is not None else data, col
+            ):
+                unscored_columns.add(col)
             continue
 
         numeric_values = [numeric for _, numeric, _ in numeric_entries]
@@ -924,12 +1056,14 @@ def _compute_table_style(
                 }
             )
 
-    # Dim any column switched off with a zero weight
-    for column, weight in (weights or {}).items():
-        if weight == 0:
-            style_data_conditional.append(
-                {"if": {"column_id": column}, "opacity": ZERO_WEIGHT_OPACITY}
-            )
+    # Dim any column switched off, by a zero weight or by holding no value
+    dimmed = unscored_columns.union(
+        column for column, weight in (weights or {}).items() if weight == 0
+    )
+    for column in sorted(dimmed):
+        style_data_conditional.append(
+            {"if": {"column_id": column}, "opacity": ZERO_WEIGHT_OPACITY}
+        )
 
     return style_data_conditional
 

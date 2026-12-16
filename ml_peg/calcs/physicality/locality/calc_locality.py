@@ -21,6 +21,9 @@ MODELS = load_models(current_models)
 DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 SEED = 42
 
 
@@ -163,7 +166,7 @@ def prepared_solute() -> dict[str, Atoms]:
     return solutes
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 @pytest.mark.fast
 @pytest.mark.parametrize("model_name", MODELS)
 def test_ghost_atoms(prepared_solute: dict[str, Atoms], model_name: str) -> None:
@@ -197,7 +200,7 @@ def test_ghost_atoms(prepared_solute: dict[str, Atoms], model_name: str) -> None
     write(write_dir / "system_ghost.xyz", [solute, system_ghost])
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 @pytest.mark.fast
 @pytest.mark.parametrize("model_name", MODELS)
 def test_rand_h(prepared_solute: dict[str, Atoms], model_name: str) -> None:

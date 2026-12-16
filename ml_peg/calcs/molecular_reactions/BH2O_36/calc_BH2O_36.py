@@ -26,6 +26,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 def get_systems(info_path, xyz_dir):
     """
@@ -78,7 +81,7 @@ def get_systems(info_path, xyz_dir):
     return systems
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_bh2o_36(mlip: tuple[str, Any]) -> None:

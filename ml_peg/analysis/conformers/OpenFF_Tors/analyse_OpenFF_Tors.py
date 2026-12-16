@@ -56,8 +56,8 @@ REF_ENERGIES = [energy * EV_TO_KCAL for energy in INFO["ref_rel_energy"]]
 @plot_parity(
     filename=OUT_PATH / "figure_openff_tors.json",
     title="Energies",
-    x_label="Predicted energy / kcal/mol",
-    y_label="Reference energy / kcal/mol",
+    x_label="Reference energy / kcal/mol",
+    y_label="Predicted energy / kcal/mol",
     hoverdata={
         "Labels": INFO["filenames"],
     },
@@ -135,7 +135,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-polar-1", "aceff")
+@pytest.mark.test_suite("mace-polar-1", "aceff")
 def test_openff_tors(metrics: dict[str, dict]) -> None:
     """
     Run OpenFF-Tors test.
