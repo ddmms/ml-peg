@@ -24,11 +24,11 @@ any metric uses the family, including metrics with zero weight. Searching
 leaves weights unchanged. The reference picker only sets excluded metrics
 to zero and preserves the existing weights of included metrics.
 
-In the reference picker, ``PBE (3/5)`` means that three of five matching
-metrics have nonzero weight. Counts beside each method reflect the current
-metric weights before the reference filter is applied. The preview counts
-only the selected methods and counts each benchmark once. These counts do
-not account for category weights or missing model results.
+In the reference picker, ``PBE (5)`` means five metrics use PBE, including
+those with zero weight. The preview shows both the total and the number
+with nonzero metric weights for the selected methods. Each benchmark is
+counted once per row. Category weights and missing model results do not
+affect these counts.
 
 When adding a new method, add its name once under the appropriate category.
 Omit the basis set in the registry. For example, ``CCSD(T)/CBS`` uses the

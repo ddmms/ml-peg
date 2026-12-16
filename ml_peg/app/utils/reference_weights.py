@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
-from dash import Input, Output, State, callback, clientside_callback, ctx, no_update
+from dash import Input, Output, State, callback, clientside_callback
 from dash.dcc import Dropdown
 from dash.html import Button, Details, Div, Label, Span, Summary
 
@@ -112,39 +112,25 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
 
     totals = Counter(group for benchmark in groups for group in benchmark.values())
 
-    def method_options(active: Counter[str]) -> list[dict]:
-        """
-        Show the nonzero and total metric counts before applying the filter.
-
-        Parameters
-        ----------
-        active
-            Number of nonzero metric weights per reference method.
-
-        Returns
-        -------
-        list[dict]
-            Dropdown options grouped by family.
-        """
-        return [
-            {
-                "label": Span(
-                    [
-                        group,
-                        Span(
-                            f" ({active[group]}/{totals[group]})",
-                            className="mlpeg-reference-count",
-                        ),
-                    ],
-                    **{"data-reference-family": family},
-                ),
-                "value": group,
-                "search": f"{group} {family}",
-                "title": ", ".join(sorted(labels[group])),
-            }
-            for family, methods in by_family.items()
-            for group in methods
-        ]
+    options = [
+        {
+            "label": Span(
+                [
+                    group,
+                    Span(
+                        f" ({totals[group]})",
+                        className="mlpeg-reference-count",
+                    ),
+                ],
+                **{"data-reference-family": family},
+            ),
+            "value": group,
+            "search": f"{group} {family}",
+            "title": ", ".join(sorted(labels[group])),
+        }
+        for family, methods in by_family.items()
+        for group in methods
+    ]
 
     def active_groups(weights):
         """
@@ -169,12 +155,8 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             for benchmark, stored in zip(groups, weights, strict=True)
         ]
 
-    defaults = active_groups(app.table.weights for app in apps.values())
-    options = method_options(Counter(group for row in defaults for group in row))
-
     @callback(
         Output("reference-preview", "children"),
-        Output("reference-picker", "options"),
         inputs=[
             Input("reference-picker", "value"),
             [Input(f"{app.table_id}-weight-store", "data") for app in apps.values()],
@@ -193,8 +175,8 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
 
         Returns
         -------
-        tuple
-            Coverage summary and updated options when the weights change.
+        list
+            Coverage for the pending selection.
         """
         included = set(selected or [])
         active = active_groups(weights)
@@ -221,16 +203,10 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                 f"{benchmarks} benchmark{'s' if benchmarks != 1 else ''}"
             )
 
-        summary = [
+        return [
             Div(f"Matching: {coverage(row.values() for row in groups)}"),
             Div(f"Nonzero weight: {coverage(active)}"),
         ]
-        # Keep the open dropdown and its search text intact while ticking methods.
-        if ctx.triggered_id == "reference-picker":
-            return summary, no_update
-        return summary, method_options(
-            Counter(group for row in active for group in row)
-        )
 
     clientside_callback(
         """function(clicks, selected, options) {
@@ -270,7 +246,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             Div(
                 [
                     Label(
-                        "Counts show metrics with nonzero weight / total metrics. "
+                        "Counts show all matching metrics, including zero weights. "
                         "Untick a method to exclude its metrics. Tick it to restore "
                         "their existing weights, then click Apply.",
                         htmlFor="reference-picker",
