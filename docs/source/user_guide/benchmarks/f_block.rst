@@ -99,12 +99,9 @@ Metrics
 The good threshold is 0 eV. The bad threshold is the smaller of two bounds:
 
 * the larger spread of published GGA+U values for Xe incorporation energies, 3.04 eV
-  for the octahedral interstitial of UO2 (8.07 eV [1]_ to 11.11 eV [2])
+  for the octahedral interstitial of UO2 (8.07 eV [1]_ to 11.11 eV [2]_)
 * the MAE of the best constant prediction for that oxide, rounded down to 0.01 eV,
   so that a model with no information about the oxide, site or gas scores 0.
-
-This gives bad thresholds of 2.83 eV (ThO2), 2.97 eV (UO2), 2.99 eV (NpO2) and 3.04 eV
-(PuO2).
 
 .. [1] J. Yu, R. Devanathan and W. J. Weber, First-principles study of defects and phase
    transition in UO2, *J. Phys.: Condens. Matter* **21**, 435401 (2009).
@@ -133,6 +130,12 @@ octahedral interstitial and Schottky defect sites (6 energies).
 
 Mean absolute error of the He, Kr and Xe incorporation energies in PuO2 at the
 octahedral interstitial and Schottky defect sites (6 energies).
+
+5. Unconverged systems
+
+Number of the 24 systems scored despite a bulk, host or noble gas relaxation not
+converging to 0.01 eV/Å within 1000 steps. This is a diagnostic, weighted 0, so it is
+not included in the score.
 
 Benchmark speed
 ------------------

@@ -333,7 +333,7 @@ def test_analysis_keeps_failures_as_nan(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Test failed, unconverged, missing and unreadable systems void their oxide.
+    Test failed, missing and unreadable systems void their oxide, unconverged do not.
 
     Parameters
     ----------
@@ -379,10 +379,37 @@ def test_analysis_keeps_failures_as_nan(
 
     oxide_mae = analyse_module.oxide_mae.__wrapped__(energies)
     assert all(np.isnan(oxide_mae[f"{oxide} MAE"]["mock"]) for oxide in OXIDES)
-    for oxide in ("ThO2", "UO2", "NpO2"):
+    for oxide in ("ThO2", "UO2"):
         assert np.isnan(oxide_mae[f"{oxide} MAE"]["good"])
-    assert np.isfinite(oxide_mae["PuO2 MAE"]["good"])
+    # An unconverged relaxation is a wrong prediction, so is still scored
+    for oxide in ("NpO2", "PuO2"):
+        assert np.isfinite(oxide_mae[f"{oxide} MAE"]["good"])
+
+    unconverged = analyse_module.unconverged_systems.__wrapped__(energies)
+    assert unconverged[analyse_module.UNCONVERGED_LABEL] == {"mock": 0, "good": 1}
 
     # Only valid structures are copied for the app
     assert not (tmp_path / "app" / "good" / "UO2_schottky_He.xyz").exists()
     assert (tmp_path / "app" / "good" / "PuO2_schottky_He.xyz").exists()
+
+
+def test_analysis_skips_without_mock(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Test the analysis skips before writing anything if mock has not been run.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary directory for calculation outputs and app data.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    calc_path = tmp_path / "calc"
+    calc_module.run_incorporation("good", OffsetCalculator(), calc_path / "good")
+    monkeypatch.setattr(analyse_module, "CALC_PATH", calc_path)
+    monkeypatch.setattr(analyse_module, "OUT_PATH", tmp_path / "app")
+    monkeypatch.setattr(analyse_module, "MODELS", ["good"])
+
+    with pytest.raises(pytest.skip.Exception, match="mock"):
+        analyse_module.incorporation_energies.__wrapped__()
+    assert not (tmp_path / "app").exists()
