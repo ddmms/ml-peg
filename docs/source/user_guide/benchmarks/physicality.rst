@@ -252,6 +252,10 @@ Slow: expected to take hours to run on GPU, or around one day for slower MLIPs.
 Data availability
 -----------------
 
+The gallery shows model predictions as solid lines and PBE as dashed lines for scored homonuclear pairs. Click a cell to compare the curves at full size. Switch between energy and the force on the second atom projected along the bond. Clear the pair selection to return to the table.
+
+PNG and SVG export the selected plot. CSV and JSON include both quantities on each source's original distance grid. CSV labels the reference rows as ``PBE`` in the ``model`` column. JSON nests the reference under ``pbe`` for each matching pair. When updating an existing deployment, rerun the diatomics analysis to generate ``curves/pbe.json`` alongside the model curves.
+
 Diatomics are generated in ASE. The PBE reference curves were computed with VASP for
 Matbench Discovery [1]: 48 to 50 separations from about 0.8 covalent radii to 6 Å in a 15 Å box,
 taking the lowest energy over constrained spin states at each separation.

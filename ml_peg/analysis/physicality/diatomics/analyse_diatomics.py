@@ -25,6 +25,7 @@ MODELS = get_model_names(current_models)
 CALC_PATH = CALCS_ROOT / "physicality" / "diatomics" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "physicality" / "diatomics"
 CURVE_PATH = OUT_PATH / "curves"
+CURVE_COLUMNS = ["distance", "energy", "force_parallel"]
 
 # The PBE metrics are defined as in Matbench Discovery, so change them together.
 # They skip the repulsive wall above this reference energy (eV) relative to 6 Å
@@ -402,12 +403,11 @@ def compute_pbe_metrics(
         does not span the compared range or the model failed in it. Without bond length
         and well depth if PBE does not bind the pair.
     """
-    columns = ["distance", "energy", "force_parallel"]
     ref_dist, ref_energy, ref_force = (
-        df_ref.sort_values("distance")[columns].to_numpy().T
+        df_ref.sort_values("distance")[CURVE_COLUMNS].to_numpy().T
     )
     pred_dist, pred_energy, *pred_forces = (
-        df_pair.sort_values("distance")[columns + OFF_AXIS_FORCES].to_numpy().T
+        df_pair.sort_values("distance")[CURVE_COLUMNS + OFF_AXIS_FORCES].to_numpy().T
     )
     ref_energy = ref_energy - ref_energy[-1]
     r_end = ref_dist[-1]
@@ -530,38 +530,8 @@ def aggregate_model_metrics(
     return averages
 
 
-# helper to load per-model pair data -----------------------------------------
-
-
-def _load_pair_data() -> dict[str, pd.DataFrame]:
-    """
-    Load per-model diatomic curve dataframes from calculator outputs.
-
-    Returns
-    -------
-    dict[str, pd.DataFrame]
-        Mapping of model name to curve dataframe.
-    """
-    pair_data: dict[str, pd.DataFrame] = {}
-    for model_name in MODELS:
-        model_dataframe = load_model_data(model_name)
-        if not model_dataframe.empty:
-            pair_data[model_name] = model_dataframe
-    return pair_data
-
-
 @periodic_curve_gallery(
-    curve_dir=CURVE_PATH,
-    periodic_dir=None,
-    overview_title=None,
-    overview_formats=(),
-    focus_title_template=None,
-    focus_formats=(),
-    series_columns={"force_parallel": "force_parallel"},
-    x_ticks=(0.0, 2.0, 4.0, 6.0),
-    y_ticks=(-20.0, -10.0, 0.0, 10.0, 20.0),
-    x_range=(0.0, 6.0),
-    y_range=(-20.0, 20.0),
+    curve_dir=CURVE_PATH, series_columns={"force_parallel": "force_parallel"}
 )
 def persist_diatomics_pair_data() -> dict[str, pd.DataFrame]:
     """
@@ -572,7 +542,12 @@ def persist_diatomics_pair_data() -> dict[str, pd.DataFrame]:
     dict[str, pd.DataFrame]
         Mapping of model name to per-pair curve data.
     """
-    return _load_pair_data()
+    pair_data: dict[str, pd.DataFrame] = {}
+    for model_name in MODELS:
+        model_dataframe = load_model_data(model_name)
+        if not model_dataframe.empty:
+            pair_data[model_name] = model_dataframe
+    return pair_data
 
 
 @pytest.fixture
@@ -610,10 +585,15 @@ def collect_metrics(
     """
     metrics_rows: list[dict[str, float | str]] = []
 
-    OUT_PATH.mkdir(parents=True, exist_ok=True)
-
     data = pair_data if pair_data is not None else persist_diatomics_pair_data()
     reference = load_reference()
+    # Share one reference across all models, including offline app deployments.
+    CURVE_PATH.mkdir(parents=True, exist_ok=True)
+    curves = {
+        pair: frame.sort_values("distance")[CURVE_COLUMNS].to_dict("list")
+        for pair, frame in reference.items()
+    }
+    (CURVE_PATH / "pbe.json").write_text(json.dumps(curves))
 
     for model_name, model_dataframe in data.items():
         metrics = aggregate_model_metrics(model_dataframe, reference)

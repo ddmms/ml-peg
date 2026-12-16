@@ -1,11 +1,18 @@
-"""Preview caching preserves selection, invalidation and missing-data behaviour."""
+"""Test diatomic plots, cached previews and data downloads."""
 
 from __future__ import annotations
 
+from base64 import b64decode
+import csv
+import json
+
 from dash.exceptions import PreventUpdate
+import pandas as pd
 import pytest
 
+from ml_peg.analysis.physicality.diatomics import analyse_diatomics as analysis
 from ml_peg.app.physicality.diatomics import curve_utils as curves
+from ml_peg.app.physicality.diatomics.download_utils import download_curves
 
 
 @pytest.fixture
@@ -14,14 +21,16 @@ def preview(tmp_path, monkeypatch):
     curves._cached_preview_png.cache_clear()
     calls = []
 
-    def render(*, curve_dir, model_name, element_value, **kwargs):
-        files = curves._selected_curve_files(curve_dir, model_name, element_value)
+    def load(curve_dir, model_name, element_value):
+        files = curves.selected_curve_files(curve_dir, model_name, element_value)
         if not files:
             raise PreventUpdate
         calls.append((model_name, element_value))
-        return b"".join(p.read_bytes() for p in files), 6000, 3000
+        return b"".join(path.read_bytes() for path in files)
 
-    monkeypatch.setattr(curves, "render_periodic_curve_gallery_png", render)
+    monkeypatch.setattr(curves, "load_curves", load)
+    monkeypatch.setattr(curves, "build_gallery", lambda data, *args: (data, args[-1]))
+    monkeypatch.setattr(curves, "figure_to_bytes", lambda data, *args, **kwargs: data)
     for model in ("A", "B"):
         folder = tmp_path / model
         folder.mkdir()
@@ -31,9 +40,9 @@ def preview(tmp_path, monkeypatch):
     curves._cached_preview_png.cache_clear()
 
 
-def get(root, model="A", element="All"):
+def get(root, model="A", element=None, quantity=curves.ENERGY):
     """Request a normal screen preview."""
-    return curves._preview_png(root, model, element, "All")
+    return curves._preview_png(root, model, element, quantity)
 
 
 def test_repeat_selection_and_model_separation(preview):
@@ -41,10 +50,10 @@ def test_repeat_selection_and_model_separation(preview):
     root, calls = preview
     overview = get(root)
     assert get(root) == overview
-    assert get(root, element=None) == overview
+    assert get(root, quantity=curves.FORCE) != overview
     assert get(root, "B") != overview
     assert get(root, element="H") != overview
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 @pytest.mark.parametrize("change", ["edit", "add", "remove", "replace"])
@@ -102,7 +111,7 @@ def test_cache_is_bounded(preview):
 def test_file_removed_before_stat(preview, monkeypatch):
     """A disappearing source still allows the remaining curves to render."""
     root, calls = preview
-    select = curves._selected_curve_files
+    select = curves.selected_curve_files
     missing = root / "A/H-H.json"
 
     def remove_after_selection(*args):
@@ -110,6 +119,131 @@ def test_file_removed_before_stat(preview, monkeypatch):
         missing.unlink(missing_ok=True)
         return paths
 
-    monkeypatch.setattr(curves, "_selected_curve_files", remove_after_selection)
+    monkeypatch.setattr(curves, "selected_curve_files", remove_after_selection)
     assert get(root)[0] == b"A:O-O"
     assert len(calls) == 1
+
+
+def test_reference_invalidates_preview(preview):
+    """Replacing existing PBE data invalidates the cached gallery."""
+    root, calls = preview
+    path = root / "pbe.json"
+    path.write_text("first")
+    get(root)
+    path.write_text("second")
+    get(root)
+    assert len(calls) == 2
+
+
+@pytest.fixture
+def gallery(tmp_path, monkeypatch):
+    """Generate an intentionally unsorted reference on a different distance grid."""
+    folder = tmp_path / "A"
+    folder.mkdir()
+    for pair in ("H-H", "O-O", "H-O"):
+        (folder / f"{pair}.json").write_text(
+            '{"distance":[1,6],"energy":[-8,-5],"force_parallel":[3,1]}'
+        )
+    ref = pd.DataFrame(
+        {"distance": [6, 0.8, 2], "energy": [-3, 1, -7], "force_parallel": [-1, 12, -2]}
+    )
+    monkeypatch.setattr(analysis, "CURVE_PATH", tmp_path)
+    monkeypatch.setattr(analysis, "load_reference", lambda: {"H-H": ref})
+    analysis.collect_metrics({})
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("quantity", "prediction", "reference"),
+    [(curves.ENERGY, [-3, 0], [4, -4, 0]), (curves.FORCE, [3, 1], [12, -2, -1])],
+)
+def test_reference_overlay(gallery, quantity, prediction, reference, monkeypatch):
+    """Enlarging a cell preserves both grids, energy zeros and unshifted forces."""
+    data = curves.load_curves(gallery, "A", None)
+    fig, cells = curves.build_gallery(data, "A", None, quantity)
+    hydrogen, oxygen = fig.axes
+    assert [ax.get_title() for ax in fig.axes] == ["H", "O"]
+    assert cells[0][0] == "H-H" and cells[1][15] == "O-O"
+    assert len(oxygen.lines) == 2  # model and zero line
+    assert len(fig.legends) == 1
+    model, pbe, _ = hydrogen.lines
+    assert pbe.is_dashed() and not model.is_dashed()
+    monkeypatch.setattr(curves, "_preview_png", lambda *args: (b"png", cells))
+    table = curves.curve_figure(gallery, "A", None, quantity, None)
+    targets = table.data[0].customdata
+    assert targets[-1][0] == "H-H" and targets[-2][15] == "O-O"
+    assert targets[-1][1] is None
+    detail = curves.curve_figure(gallery, "A", None, quantity, targets[-1][0])
+    assert [trace.name for trace in detail.data] == ["A", "PBE"]
+    for axis_line, trace, grid, values in (
+        (model, detail.data[0], [1, 6], prediction),
+        (pbe, detail.data[1], [0.8, 2, 6], reference),
+    ):
+        assert list(axis_line.get_xdata()) == list(trace.x) == grid
+        assert list(axis_line.get_ydata()) == list(trace.y) == values
+
+
+def test_download_curves(gallery):
+    """CSV and JSON label PBE separately and retain its extra sample."""
+    args = (gallery, "A", "H", curves.FORCE)
+    rows = list(
+        csv.DictReader(download_curves(*args, "H-H", "csv")["content"].splitlines())
+    )
+    assert [row["model"] for row in rows] == ["A", "A", "PBE", "PBE", "PBE"]
+    assert [float(row["distance"]) for row in rows] == [1, 6, 0.8, 2, 6]
+    assert [float(row["force_parallel"]) for row in rows] == [3, 1, 12, -2, -1]
+    homo, hetero = json.loads(download_curves(*args, None, "json")["content"])["pairs"]
+    assert homo["pbe"]["shifted_energy"] == [4, -4, 0]
+    assert homo["pbe"]["force_parallel"] == [12, -2, -1]
+    assert "pbe" not in hetero
+    svg = b64decode(download_curves(*args, "H-H", "svg")["content"])
+    assert b"Projected force" in svg and b"PBE" in svg
+
+
+@pytest.mark.parametrize(
+    ("distances", "energies"),
+    [
+        ([1, 5], [-8, -2]),
+        ([1, 6], [-8, None]),
+        ([1, 2, 6], [-8, None, -2]),
+        ([1, 6], []),
+        ([], []),
+    ],
+)
+def test_failed_model_has_no_reference_only_plot(tmp_path, distances, energies):
+    """Only show PBE alongside a drawable model curve with a 6 Å zero."""
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (tmp_path / "pbe.json").write_text('{"H-H":{"distance":[1,6],"energy":[1,-2]}}')
+    (folder / "H-H.json").write_text(
+        json.dumps({"distance": distances, "energy": energies})
+    )
+    (folder / "H-O.json").write_text('{"distance":[1,6],"energy":[1,-2]}')
+    data = curves.load_curves(tmp_path, "A", "H")
+    fig, cells = curves.build_gallery(data, "A", "H", curves.ENERGY)
+    assert [text.get_text() for text in fig.legends[0].get_texts()] == ["Model"]
+    assert cells[0][0] is None and cells[1][15] == "H-O"
+
+
+def test_missing_reference(tmp_path):
+    """Missing PBE data affects only views with homonuclear pairs."""
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "H-O.json").write_text('{"distance":[1,6],"energy":[1,-2]}')
+    get(tmp_path, element="H")
+    (folder / "H-H.json").write_text('{"distance":[1,6],"energy":[1,-2]}')
+    with pytest.raises(PreventUpdate, match="pbe.json"):
+        get(tmp_path, element="H")
+
+
+def test_force_does_not_require_energy_zero(gallery):
+    """A missing endpoint energy leaves forces and valid JSON available."""
+    (gallery / "A/H-H.json").write_text(
+        '{"distance":[1,6],"energy":[1,NaN],"force_parallel":[2,-1]}'
+    )
+    fig = curves.curve_figure(gallery, "A", None, curves.FORCE, "H-H")
+    assert list(fig.data[0].y) == [2, -1]
+    result = download_curves(gallery, "A", None, curves.FORCE, "H-H", "json")
+    curve = json.loads(result["content"])["pairs"][0]
+    assert curve["energy"] == [1, None]
+    assert curve["shifted_energy"] == [None, None]
