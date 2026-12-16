@@ -157,6 +157,8 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``PNO-LCCSD(T)-F12/AVQZ``
 - ``DMC``
 - ``MP2/CBS``
+- ``MP2/6-311++G(3df,2p)``
+- ``DSD-BLYP+D3(BJ)/ma-def2-QZVPP``
 - ``ph-AFQMC``
 - ``wb97md3 + 1b CCSD(T)``
 - ``GGA-PW91``

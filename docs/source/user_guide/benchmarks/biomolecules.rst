@@ -53,3 +53,77 @@ Input structures:
 Reference data:
 
 * Experimental reference structures (X-ray and NMR) from the Protein Data Bank.
+
+
+Nucleic acid fragments
+======================
+
+Summary
+-------
+
+Performance in predicting gas-phase interaction and conformational energies of
+nucleic-acid fragments, assembled from nine published high-level reference sets. Six
+subsets cover the main non-covalent contacts and conformational degrees of freedom of
+DNA and RNA:
+
+* Base stacking (155 points): stacked nucleobase dimers from A-tract steps and the
+  uracil dimer.
+* Base pairing (43 points): canonical, non-canonical and Hachimoji base pairs, and
+  hydrogen-bond distance scans of the uracil dimer.
+* Phosphate-pi (1920 points): scans of anionic phosphate groups over nucleobases, as in
+  RNA U-turns.
+* Base-phosphate (49 points): base-phosphate contacts from folded RNA structures,
+  including pair interactions within three-fragment complexes.
+* Sugar pucker (3520 points): pseudorotation surfaces of eight DNA and RNA nucleosides.
+* Backbone (68 points): rotameric families of the DNA and RNA sugar-phosphate backbone.
+
+Structures already in other ML-PEG benchmarks (UpU46, NABP30, and S22 and S66 in
+GSCDB138 and GMTKN55) are not included, nor are exact duplicates between the sources.
+
+Metrics
+-------
+
+1. Base stacking MAE
+2. Base pairing MAE
+3. Phosphate-pi MAE
+4. Base-phosphate MAE
+5. Sugar pucker MAE
+6. Backbone MAE
+
+For the four interaction subsets, the interaction energy is the energy of the complex
+minus the energies of its fragments, each frozen at its geometry in the complex. For the
+two conformational subsets, the relative energy of each conformer is taken with respect
+to a reference conformer of the same molecule (sugar pucker: the reference minimum of
+each nucleoside; DNA backbone: C16; RNA backbone: 1m). These are compared with the
+reference energies, defined in the same way. Reference conformers are not scored.
+
+Benchmark speed
+------------------
+
+About 10,100 single-point energies of molecules with up to 101 atoms (most below 40).
+MACE-POLAR-1-M takes about 13 minutes on one NVIDIA A30 GPU.
+
+Data availability
+-----------------
+
+Input structures and reference data:
+
+* P. Banáš et al., J. Chem. Theory Comput. 8, 2448 (2012). DOI: 10.1021/ct3001238
+* C. A. Morgado et al., J. Chem. Theory Comput. 5, 1524 (2009). DOI: 10.1021/ct9000125
+* P. Jurečka et al., Phys. Chem. Chem. Phys. 8, 1985 (2006). DOI: 10.1039/b600027d
+* R. L. Kumawat and C. D. Sherrill, J. Chem. Inf. Model. 63, 3150 (2023).
+  DOI: 10.1021/acs.jcim.3c00428
+* K. Mráziková et al., J. Chem. Inf. Model. 62, 6182 (2022).
+  DOI: 10.1021/acs.jcim.2c01064
+* M. Zgarbová et al., J. Phys. Chem. A 115, 11277 (2011). DOI: 10.1021/jp204820b
+* M. Huang et al., J. Chem. Theory Comput. 10, 1538 (2014). DOI: 10.1021/ct401013s
+* A. Mládek et al., Phys. Chem. Chem. Phys. 15, 7295 (2013). DOI: 10.1039/c3cp44383c
+* A. Mládek et al., J. Chem. Theory Comput. 10, 463 (2014). DOI: 10.1021/ct400837p
+
+Reference data:
+
+* CCSD(T)/CBS or CBS(T) estimates for base stacking, base pairing and most of the
+  backbone; MP2/CBS for 6 backbone points; MP2/aug-cc-pVDZ for 19 base-phosphate
+  points; DSD-BLYP-D3(BJ)/ma-def2-QZVPP for phosphate-pi; MP2/6-311++G(3df,2p) for
+  sugar pucker. The level of each point is given in the data.
+* Structures were checked against the original supporting information.

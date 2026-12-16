@@ -1,0 +1,58 @@
+implementers:
+  - name: "Martin Otyepka"
+    github: "Matafon"
+
+contributors:
+  - name: "Michal Otyepka"
+
+# Sources of the structures and reference energies, with the reference level as
+# given in each paper. CBS(T) = MP2 extrapolated to the CBS limit plus a CCSD(T)-MP2
+# correction in a smaller basis set (an estimate of CCSD(T)/CBS). CP = counterpoise
+# corrected. S66 and UpU46 are not listed: all their structures are already in other
+# ML-PEG benchmarks and were left out.
+citations:
+  - bibtex_key: banas2012adenine
+    role: reference_data
+    detail: >-
+      Base stacking (ApA, ApT, TpA steps) and AT pairing; CBS(T): DF-MP2/CBS
+      (aug-cc-pVDZ/aug-cc-pVTZ) + dCCSD(T)/aug-cc-pVDZ (cc-pVDZ on H), CP
+  - bibtex_key: morgado2009uracil
+    role: reference_data
+    detail: >-
+      Uracil dimer stacking and H-bond scans; CBS(T): DF-MP2/CBS
+      (aug-cc-pVDZ/aug-cc-pVTZ) + dCCSD(T)/6-31+G**, CP
+  - bibtex_key: jurecka2006benchmark
+    role: reference_data
+    detail: >-
+      JSCH-2005 base pairs not in NABP30 or S22; MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ
+      for 3 optimised pairs, aug-cc-pVDZ/aug-cc-pVTZ for 6 experimental
+      geometries) + dCCSD(T) in a small basis set, CP
+  - bibtex_key: kumawat2023hachimoji
+    role: reference_data
+    detail: >-
+      Hachimoji and natural DNA base pairs; CCSD(T)/CBS: MP2/CBS
+      (aug-cc-pVQZ/aug-cc-pV5Z) + dCCSD(T)/aug-cc-pVTZ, CP
+  - bibtex_key: mrazikova2022phosphate
+    role: reference_data
+    detail: >-
+      Phosphate-pi scans; DSD-BLYP-D3(BJ)/ma-def2-QZVPP, gas phase
+  - bibtex_key: zgarbova2011basephosphate
+    role: reference_data
+    detail: >-
+      Base-phosphate interactions from folded RNAs; 30 points CBS(T): RI-MP2/CBS
+      (aug-cc-pVDZ/aug-cc-pVTZ) + dCCSD(T)/6-31+G*, 19 points RI-MP2/aug-cc-pVDZ;
+      gas phase, CP
+  - bibtex_key: huang2014sugar
+    role: reference_data
+    detail: >-
+      Sugar-pucker surfaces of 8 nucleosides; MP2/6-311++G(3df,2p)//MP2/6-31++G(d,p)
+  - bibtex_key: mladek2013dna
+    role: reference_data
+    detail: >-
+      DNA backbone conformers; 17 points CBS(T): MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ)
+      + dCCSD(T)/aug-cc-pVDZ, 6 points MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ)
+  - bibtex_key: mladek2014rna
+    role: reference_data
+    detail: >-
+      RNA backbone conformers; CBS(T): MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ)
+      + dCCSD(T)/aug-cc-pVDZ
