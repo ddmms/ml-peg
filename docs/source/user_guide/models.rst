@@ -40,10 +40,8 @@ alongside the model dependencies. For example, with MACE::
 
    uv sync --extra mace --extra d3 --group nvalchemi
 
-In a copy of the model registry, add the following to the desired model
-entry, keeping any existing functional setting such as ``xc: r2scan``.
+   uv run --no-sync ml_peg calc --models mace-mp-0b3 --d3-backend nvalchemi
 
-.. code-block:: yaml
-
-   dispersion_kwargs:
-     backend: nvalchemi
+The default is ``torch-dftd``. The ``nvalchemi`` backend requires CUDA, float32,
+BJ damping and a cutoff of at most 40 Bohr. Both backends use the model's
+functional settings and skip additional D3 for models trained with dispersion.

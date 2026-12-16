@@ -28,6 +28,8 @@ from mlipx import GenericASECalculator as MlipxGenericASECalc
 from mlipx.nodes.generic_ase import Device
 import numpy as np
 
+from ml_peg.models import d3_backend
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
@@ -40,7 +42,7 @@ DeviceType = Literal["auto", "cpu", "cuda"]
 #: Keys read from a model's `dispersion_kwargs`. `label` is used to name
 #: dispersion-corrected models, the rest by `SumCalc.add_d3_calculator`.
 DISPERSION_KWARGS = frozenset(
-    {"backend", "device", "damping", "xc", "dtype", "cutoff", "label"},
+    {"device", "damping", "xc", "dtype", "cutoff", "label"},
 )
 
 #: Calculators that each `class_name` forwards its `**kwargs` to, whose arguments
@@ -678,7 +680,7 @@ class SumCalc:
             calcs = [calcs]
 
         options = self.dispersion_kwargs
-        backend = options.get("backend", "torch-dftd")
+        backend = d3_backend()
         common = {
             "damping": options.get("damping", "bj"),
             "xc": options.get("xc", "pbe"),

@@ -12,29 +12,35 @@ from ase.units import Bohr
 import numpy as np
 import pytest
 
+from ml_peg.models import D3_BACKEND_ENV_VAR
 from ml_peg.models.get_models import _load_models_yaml, validate_config
 from ml_peg.models.models import NequIPCalc, SumCalc
 from ml_peg.models.nvalchemi_d3 import NvalchemiD3
 
 
-def _correction(**options):
-    return SumCalc(dispersion_kwargs=options).add_d3_calculator(EMT()).mixer.calcs[1]
+def _correction(backend="torch-dftd", **options):
+    with pytest.MonkeyPatch.context() as patch_env:
+        patch_env.setenv(D3_BACKEND_ENV_VAR, backend)
+        model = SumCalc(dispersion_kwargs=options)
+        return model.add_d3_calculator(EMT()).mixer.calcs[1]
 
 
-def test_nvalchemi_defaults():
-    """A single registry key selects CUDA and the standard PBE-D3(BJ) settings."""
-    entry = dict(
-        _load_models_yaml()["mace-mp-0b3"], dispersion_kwargs={"backend": "nvalchemi"}
-    )
-    validate_config("example", entry)
+def test_nvalchemi_defaults(monkeypatch):
+    """The run-level option selects CUDA even for a CPU model."""
+    monkeypatch.setenv(D3_BACKEND_ENV_VAR, "nvalchemi")
     with patch("ml_peg.models.nvalchemi_d3.NvalchemiD3", return_value=EMT()) as factory:
-        model = NequIPCalc(device="cpu", dispersion_kwargs=entry["dispersion_kwargs"])
-        model.add_d3_calculator(EMT())
+        NequIPCalc(device="cpu").add_d3_calculator(EMT())
         factory.assert_called_once_with(
             device="cuda", dtype="float32", damping="bj", xc="pbe", cutoff=40 * Bohr
         )
-    entry["dispersion_kwargs"]["backend"] = "typo"
-    with pytest.raises(ValueError, match="Unknown D3 backend"):
+
+
+def test_backend_is_not_a_registry_option():
+    """The CLI selects the backend without changing the model definition."""
+    entry = dict(
+        _load_models_yaml()["mace-mp-0b3"], dispersion_kwargs={"backend": "nvalchemi"}
+    )
+    with pytest.raises(ValueError, match="backend"):
         validate_config("example", entry)
 
 
@@ -42,9 +48,8 @@ def test_optional_dependency(monkeypatch):
     """Already corrected models need no extra packages."""
     monkeypatch.setitem(sys.modules, "nvalchemiops.torch.interactions.dispersion", None)
     calc = EMT()
-    model = SumCalc(
-        trained_on_dispersion=True, dispersion_kwargs={"backend": "nvalchemi"}
-    )
+    monkeypatch.setenv(D3_BACKEND_ENV_VAR, "nvalchemi")
+    model = SumCalc(trained_on_dispersion=True)
     assert model.add_d3_calculator(calc) is calc
     with pytest.raises(ImportError, match="--group nvalchemi"):
         _correction(backend="nvalchemi")
@@ -66,7 +71,7 @@ def test_default_backend():
     pytest.importorskip("torch_dftd")
     from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
-    calc = _correction()
+    calc = SumCalc().add_d3_calculator(EMT()).mixer.calcs[1]
     assert isinstance(calc, TorchDFTD3Calculator)
     assert str(calc.device) == "cpu"
 
