@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from ase.calculators.calculator import Calculator, all_changes
@@ -377,3 +378,31 @@ def test_reference_curves() -> None:
             }
         ),
     )
+
+
+@pytest.mark.parametrize("module", [calc_diatomics, analyse_diatomics])
+def test_diatomics_suites(module):
+    """Every suite that runs the calculations must collect their metrics too."""
+    marks = module.test_diatomics.pytestmark
+    suites = {
+        suite for mark in marks if mark.name == "test_suite" for suite in mark.args
+    }
+    assert suites == {"mace-multihead", "mace-mp", "matbench-discovery"}
+
+
+@pytest.mark.parametrize("with_mock", [False, True])
+def test_diatomics_element_filter(tmp_path, monkeypatch, with_mock):
+    """The app uses calculated pairs even when --no-run-mock skips mock output."""
+    monkeypatch.setattr(analyse_diatomics, "CALC_PATH", tmp_path)
+    monkeypatch.setattr(analyse_diatomics, "OUT_PATH", tmp_path)
+    if with_mock:
+        (tmp_path / "mock").mkdir()
+        (tmp_path / "mock/metadata.json").write_text(
+            '{"supported_pairs":["H-H","H-O"]}'
+        )
+    data = {"model": pd.DataFrame({"pair": ["H-O", "H-O", "O-O"]})}
+    analyse_diatomics.test_diatomics({}, data)
+    expected = [["H", "O"], ["O", "O"]]
+    if with_mock:
+        expected.insert(0, ["H", "H"])
+    assert json.loads((tmp_path / "info.json").read_text())["elements"] == expected
