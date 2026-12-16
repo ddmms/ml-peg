@@ -13,7 +13,8 @@ checks it against Landscape17's per-molecule counts first.
 A complete set of records can still hold structures the protocol did not reach,
 recorded with a NaN drift; ``drift_summary`` counts those against the model.
 ``connectivity_fraction`` leaves out the saddles whose connection no search can
-be expected to show.
+be expected to show, and counts a connection only from a saddle that stayed
+within ``SAME_STRUCTURE`` of the reference's.
 """
 
 from __future__ import annotations
@@ -45,6 +46,10 @@ LANDSCAPE17_TRANSITION_STATES = {
     "paracetamol": 9,
     "salicylic_acid": 11,
 }
+# Below this RMSD two structures are treated as the same one: a descent's
+# endpoint and the reference minimum it reached, and a reconverged saddle and the
+# reference saddle it started from (see ``connectivity_fraction``).
+SAME_STRUCTURE = 0.3
 
 
 def structure_id(molecule: str, label: str) -> str:
@@ -227,13 +232,19 @@ def connectivity_fraction(
     """
     Get the fraction of saddles whose connection the model preserves.
 
-    Over every saddle record but those excluded, which count neither way.
+    Over every saddle record but those excluded, which count neither way. A
+    record's ``connectivity_preserved`` says that the descents from the
+    model's saddle reached the reference saddle's two minima. That preserves
+    the reference's connection only if the saddle is still the reference's,
+    within ``SAME_STRUCTURE`` of it, as a saddle must be in the landscape
+    search to be matched at all. One further away is another transition
+    state, which may join the same two minima by another path.
 
     Parameters
     ----------
     records
-        One model's saddle records, each carrying its ``molecule``, ``label``
-        and ``connectivity_preserved``.
+        One model's saddle records, each carrying its ``molecule``, ``label``,
+        ``connectivity_preserved`` and ``drift``.
     excluded
         ``(molecule, label)`` of each saddle to leave out.
 
@@ -244,6 +255,7 @@ def connectivity_fraction(
     """
     kept = [
         bool(atoms.info["connectivity_preserved"])
+        and atoms.info["drift"] < SAME_STRUCTURE
         for atoms in records
         if (atoms.info["molecule"], atoms.info["label"]) not in excluded
     ]

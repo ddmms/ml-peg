@@ -45,6 +45,7 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     internal_basis,
     is_first_order,
 )
+from ml_peg.analysis.landscapes.stationary_points.records import SAME_STRUCTURE
 from ml_peg.calcs.utils.utils import download_github_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -329,8 +330,6 @@ MIN_SEPARATION = 0.7
 # on any guess but two, which took about 86 and 52 -- two hours each -- and
 # failed anyway. A search that would need more than this is stopped.
 MAX_HESSIANS = 20
-# Below this RMSD two structures are treated as the same one.
-SAME_STRUCTURE = 0.3
 
 
 class _AseCalculatorPotential(Potential):
