@@ -113,6 +113,10 @@ from topsearch.utils.random import set_global_seed  # noqa: E402
 MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Each start of each molecule is one unit, ``<molecule>_start<i>``, and leaves
 # one of two files: the structures it found, or a record of why it failed. The
 # check step then adds the model's verdict on each found structure.
