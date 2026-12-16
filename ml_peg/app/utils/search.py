@@ -467,6 +467,49 @@ def match_entries(
     )
 
 
+def build_result_content(
+    entry: dict[str, object], status: Span | None = None
+) -> list[Div]:
+    """
+    Build the body of a search result: name, kind and badges.
+
+    Parameters
+    ----------
+    entry
+        Search entry, as built by ``build_search_entries``.
+    status
+        Optional marker shown after the kind, e.g. whether it is collected.
+
+    Returns
+    -------
+    list[Div]
+        Name line and badge row.
+    """
+    return [
+        Div(
+            [
+                Span(entry["label"], className="mlpeg-search-label"),
+                Span(entry["kind"], className="mlpeg-search-kind"),
+                *([status] if status is not None else []),
+            ],
+            className="mlpeg-search-line",
+        ),
+        Div(
+            [
+                Span(
+                    badge["text"],
+                    className="mlpeg-search-badge",
+                    # Native tooltip rather than the CSS one the card badges
+                    # draw: it needs no room made for it in a crowded sidebar.
+                    title=badge["title"] or None,
+                )
+                for badge in entry["badges"]
+            ],
+            className="mlpeg-search-badges",
+        ),
+    ]
+
+
 def register_search_callbacks(entries: list[dict[str, object]]) -> None:
     """
     Register the search callbacks.
@@ -519,29 +562,7 @@ def register_search_callbacks(entries: list[dict[str, object]]) -> None:
         results = [
             Div(
                 Link(
-                    [
-                        Div(
-                            [
-                                Span(entry["label"], className="mlpeg-search-label"),
-                                Span(entry["kind"], className="mlpeg-search-kind"),
-                            ],
-                            className="mlpeg-search-line",
-                        ),
-                        Div(
-                            [
-                                Span(
-                                    badge["text"],
-                                    className="mlpeg-search-badge",
-                                    # Native tooltip rather than the CSS one
-                                    # the card badges draw: it needs no room
-                                    # made for it in a crowded sidebar.
-                                    title=badge["title"] or None,
-                                )
-                                for badge in entry["badges"]
-                            ],
-                            className="mlpeg-search-badges",
-                        ),
-                    ],
+                    build_result_content(entry),
                     href=entry["href"],
                     className="mlpeg-search-result",
                 ),

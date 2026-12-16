@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from typing import TYPE_CHECKING, Any, Literal, get_args
 from warnings import warn
 
@@ -422,8 +423,12 @@ def _download_nequip_package(url: str) -> str:
     name = hashlib.sha256(url.encode()).hexdigest()[:16]
     path = Path.home() / ".cache" / "ml_peg" / "nequip" / f"{name}.nequip.zip"
     if not path.exists():
-        response = requests.get(url, timeout=60)
-        response.raise_for_status()
+        for attempt in range(3):
+            response = requests.get(url, timeout=60)
+            if response.status_code not in (500, 502, 503, 504) or attempt == 2:
+                response.raise_for_status()
+                break
+            time.sleep(2**attempt)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
             file.write(response.content)
@@ -674,8 +679,12 @@ class SumCalc:
         if not isinstance(calcs, list):
             calcs = [calcs]
 
+        device = getattr(self, "device", None)
+        if isinstance(self, SO3LRCalc) and device and device.partition(":")[0] == "gpu":
+            device = device.replace("gpu", "cuda", 1)
+        device = self.dispersion_kwargs.get("device", device)
         d3_calc = TorchDFTD3Calculator(
-            device=self.dispersion_kwargs.get("device", "cpu"),
+            device=Device.resolve_auto() if device == Device.AUTO else device or "cpu",
             damping=self.dispersion_kwargs.get("damping", "bj"),
             xc=self.dispersion_kwargs.get("xc", "pbe"),
             dtype=getattr(torch, self.dispersion_kwargs.get("dtype", "float32")),

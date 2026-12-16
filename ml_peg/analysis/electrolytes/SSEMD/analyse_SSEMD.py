@@ -16,7 +16,7 @@ import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.utils import (
-    get_struct_info,
+    check_dataset,
     load_metrics_config,
 )
 from ml_peg.app import APP_ROOT
@@ -41,14 +41,11 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 
 BIN_SIZE: float = 0.05  # Angstrom
 
-# Elemental info for filtering, and system labels for hoverdata
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.traj",
-    index=0,
-    out_path=OUT_PATH,
-    info_keys=["system"],
-)
+info_path = CALC_PATH / "systems.json"
+check_dataset(info_path)
+INFO = json.loads(info_path.read_text())
+OUT_PATH.mkdir(parents=True, exist_ok=True)
+(OUT_PATH / "info.json").write_text(json.dumps(INFO, indent=1))
 SYSTEM_NAMES: list[str] = INFO["system"]
 
 
@@ -296,9 +293,10 @@ def load_reference_rdfs() -> dict[str, dict]:
         Mapping of ``system_name -> {pair_label: (bins, rdf_values)}``.
     """
     ref_rdfs: dict[str, dict] = {}
-    for pkl_file in sorted(CALC_PATH.glob("*_rdf_aimd.pkl")):
-        system_name = pkl_file.stem.removesuffix("_rdf_aimd")
-
+    for system_name in SYSTEM_NAMES:
+        pkl_file = CALC_PATH / "AIMD_ref" / f"{system_name}_rdf_aimd.pkl"
+        if not pkl_file.is_file():
+            continue
         with open(pkl_file, "rb") as f:
             ref_rdfs[system_name] = pickle.load(f)
 
@@ -324,8 +322,15 @@ def load_status(model_name: str) -> dict[str, dict]:
         Mapping of ``system_name -> status record``.
     """
     statuses: dict[str, dict] = {}
-    for status_file in sorted((CALC_PATH / model_name).glob("*_status.json")):
-        system_name = status_file.stem.removesuffix(f"_{model_name}_status")
+    for system_name in SYSTEM_NAMES:
+        status_file = (
+            CALC_PATH
+            / model_name
+            / system_name
+            / f"{system_name}_{model_name}_status.json"
+        )
+        if not status_file.is_file():
+            continue
         try:
             statuses[system_name] = json.loads(status_file.read_text())
         except (json.JSONDecodeError, OSError) as exc:
@@ -379,15 +384,13 @@ def compute_model_rdfs(model_name: str) -> dict[str, dict]:
         Mapping of ``system_name -> {pair_label: (bins, rdf_values)}``.
     """
     model_dir = CALC_PATH / model_name
-    if not model_dir.exists():
-        return {}
-
     system_rdfs: dict[str, dict] = {}
-    traj_files = sorted(model_dir.glob("*.traj"))
     statuses = load_status(model_name)
 
-    for traj_file in traj_files:
-        system_name = traj_file.stem.removesuffix(f"_{model_name}")
+    for system_name in SYSTEM_NAMES:
+        traj_file = model_dir / system_name / f"{system_name}_{model_name}.traj"
+        if not traj_file.is_file():
+            continue
 
         # Only score trajectories that ran to completion without exploding.
         status = statuses.get(system_name)
