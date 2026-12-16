@@ -284,13 +284,18 @@ def model_frame_checks(model_name: str, box_id: str) -> tuple[bool, float]:
     return frame_checks(frames, reference, mixture)
 
 
-@pytest.fixture(scope="module")
-def box_results() -> dict[str, dict[str, BoxResult]]:
+def load_box_results(model_names: list[str]) -> dict[str, dict[str, BoxResult]]:
     """
-    Get box statistics for all models.
+    Get box statistics of each model that has been run.
 
     A missing or unfinished run gets NaN statistics (``missing_box_result``),
-    so the analysis continues and every metric that uses the box is NaN.
+    so the analysis continues and every metric that uses the box is NaN. A model
+    with no runs at all, locally or on S3, is left out.
+
+    Parameters
+    ----------
+    model_names
+        Models to look for.
 
     Returns
     -------
@@ -298,7 +303,8 @@ def box_results() -> dict[str, dict[str, BoxResult]]:
         Statistics keyed by model and box.
     """
     results: dict[str, dict[str, BoxResult]] = {}
-    for model_name in MODELS:
+    skipped = []
+    for model_name in model_names:
         results[model_name] = {}
         errors = {}
         for box_id in BOX_IDS:
@@ -307,6 +313,12 @@ def box_results() -> dict[str, dict[str, BoxResult]]:
             except (FileNotFoundError, ValueError, ClientError, BotoCoreError) as err:
                 errors[box_id] = err
                 results[model_name][box_id] = missing_box_result()
+        # Other errors (e.g. an unfinished run or S3 being down) do not show that
+        # the model has not been run, so those models are kept
+        if all(isinstance(errors.get(b), FileNotFoundError) for b in BOX_IDS):
+            del results[model_name]
+            skipped.append(model_name)
+            continue
         if len(errors) == len(BOX_IDS):
             warnings.warn(
                 f"{model_name}: no usable runs, so all its metrics are NaN. "
@@ -329,7 +341,26 @@ def box_results() -> dict[str, dict[str, BoxResult]]:
             f"{len(BOX_IDS) - n_local - len(errors)} from S3 "
             f"({RUNS_CACHE / model_name}), {len(errors)} missing or unfinished"
         )
+    if skipped:
+        warnings.warn(
+            f"Skipped {len(skipped)} models with no runs locally or on S3: "
+            f"{', '.join(skipped)}",
+            stacklevel=2,
+        )
     return results
+
+
+@pytest.fixture(scope="module")
+def box_results() -> dict[str, dict[str, BoxResult]]:
+    """
+    Get box statistics for all models that have been run.
+
+    Returns
+    -------
+    dict[str, dict[str, BoxResult]]
+        Statistics keyed by model and box.
+    """
+    return load_box_results(MODELS)
 
 
 def box_estimates(
@@ -1110,14 +1141,14 @@ def metrics(
     dict[str, dict]
         Metric names and values for all models.
     """
-    # A model with no usable runs gets no flag count, rather than 49 missing
-    # runs, so its row is empty like any other model without results, and the
-    # app hides it
+    # A model whose runs are all unusable gets no flag count, rather than 49
+    # missing runs, so its row is empty like that of a model that has not been
+    # run, and the app hides it
     flagged = {
         model: None
-        if all(result.missing for result in box_results[model].values())
+        if all(result.missing for result in results.values())
         else len(flags.get(model, {}))
-        for model in MODELS
+        for model, results in box_results.items()
     }
     # The table ignores a metric that is NaN for every model, so without this a
     # model missing a box used by only one of the weighted metrics (e.g. water +

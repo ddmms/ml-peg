@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import Mock
 import warnings
 import zipfile
 
 from ase import Atoms
+from botocore.exceptions import EndpointConnectionError
 import numpy as np
 import pandas as pd
 import pytest
@@ -250,6 +252,27 @@ def test_s3_run_dir_repairs_interrupted_extraction(tmp_path: Path, monkeypatch):
     # The missing marker triggers a new extraction, restoring both files in full
     assert analysis.s3_run_dir(model) == run_dir
     assert {f.name: f.read_text() for f in run_dir.iterdir()} == contents
+
+
+@pytest.mark.parametrize(
+    ("error", "skipped"),
+    [
+        (FileNotFoundError(), True),
+        (EndpointConnectionError(endpoint_url="s3"), False),
+    ],
+    ids=["no-runs", "s3-down"],
+)
+def test_load_box_results_skips_models_without_runs(monkeypatch, error, skipped):
+    """A model with no runs is skipped, but not one whose runs cannot be checked."""
+    # Imported here as it loads the input data, and skips if that is unavailable
+    from ml_peg.analysis.molecular_dynamics.binary_mixtures import (
+        analyse_binary_mixtures as analysis,
+    )
+
+    monkeypatch.setattr(analysis, "model_box_result", Mock(side_effect=error))
+    with pytest.warns(UserWarning, match="model"):
+        results = analysis.load_box_results(["model"])
+    assert ("model" not in results) == skipped
 
 
 def test_box_level_bootstrap_includes_shared_pure_boxes(toy_tables):
