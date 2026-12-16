@@ -273,7 +273,7 @@ def evaporation_enthalpy(
 
     liquid_pot_energy = liquid_pot_energy[teq:]
     liquid_volume = liquid_volume[teq:]
-    gas_pot_energy = gas_pot_energy[teq:]
+    gas_pot_energy = gas_pot_energy[teq_gas:]
 
     liquid_mean, liquid_stderr = block_estimate(
         liquid_pot_energy + pressure * units.bar * liquid_volume,
