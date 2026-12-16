@@ -16,6 +16,14 @@ Set only ``level_of_theory`` for the reference in each metric. ML-PEG looks up t
 method in ``REFERENCE_CATEGORIES`` in ``ml_peg/app/utils/theory.py``. For example,
 ``PBE`` belongs to ``GGA`` and ``r2SCAN`` belongs to ``Meta-GGA``.
 
+The sidebar and custom collection builder both accept family searches.
+Use ``theory:DFT`` for all DFT families, ``theory:GGA`` for GGA alone, or
+``theory:Meta-GGA`` for meta-GGAs. Quote names with spaces, such as
+``theory:"Hybrid DFT"`` and ``theory:"GGA + U"``. A benchmark matches if
+any metric uses the family, including metrics with zero weight. Searching
+leaves weights unchanged. The reference picker only sets excluded metrics
+to zero and preserves the existing weights of included metrics.
+
 When adding a new method, add its name once under the appropriate category.
 Omit the basis set in the registry. For example, ``CCSD(T)/CBS`` uses the
 ``CCSD(T)`` entry. Keep the complete label in the benchmark. Run
