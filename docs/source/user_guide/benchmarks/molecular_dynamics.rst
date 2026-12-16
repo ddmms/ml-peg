@@ -56,8 +56,10 @@ Metrics
 
 1. Mean absolute density error, in g/cm^3.
 
-For each concentration, density is averaged after the first 500 ps of a 1 ns NPT
-dynamics and compared with experiment.
+Each NPT run uses a 1 fs timestep and records a sample every 100 steps. We
+check the full sampling grid and average the 5,000 densities from 500.1 to
+1,000 ps inclusive, even when a run continued beyond 1 ns. The app shows
+the structure at 1 ns. All five concentrations are required for an MAE.
 
 Benchmark speed
 ---------------
@@ -82,6 +84,11 @@ Reference data:
 
 Densities are linearly interpolated in molality and between 293.15 and
 298.15 K to obtain 298.00 K references.
+
+The mock calculation copies the five starting structures and the experimental
+CSV to ``outputs/mock/`` without running dynamics. Analysis reads these files
+locally. For previously tagged runs, the selected tag's status files determine
+completion independently of subsequent runs.
 
 Tool and computational resource disclosure
 ------------------------------------------

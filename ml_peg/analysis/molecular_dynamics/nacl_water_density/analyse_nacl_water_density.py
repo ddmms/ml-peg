@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_scatter
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     clean_info,
@@ -23,11 +24,14 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.molecular_dynamics.nacl_water_density.calc_nacl_water_density import (
+    ATM,
+    AU_TO_G_CM3,
     LOG_INTERVAL,
     NACL_PAIRS,
     NUM_MD_STEPS,
+    TEMPERATURE_K,
     TIMESTEP,
-    get_data_dir,
+    read_md_log,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
@@ -57,7 +61,7 @@ def load_reference(filename: Path, labels: list[str], molalities: list[float]):
     Returns
     -------
     list[float]
-        Experimental densities in g/cm³, with NaN for missing measurements.
+        Experimental densities in g/cm³ in the required order.
     """
     expected = dict(zip(labels, molalities, strict=True))
     densities = {}
@@ -73,19 +77,29 @@ def load_reference(filename: Path, labels: list[str], molalities: list[float]):
                 raise ValueError(f"Duplicate experimental label: {label}")
             if not np.isclose(float(row["molality_mol_per_kg"]), expected[label]):
                 raise ValueError(f"Experimental molality disagrees with {label}")
-            if not row["density_g_cm3"].strip():
-                densities[label] = np.nan
-                continue
+            if not np.isclose(float(row["temperature_K"]), TEMPERATURE_K):
+                raise ValueError(f"Expected {TEMPERATURE_K} K for {label}")
+            # The experimental pressure is reported to two decimal places (1.01 bar).
+            if not np.isclose(float(row["pressure_bar"]), ATM / units.bar, atol=0.005):
+                raise ValueError(f"Expected 1 atm for {label}")
+            if not (row["density_g_cm3"] or "").strip():
+                raise ValueError(f"Missing density for {label}")
             value = float(row["density_g_cm3"])
-            if not np.isfinite(value) or value <= 0 or not row["source"].strip():
+            if (
+                not np.isfinite(value)
+                or value <= 0
+                or not (row["source"] or "").strip()
+            ):
                 raise ValueError(f"Invalid experimental reference for {label}")
             densities[label] = value
-    return [densities.get(label, np.nan) for label in labels]
+    if missing := expected.keys() - densities.keys():
+        raise ValueError(f"Missing experimental densities for {sorted(missing)}")
+    return [densities[label] for label in labels]
 
 
-def compute_density(filename: Path, equilibration_time_ps: float):
+def compute_density(filename: Path, equilibration_time_ps: float, steps=NUM_MD_STEPS):
     """
-    Average instantaneous densities strictly after the equilibration time.
+    Average the fixed production window on the validated MD sampling grid.
 
     Parameters
     ----------
@@ -93,33 +107,28 @@ def compute_density(filename: Path, equilibration_time_ps: float):
         Thermodynamic log with mass in amu and volume in Å³.
     equilibration_time_ps
         Exclude samples through this time in ps.
+    steps
+        Last step recorded for this run, including any extra sampling.
 
     Returns
     -------
     tuple[float, int, float]
         Mean density in g/cm³, number of retained samples and final time in ps.
     """
-    if not np.isfinite(equilibration_time_ps) or equilibration_time_ps < 0:
-        raise ValueError("Equilibration time must be non-negative")
+    if steps < NUM_MD_STEPS:
+        raise ValueError("Run ends before the required 1 ns")
+    lines = filename.read_text(encoding="utf8").splitlines()
+    data = read_md_log(lines, steps)
+    first_step = round(equilibration_time_ps * 1000 * units.fs / TIMESTEP)
+    keep = (data[:, 0] > first_step) & (data[:, 0] <= NUM_MD_STEPS)
     # Use mass and volume to avoid rounding the density before averaging.
-    with filename.open(encoding="utf8") as stream:
-        columns = stream.readline().lstrip("#").split()
-        usecols = [columns.index(k) for k in ("time_ps", "mass_amu", "volume_A3")]
-        data = np.loadtxt(stream, usecols=usecols, ndmin=2)
-    times, masses, volumes = data.T
-    if not data.size or not np.isfinite(data).all() or np.any(np.diff(times) <= 0):
-        raise ValueError(f"Invalid thermodynamic log: {filename}")
-    if np.any(volumes <= 0) or np.any(masses <= 0):
-        raise ValueError(f"Invalid mass or volume in {filename}")
-    keep = times > equilibration_time_ps
-    density = (1e24 / units.mol) * masses[keep] / volumes[keep]
-    mean = float(density.mean()) if density.size else np.nan
-    return mean, density.size, float(times[-1])
+    density = AU_TO_G_CM3 * data[keep, 6] / data[keep, 5]
+    return float(density.mean()), density.size, float(data[-1, 1])
 
 
 def read_result(model_dir, label, molality, cutoff, tag):
     """
-    Read a density and the matching final frame, including older tagged runs.
+    Read a density and the matching 1 ns frame, including older tagged runs.
 
     Parameters
     ----------
@@ -147,23 +156,34 @@ def read_result(model_dir, label, molality, cutoff, tag):
             status["molality_mol_per_kg"], molality
         ):
             raise ValueError(f"Failed or mismatched calculation for {label}")
-        steps, interval = status["completed_steps"], status["log_interval"]
-        end = status.get("completed_time_ps", steps * status["timestep_fs"] / 1000)
+        steps = status["completed_steps"]
+        if (
+            not isinstance(steps, int)
+            or status["log_interval"] != LOG_INTERVAL
+            or status["timestep_fs"] != TIMESTEP / units.fs
+        ):
+            raise ValueError(f"Inconsistent sampling protocol for {label}")
+        end = steps * TIMESTEP / (1000 * units.fs)
+        if not np.isclose(status.get("completed_time_ps", end), end, rtol=0, atol=5e-7):
+            raise ValueError(f"Inconsistent end time for {label}")
         log_path, traj_path = folder / "md.log", folder / "trajectory.traj"
     else:
-        steps, interval = NUM_MD_STEPS, LOG_INTERVAL
-        end = steps * TIMESTEP / (1000 * units.fs)
+        steps = NUM_MD_STEPS
         log_path = model_dir / f"{label}.log"
         traj_path = model_dir / f"{label}.traj"
 
-    density, samples, time_ps = compute_density(log_path, cutoff)
-    if not samples or not np.isclose(time_ps, end):
-        raise ValueError(f"Missing production samples or inconsistent time for {label}")
+    density, samples, time_ps = compute_density(log_path, cutoff, steps)
     with Trajectory(traj_path) as trajectory:
-        atoms = trajectory[-1]
-        expected_frames = 1 + (steps + interval - 1) // interval
-        if len(trajectory) != expected_frames or atoms.info["md_step"] != steps:
+        expected_frames = 1 + (steps + LOG_INTERVAL - 1) // LOG_INTERVAL
+        if (
+            len(trajectory) != expected_frames
+            or trajectory[-1].info["md_step"] != steps
+        ):
             raise ValueError(f"Incomplete trajectory for {label}")
+        atoms = trajectory[NUM_MD_STEPS // LOG_INTERVAL]
+        if atoms.info["md_step"] != NUM_MD_STEPS:
+            raise ValueError(f"Missing 1 ns structure for {label}")
+        atoms.info.pop("mtk", None)
     return density, atoms.copy(), samples, time_ps
 
 
@@ -184,15 +204,16 @@ def info(request):
     """
     local = request.config.getoption("--nacl-analysis-input-dir")
     reference = request.config.getoption("--nacl-reference-file")
+    pattern = "conc-*.extxyz" if local else "conc-*.traj"
     if not local or not reference:
-        data = get_data_dir()
-        local = local or data / "equilibrated_structures_xyz"
-        reference = reference or data / "reference/experimental_densities.csv"
+        mock = reference_path(CALC_PATH)
+        local = local or mock
+        reference = reference or mock / "experimental_densities.csv"
     inputs = Path(local)
     metadata = get_struct_info(
         calc_path=inputs.parent,
         model_name=inputs.name,
-        glob_pattern="conc-*.extxyz",
+        glob_pattern=pattern,
         index=0,
         info_keys=["n_water", "n_nacl_pairs", "molality_mol_per_kg"],
         include_filenames=True,
@@ -201,13 +222,20 @@ def info(request):
     )
     labels = [f"conc-{n}" for n in NACL_PAIRS]
     if missing := set(labels).difference(metadata["filenames"]):
-        raise ValueError(f"Missing NaCl input structures: {sorted(missing)}")
+        pytest.skip(
+            f"Missing NaCl inputs {sorted(missing)}. Rerun the mock calculation."
+        )
     indices = [metadata["filenames"].index(label) for label in labels]
     ordered = {key: [values[i] for i in indices] for key, values in metadata.items()}
     clean_info(ordered)
-    return ordered, load_reference(
-        Path(reference), labels, ordered["molality_mol_per_kg"]
-    )
+    try:
+        values = load_reference(Path(reference), labels, ordered["molality_mol_per_kg"])
+    except (OSError, KeyError, TypeError, ValueError, csv.Error) as exc:
+        pytest.skip(
+            f"Invalid NaCl reference {reference}: {exc}. "
+            "Restore the experimental CSV or rerun the mock calculation."
+        )
+    return ordered, values
 
 
 @pytest.fixture
@@ -229,7 +257,7 @@ def nacl_water_density(info, request):
     info
         Structure metadata and experimental densities.
     request
-        Pytest request for a previous run and the equilibration cutoff.
+        Pytest request for a previous run and the fixed equilibration cutoff.
 
     Returns
     -------
@@ -245,11 +273,14 @@ def nacl_water_density(info, request):
         raise ValueError("Expected a single run directory name")
 
     failures, end_times, samples = {}, {}, {}
-    for model_name in MODELS:
+    # Legacy tags have their own status files, independent of later untagged runs.
+    models = (
+        [name for name in MODELS if (CALC_PATH / name / tag).is_dir()]
+        if tag
+        else completed_models(CALC_PATH, MODELS)
+    )
+    for model_name in models:
         model_dir = CALC_PATH / model_name
-        if not (model_dir / (tag or "")).is_dir():
-            results[model_name] = [x, [np.nan] * len(x)]
-            continue
         structs_dir = OUT_PATH / model_name
         structs_dir.mkdir(parents=True, exist_ok=True)
         values = []
@@ -259,7 +290,7 @@ def nacl_water_density(info, request):
                 density, atoms, count, end = read_result(
                     model_dir, label, molality, cutoff, tag
                 )
-            except (OSError, ValueError, KeyError, IndexError) as exc:
+            except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
                 failures[key] = type(exc).__name__
                 warn(f"{key}: {exc}", stacklevel=2)
                 values.append(np.nan)
@@ -277,7 +308,7 @@ def nacl_water_density(info, request):
         pytest.skip("No valid NaCl results. For tagged runs specify --nacl-run-tag.")
     metadata.update(
         failures=failures,
-        calculation_runs=dict.fromkeys(MODELS, tag),
+        calculation_runs=dict.fromkeys(models, tag),
         equilibration_time_ps=cutoff,
         end_times_ps=end_times,
         retained_samples=samples,
@@ -302,9 +333,11 @@ def get_mae(nacl_water_density):
         Mean absolute density error per model in g/cm³.
     """
     reference = nacl_water_density["ref"][1]
-    if not np.isfinite(reference).all():
-        return dict.fromkeys(MODELS, np.nan)
-    return {name: mae(reference, nacl_water_density[name][1]) for name in MODELS}
+    return {
+        name: mae(reference, nacl_water_density[name][1])
+        for name in MODELS
+        if name in nacl_water_density
+    }
 
 
 @pytest.fixture

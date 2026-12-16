@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+from shutil import copyfile
 import time
 from typing import Any
 
@@ -21,7 +22,7 @@ from ml_peg.models.get_models import load_models
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 LOGGED_OPTIONS = ("--nacl-input-dir",)
 
 NACL_PAIRS = (4, 8, 12, 16, 20)
@@ -32,6 +33,10 @@ PROGRESS_INTERVAL = 10_000
 ATM = 1.01325 * units.bar
 TEMPERATURE_K = 298.0
 AU_TO_G_CM3 = 1e24 / units.mol
+LOG_HEADER = (
+    "# step time_ps walltime_s temperature_K potential_energy_eV "
+    "volume_A3 mass_amu density_g_cm3\n"
+)
 
 
 def get_data_dir() -> Path:
@@ -81,6 +86,40 @@ def validate_input(atoms: Atoms, pairs: int) -> None:
         raise ValueError("Composition metadata disagrees with the structure")
 
 
+def read_md_log(lines, final_step):
+    """
+    Validate the full sampling grid, including a possible final partial interval.
+
+    Parameters
+    ----------
+    lines
+        Thermodynamic log lines including the header.
+    final_step
+        Last step recorded in the trajectory or run metadata.
+
+    Returns
+    -------
+    numpy.ndarray
+        Log rows in the order specified by LOG_HEADER.
+    """
+    count = 1 + (final_step + LOG_INTERVAL - 1) // LOG_INTERVAL
+    if len(lines) != count + 1 or lines[0].split() != LOG_HEADER.split():
+        raise ValueError("Inconsistent thermodynamic log length or header")
+    data = np.loadtxt(lines, ndmin=2)
+    if data.shape != (count, 8) or not np.isfinite(data).all():
+        raise ValueError("Invalid thermodynamic log")
+    steps = np.arange(count) * LOG_INTERVAL
+    steps[-1] = final_step
+    times = steps * TIMESTEP / (1000 * units.fs)
+    if not np.array_equal(data[:, 0], steps) or not np.allclose(
+        data[:, 1], times, rtol=0, atol=5e-7
+    ):
+        raise ValueError("Inconsistent MD steps or times")
+    if np.any(data[:, 5:7] <= 0):
+        raise ValueError("Invalid volume or mass")
+    return data
+
+
 def log_md(dyn, trajectory, log, start_time):
     """
     Save the frame, mass and volume for density analysis and report progress.
@@ -96,6 +135,9 @@ def log_md(dyn, trajectory, log, start_time):
     start_time
         Wall-clock time at the beginning of the run.
     """
+    # ASE calls observers again when continuing from step zero.
+    if dyn.nsteps == 0 and len(trajectory):
+        return
     atoms = dyn.atoms
     energy = atoms.get_potential_energy()
     volume = atoms.get_volume()
@@ -113,12 +155,26 @@ def log_md(dyn, trajectory, log, start_time):
     density = AU_TO_G_CM3 * mass / volume
     atoms.info["md_step"] = dyn.nsteps
     atoms.info["md_time_fs"] = dyn.get_time() / units.fs
-    trajectory.write(atoms)
-    log.write(
+    row = (
         f"{dyn.nsteps} {dyn.get_time() / (1000 * units.fs):.6f} "
         f"{time.time() - start_time:.3f} {temperature:.6f} "
         f"{energy:.10f} {volume:.10f} {mass:.8f} {density:.8f}\n"
     )
+    # ASE saves positions and momenta. Also save the MTK variables and log row
+    # so a restart can finish an interrupted log write from this frame.
+    atoms.info["mtk"] = {
+        "cell0": dyn._cell0,
+        "volume0": dyn._volume0,
+        "eps": dyn._eps,
+        "p_eps": dyn._p_eps,
+        "eta": dyn._thermostat._eta,
+        "p_eta": dyn._thermostat._p_eta,
+        "xi": dyn._barostat._xi,
+        "p_xi": dyn._barostat._p_xi,
+        "row": row,
+    }
+    trajectory.write(atoms)
+    log.write(row)
     log.flush()
     if dyn.nsteps % PROGRESS_INTERVAL == 0 or dyn.nsteps == NUM_MD_STEPS:
         print(
@@ -128,7 +184,7 @@ def log_md(dyn, trajectory, log, start_time):
         )
 
 
-def run_npt(atoms, calc, output_fname):
+def run_npt(atoms, calc, output_fname, *, mock=False):
     """
     Run isotropic MTK dynamics, resuming only a matching log and trajectory.
 
@@ -140,27 +196,43 @@ def run_npt(atoms, calc, output_fname):
         ASE calculator.
     output_fname
         Path to the concentration's trajectory.
+    mock
+        Write only the initial frame and log row for the reference calculation.
     """
     log_path = output_fname.with_suffix(".log")
     pairs = atoms.info["n_nacl_pairs"]
     nsteps = 0
-    resume = output_fname.exists()
-    if resume != log_path.exists():
+    state = None
+    resume = not mock and output_fname.exists()
+    if not mock and resume != log_path.exists():
         raise ValueError(f"Missing trajectory or log for {output_fname}")
     if resume:
         with Trajectory(output_fname) as traj:
+            if not len(traj):
+                raise ValueError(f"Empty trajectory: {output_fname}")
             atoms = traj[-1]
+            validate_input(atoms, pairs)
             nsteps = atoms.info["md_step"]
-            steps = np.loadtxt(log_path, usecols=0, ndmin=1)
-            if (
-                nsteps <= 0
-                or nsteps != (len(traj) - 1) * LOG_INTERVAL
-                or not np.array_equal(steps, np.arange(len(traj)) * LOG_INTERVAL)
-            ):
+            if nsteps != (len(traj) - 1) * LOG_INTERVAL:
+                raise ValueError(f"Inconsistent trajectory for {output_fname}")
+        state = atoms.info.pop("mtk", None)
+        lines = log_path.read_text(encoding="utf8").splitlines(keepends=True)
+        suffix = ""
+        if state is not None:
+            if len(lines) == nsteps // LOG_INTERVAL + 1:
+                lines.append("")
+            if not lines or not state["row"].startswith(lines[-1]):
                 raise ValueError(f"Inconsistent trajectory and log for {output_fname}")
-        validate_input(atoms, pairs)
+            suffix = state["row"][len(lines[-1]) :]
+            lines[-1] = state["row"]
+        read_md_log(lines, nsteps)
+        if suffix:
+            with log_path.open("a", encoding="utf8") as log:
+                log.write(suffix)
         if nsteps >= NUM_MD_STEPS:
             return
+        if nsteps and state is None:
+            raise ValueError(f"Cannot resume without MTK state in {output_fname}")
     else:
         MaxwellBoltzmannDistribution(
             atoms, temperature_K=TEMPERATURE_K, rng=np.random.default_rng(12345 + pairs)
@@ -178,17 +250,24 @@ def run_npt(atoms, calc, output_fname):
         pdamp=500 * units.fs,
     )
     dyn.nsteps = nsteps
+    if state is not None:
+        dyn._cell0 = np.asarray(state["cell0"])
+        dyn._volume0 = state["volume0"]
+        dyn._eps = state["eps"]
+        dyn._p_eps = state["p_eps"]
+        dyn._thermostat._eta[:] = state["eta"]
+        dyn._thermostat._p_eta[:] = state["p_eta"]
+        dyn._barostat._xi[:] = state["xi"]
+        dyn._barostat._p_xi[:] = state["p_xi"]
     with (
-        log_path.open("a" if resume else "x", encoding="utf8") as log,
-        Trajectory(output_fname, mode="a") as trajectory,
+        log_path.open("w" if mock else "a" if resume else "x", encoding="utf8") as log,
+        Trajectory(output_fname, mode="w" if mock else "a") as trajectory,
     ):
         if not resume:
-            log.write(
-                "# step time_ps walltime_s temperature_K potential_energy_eV "
-                "volume_A3 mass_amu density_g_cm3\n"
-            )
+            log.write(LOG_HEADER)
+            log.flush()
         dyn.attach(log_md, LOG_INTERVAL, dyn, trajectory, log, time.time())
-        dyn.run(steps=NUM_MD_STEPS - nsteps)
+        dyn.run(steps=0 if mock else NUM_MD_STEPS - nsteps)
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -222,12 +301,16 @@ def test_nacl_water_density(mlip: tuple[str, Any], pairs: int, request) -> None:
     local = request.config.getoption("--nacl-input-dir")
     data_path = Path(local) if local else get_data_dir() / "equilibrated_structures_xyz"
     system_name = f"conc-{pairs}"
-    atoms = read(data_path / f"{system_name}.extxyz")
+    structure = data_path / f"{system_name}.extxyz"
+    atoms = read(structure)
     validate_input(atoms, pairs)
 
     model_name, model = mlip
-    calc = model.get_calculator(precision="low")
-    calc = model.add_d3_calculator(calc)
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(exist_ok=True, parents=True)
-    run_npt(atoms, calc, out_dir / f"{system_name}.traj")
+    if model_name == "mock" and pairs == NACL_PAIRS[0]:
+        reference = data_path.parent / "reference/experimental_densities.csv"
+        copyfile(reference, out_dir / reference.name)
+    calc = model.get_calculator(precision="low")
+    calc = model.add_d3_calculator(calc)
+    run_npt(atoms, calc, out_dir / f"{system_name}.traj", mock=model_name == "mock")

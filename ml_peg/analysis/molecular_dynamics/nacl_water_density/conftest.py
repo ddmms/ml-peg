@@ -20,4 +20,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--nacl-run-tag", help="Read the original tagged simulation outputs"
     )
-    group.addoption("--nacl-equilibration-ps", type=float, default=500.0)
+    # Keep accepting the original production command with the fixed benchmark cutoff.
+    group.addoption(
+        "--nacl-equilibration-ps", type=float, choices=(500.0,), default=500.0
+    )
