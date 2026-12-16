@@ -275,29 +275,16 @@ def evaporation_enthalpy(
         liquid_volume = liquid_volume[teq:]
 
     liquid_mean, liquid_stderr = block_estimate(
-        liquid_pot_energy,
+        liquid_pot_energy + pressure * units.bar * liquid_volume,
         block_size=block_size,
     )
     gas_mean, gas_stderr = block_estimate(
         gas_pot_energy,
         block_size=block_size,
     )
-    volume_mean, volume_stderr = block_estimate(
-        liquid_volume,
-        block_size=block_size,
-    )
 
-    delta_h = (
-        gas_mean
-        - liquid_mean / n_molecules
-        + units.kB * temperature
-        - pressure * units.bar * volume_mean / n_molecules
-    )
+    delta_h = gas_mean + units.kB * temperature - liquid_mean / n_molecules
 
-    stderr = np.sqrt(
-        gas_stderr**2
-        + (liquid_stderr / n_molecules) ** 2
-        + (pressure * units.bar * volume_stderr / n_molecules) ** 2
-    )
+    stderr = np.sqrt(gas_stderr**2 + (liquid_stderr / n_molecules) ** 2)
 
     return delta_h * EV_TO_KJ_MOL, stderr * EV_TO_KJ_MOL
