@@ -6,7 +6,7 @@ import sys
 from unittest.mock import patch
 
 from ase import Atoms
-from ase.build import molecule
+from ase.build import bulk, molecule
 from ase.calculators.emt import EMT
 from ase.units import Bohr
 import numpy as np
@@ -83,7 +83,9 @@ def test_default_backend():
     assert str(calc.device) == "cpu"
 
 
-@pytest.mark.parametrize("case", ["atom", "molecule", "bulk", "slab", "unwrapped_slab"])
+@pytest.mark.parametrize(
+    "case", ["atom", "molecule", "bulk", "slab", "unwrapped_slab", "dense"]
+)
 def test_cuda_parity(case):
     """Compare energies, forces and periodic stresses before and after moving atoms."""
     torch = pytest.importorskip("torch")
@@ -92,6 +94,9 @@ def test_cuda_parity(case):
     if not torch.cuda.is_available():
         pytest.skip("CUDA required")
     atoms = Atoms("He") if case == "atom" else molecule("H2O")
+    if case == "dense":
+        # 9,800 neighbours per atom exceed ALCHEMI 0.3.0's estimate of 7,952.
+        atoms = bulk("C", "diamond", a=3.2, cubic=True)
     if case in {"bulk", "slab"}:
         atoms.cell = [[6, 0, 0], [1, 6, 0], [0, 0, 8]]
         atoms.pbc = [True, True, case == "bulk"]
@@ -120,7 +125,11 @@ def test_cuda_parity(case):
         )
         if atoms.pbc.any():
             np.testing.assert_allclose(
-                fast.get_stress(atoms), native.get_stress(atoms), atol=1e-7
+                fast.get_stress(atoms),
+                native.get_stress(atoms),
+                atol=1e-7,
+                # Allow float32 accumulation error over ~10k neighbours per atom.
+                rtol=1e-5 if case == "dense" else 1e-7,
             )
         atoms.positions[0, 0] += 0.1
 

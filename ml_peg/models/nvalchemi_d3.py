@@ -100,18 +100,27 @@ class NvalchemiD3(Calculator):
             )
             pbc = torch.as_tensor(atoms.pbc, device=self.device)
         # Find neighbours in ASE units (Å). Only the D3 kernel needs Bohr.
-        indices, counts, *shifts = self._neighbors(
-            pos,
-            cutoff=self.cutoff,
-            cell=cell,
-            pbc=pbc,
-            method="naive",
-            wrap_positions=not mixed_pbc,
-            fill_value=len(atoms),
-            max_neighbors=None if periodic else len(atoms),
-        )
-        if counts.max().item() > indices.shape[1]:
-            raise RuntimeError("nvalchemi D3 neighbour matrix overflow")
+        max_neighbors = None if periodic else len(atoms)
+        while True:
+            indices, counts, *shifts = self._neighbors(
+                pos,
+                cutoff=self.cutoff,
+                cell=cell,
+                pbc=pbc,
+                method="naive",
+                wrap_positions=not mixed_pbc,
+                fill_value=len(atoms),
+                max_neighbors=max_neighbors,
+            )
+            required = counts.max().item()
+            if required <= indices.shape[1]:
+                break
+            # The periodic estimate can be too small for dense cells. Retry once
+            # with the full count, never passing a truncated matrix to D3.
+            if max_neighbors is not None:
+                raise RuntimeError("nvalchemi D3 neighbour matrix overflow")
+            max_neighbors = required
+            del indices, shifts
         result = self._dftd3(
             pos / Bohr,
             numbers,
