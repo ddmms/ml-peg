@@ -86,9 +86,14 @@ Metrics
 1. Base stacking MAE
 2. Base pairing MAE
 3. Phosphate-pi MAE
-4. Base-phosphate MAE
-5. Sugar pucker MAE
-6. Backbone MAE
+4. Base-phosphate MAE (30 points with CBS(T) references)
+5. Base-phosphate (MP2) MAE (19 points with MP2/aug-cc-pVDZ references)
+6. Sugar pucker MAE
+7. Backbone MAE (62 points with CBS(T) references)
+8. Backbone (MP2/CBS) MAE (6 points with MP2/CBS references)
+
+The base-phosphate and backbone points whose references are MP2 only are scored
+separately, so that each metric has a single reference level of theory.
 
 For the four interaction subsets, the interaction energy is the energy of the complex
 minus the energies of its fragments, each frozen at its geometry in the complex. For the
@@ -96,6 +101,14 @@ two conformational subsets, the relative energy of each conformer is taken with 
 to a reference conformer of the same molecule (sugar pucker: the reference minimum of
 each nucleoside; DNA backbone: C16; RNA backbone: 1m). These are compared with the
 reference energies, defined in the same way. Reference conformers are not scored.
+
+The same thresholds are used for every metric. The "good" threshold, 0.5 kcal/mol, is
+comparable to the typical uncertainty of the reference data, so smaller errors cannot
+be resolved. The "bad" threshold, 2.0 kcal/mol, is twice chemical accuracy, as for
+NABP30. It is below the MAE of a model that predicts zero for every point, which is the
+mean absolute reference energy of the metric's points: from 3.5 kcal/mol (base
+stacking) to 36.4 kcal/mol (base-phosphate, MP2). Such a model therefore scores zero in
+every metric.
 
 Benchmark speed
 ------------------

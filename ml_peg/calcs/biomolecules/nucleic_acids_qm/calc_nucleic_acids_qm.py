@@ -33,6 +33,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Location of the input archive in the ml-peg S3 bucket, and its layout once
 # extracted: nucleic_acids_qm/nucleic_acids_qm.extxyz
 DATA_KEY = "inputs/biomolecules/nucleic_acids_qm/nucleic_acids_qm.zip"

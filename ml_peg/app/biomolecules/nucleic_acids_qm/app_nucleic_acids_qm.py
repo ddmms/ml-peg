@@ -25,8 +25,10 @@ COLUMN_TO_FIGURE = {
     "Base pairing MAE": "figure_base_pairing.json",
     "Phosphate-pi MAE": "figure_phosphate_pi.json",
     "Base-phosphate MAE": "figure_base_phosphate.json",
+    "Base-phosphate (MP2) MAE": "figure_base_phosphate_mp2.json",
     "Sugar pucker MAE": "figure_sugar_pucker.json",
     "Backbone MAE": "figure_backbone.json",
+    "Backbone (MP2/CBS) MAE": "figure_backbone_mp2.json",
 }
 
 

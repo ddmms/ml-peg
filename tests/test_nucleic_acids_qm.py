@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Iterator
 import importlib
 from pathlib import Path
@@ -13,12 +14,14 @@ from ase.build import molecule
 from ase.calculators.calculator import Calculator, all_changes
 from ase.io import read, write
 import numpy as np
+import pandas as pd
 import pytest
 import yaml
 
 from ml_peg.calcs.biomolecules.nucleic_acids_qm import (
     calc_nucleic_acids_qm as calc_module,
 )
+from ml_peg.calcs.utils.run_log import end_run, start_run
 from ml_peg.models.mock import MockCalculator, MockErrorCalculator
 
 ANALYSIS_MODULE = (
@@ -30,6 +33,13 @@ METRICS_YML = (
     / "biomolecules"
     / "nucleic_acids_qm"
     / "metrics.yml"
+)
+APP_FILE = (
+    Path(calc_module.__file__).parents[3]
+    / "app"
+    / "biomolecules"
+    / "nucleic_acids_qm"
+    / "app_nucleic_acids_qm.py"
 )
 
 EV_TO_KCAL = units.mol / units.kcal
@@ -67,11 +77,37 @@ RELATIVE_POINTS = {
     "backbone": {
         "BC_zero": ("BC_zero", 0.0, 0.0),
         "BC_1": ("BC_zero", -0.5, 2.0),
+        "BC_2": ("BC_zero", 1.5, 4.0),
     },
 }
 # Molecule and charge of every conformer of a relative subset (the charge is only a
 # label for the toy models)
 CONFORMER = {"sugar_pucker": ("CH3OH", 0), "backbone": ("CH3COOH", -1)}
+
+# Level of theory of the reference of each point, as written in the input data; points
+# not listed have a CBS(T) reference. Points with MP2-only references are scored apart
+# in the base-phosphate and backbone subsets, but not in sugar pucker (all MP2).
+DEFAULT_LEVEL = "CBS(T) gas phase"
+LEVELS = {
+    "BPh_1": "MP2/aug-cc-pVDZ gas phase",
+    "BC_1": "MP2(T,Q)+dCCSD(T)/aug-cc-pVDZ",
+    "BC_2": "MP2(T,Q) (aug-cc-pVTZ->aug-cc-pVQZ); no dCCSD(T) in source",
+    "SP_zero": "MP2/6-311++G(3df,2p)",
+    "SP_1": "MP2/6-311++G(3df,2p)",
+    "SP_2": "MP2/6-311++G(3df,2p)",
+}
+
+# Metric sets of the analysis: key -> subset and its scored points, in file order
+METRIC_POINTS = {
+    "base_stacking": ("base_stacking", ["BS_1"]),
+    "base_pairing": ("base_pairing", ["BP_1"]),
+    "phosphate_pi": ("phosphate_pi", ["PP_1", "PP_2"]),
+    "base_phosphate": ("base_phosphate", ["BPh_2"]),
+    "base_phosphate_mp2": ("base_phosphate", ["BPh_1"]),
+    "sugar_pucker": ("sugar_pucker", ["SP_1", "SP_2"]),
+    "backbone": ("backbone", ["BC_1"]),
+    "backbone_mp2": ("backbone", ["BC_2"]),
+}
 
 
 class ToyCalculator(Calculator):
@@ -376,7 +412,15 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "data"
     extracted = root / calc_module.DATA_DIRNAME
     extracted.mkdir(parents=True)
-    write(extracted / calc_module.STRUCTS_FILENAME, toy_frames(), format="extxyz")
+    frames = toy_frames()
+    write(extracted / calc_module.STRUCTS_FILENAME, frames, format="extxyz")
+    point_ids = dict.fromkeys(atoms.info["point_id"] for atoms in frames)
+    pd.DataFrame(
+        {
+            "point_id": list(point_ids),
+            "level_of_theory": [LEVELS.get(pid, DEFAULT_LEVEL) for pid in point_ids],
+        }
+    ).to_csv(extracted / "reference_points.csv", index=False)
     monkeypatch.setattr(calc_module, "download_s3_data", lambda **kwargs: root)
     return extracted
 
@@ -439,14 +483,50 @@ def analysis_module(
     ModuleType
         Freshly imported analysis module, reading from and writing to `tmp_path`.
     """
-    monkeypatch.setattr("ml_peg.calcs.CALCS_ROOT", tmp_path / "calcs")
-    monkeypatch.setattr("ml_peg.app.APP_ROOT", tmp_path / "app")
-    monkeypatch.delitem(sys.modules, ANALYSIS_MODULE, raising=False)
-    module = importlib.import_module(ANALYSIS_MODULE)
+    module = import_analysis(tmp_path, monkeypatch)
     monkeypatch.setattr(module, "MODELS", ["mock", "toy", "error", "no_anions"])
     yield module
     # Clean up after the test
     sys.modules.pop(ANALYSIS_MODULE, None)
+
+
+def import_analysis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """
+    Import the analysis module afresh, with its paths in `tmp_path`.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary directory provided by pytest.
+    monkeypatch
+        Pytest monkeypatch fixture.
+
+    Returns
+    -------
+    ModuleType
+        Analysis module. Importing it raises ``pytest.skip.Exception`` if the
+        analysis is skipped.
+    """
+    monkeypatch.setattr("ml_peg.calcs.CALCS_ROOT", tmp_path / "calcs")
+    monkeypatch.setattr("ml_peg.app.APP_ROOT", tmp_path / "app")
+    monkeypatch.delitem(sys.modules, ANALYSIS_MODULE, raising=False)
+    return importlib.import_module(ANALYSIS_MODULE)
+
+
+def log_run(out_path: Path, model_name: str, status: str) -> None:
+    """
+    Write a run log for a model, as the calculation would.
+
+    Parameters
+    ----------
+    out_path
+        Calculation outputs directory.
+    model_name
+        Model whose run is logged.
+    status
+        Final state of the run, e.g. "completed" or "failed".
+    """
+    end_run(*start_run(out_path, model_name, "biomolecules/nucleic_acids_qm"), status)
 
 
 # Calculation
@@ -500,36 +580,67 @@ def test_failed_frames_are_nan(calc_outputs: Path):
 # Analysis
 
 
+def all_energies(module: ModuleType) -> dict[str, dict[str, list]]:
+    """
+    Get the energies of every metric set, as the analysis fixtures do.
+
+    Parameters
+    ----------
+    module
+        Analysis module.
+
+    Returns
+    -------
+    dict[str, dict[str, list]]
+        Fixture argument name -> reference and predicted energies.
+    """
+    return {
+        f"{key}_energies": getattr(module, f"{key}_energies").__wrapped__()
+        for key in METRIC_POINTS
+    }
+
+
 def test_points_skip_zero_conformers(analysis_module: ModuleType):
-    """Test the scored points, their kind and reference, without zero conformers."""
-    for subset in ALL_SUBSETS:
-        points = analysis_module.POINTS[subset]
-        assert [point["point_id"] for point in points] == scored_points(subset)
+    """Test the points of each metric set, their kind and reference."""
+    assert list(analysis_module.METRIC_SETS) == list(METRIC_POINTS)
+    for key, (subset, point_ids) in METRIC_POINTS.items():
+        assert analysis_module.METRIC_SETS[key][0] == subset
+        points = analysis_module.POINTS[key]
+        # Zero conformers are not scored; MP2-only points are scored apart
+        assert [point["point_id"] for point in points] == point_ids
         for point in points:
             assert point["ref"] == pytest.approx(reference(subset, point["point_id"]))
             kind = "interaction" if subset in INTERACTION_POINTS else "relative"
             assert point["kind"] == kind
 
 
+def test_mp2_only_references(analysis_module: ModuleType):
+    """Test which levels of theory count as MP2 without a CCSD(T) correction."""
+    is_mp2_only = analysis_module.is_mp2_only
+    assert is_mp2_only("MP2/aug-cc-pVDZ gas phase")
+    assert is_mp2_only("MP2(T,Q) (aug-cc-pVTZ->aug-cc-pVQZ); no dCCSD(T) in source")
+    assert not is_mp2_only("MP2(T,Q)+dCCSD(T)/aug-cc-pVDZ")
+    assert not is_mp2_only("CBS(T) gas phase")
+    assert not is_mp2_only("CCSD(T)/CBS")
+
+
 def test_energies_of_toy_model(analysis_module: ModuleType):
     """Test interaction (two and three fragments) and relative energies are exact."""
-    for subset in ALL_SUBSETS:
-        energies = analysis_module.subset_energies(subset)
-        expected = [toy_energy(subset, pid) for pid in scored_points(subset)]
+    for key, (subset, point_ids) in METRIC_POINTS.items():
+        energies = analysis_module.subset_energies(key)
+        expected = [toy_energy(subset, pid) for pid in point_ids]
         assert energies["toy"] == pytest.approx(expected)
         assert energies["ref"] == pytest.approx(
-            [reference(subset, pid) for pid in scored_points(subset)]
+            [reference(subset, pid) for pid in point_ids]
         )
 
 
 def test_failed_or_missing_frame_gives_nan(analysis_module: ModuleType, tmp_path: Path):
     """Test a point is NaN if a frame failed or is missing, and others are kept."""
-    for subset in ALL_SUBSETS:
-        energies = analysis_module.subset_energies(subset)
+    for key, (subset, point_ids) in METRIC_POINTS.items():
+        energies = analysis_module.subset_energies(key)
         assert np.all(np.isnan(energies["error"]))
-        for pid, energy in zip(
-            scored_points(subset), energies["no_anions"], strict=True
-        ):
+        for pid, energy in zip(point_ids, energies["no_anions"], strict=True):
             if has_anion(subset, pid):
                 assert np.isnan(energy)
             else:
@@ -545,44 +656,130 @@ def test_failed_or_missing_frame_gives_nan(analysis_module: ModuleType, tmp_path
         )
     ]
     write(path, frames, format="extxyz")
-    energies = analysis_module.subset_energies("base_phosphate")
-    assert energies["toy"][0] == pytest.approx(toy_energy("base_phosphate", "BPh_1"))
-    assert np.isnan(energies["toy"][1])
+    assert np.isnan(analysis_module.subset_energies("base_phosphate")["toy"][0])
+    assert analysis_module.subset_energies("base_phosphate_mp2")["toy"][
+        0
+    ] == pytest.approx(toy_energy("base_phosphate", "BPh_1"))
 
 
 def test_metrics(analysis_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    """Test the MAE of each subset for complete, failed and missing models."""
+    """Test the MAE of each metric set for complete, failed and missing models."""
     monkeypatch.setattr(
         analysis_module, "MODELS", ["mock", "toy", "error", "no_anions", "none"]
     )
-    subset_args = {
-        f"{subset}_energies": getattr(
-            analysis_module, f"{subset}_energies"
-        ).__wrapped__()
-        for subset in ALL_SUBSETS
-    }
-    metrics = analysis_module.metrics.__wrapped__(**subset_args)
+    metrics = analysis_module.metrics.__wrapped__(**all_energies(analysis_module))
 
-    for subset in ALL_SUBSETS:
-        maes = metrics[f"{analysis_module.SUBSETS[subset]} MAE"]
-        points = scored_points(subset)
-        refs = np.array([reference(subset, pid) for pid in points])
-        toy = np.array([toy_energy(subset, pid) for pid in points])
+    assert len(metrics) == len(METRIC_POINTS)
+    for key, (subset, point_ids) in METRIC_POINTS.items():
+        maes = metrics[f"{analysis_module.METRIC_SETS[key][1]} MAE"]
+        refs = np.array([reference(subset, pid) for pid in point_ids])
+        toy = np.array([toy_energy(subset, pid) for pid in point_ids])
         # The mock model gives zero energies, so zero interaction and relative energies
         assert maes["mock"] == pytest.approx(np.mean(np.abs(refs)))
         assert maes["toy"] == pytest.approx(np.mean(np.abs(toy - refs)))
         assert np.isnan(maes["error"])
         assert np.isnan(maes["none"])
-        # One failed point makes the MAE of its subset NaN
-        if any(has_anion(subset, pid) for pid in points):
+        # One failed point makes the MAE of its metric NaN
+        if any(has_anion(subset, pid) for pid in point_ids):
             assert np.isnan(maes["no_anions"])
         else:
             assert maes["no_anions"] == pytest.approx(maes["toy"])
 
 
+def app_column_to_figure() -> dict[str, str]:
+    """
+    Read the app's metric -> figure map from its source, without importing the app.
+
+    Returns
+    -------
+    dict[str, str]
+        ``COLUMN_TO_FIGURE`` of the app.
+    """
+    tree = ast.parse(APP_FILE.read_text(encoding="utf8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "COLUMN_TO_FIGURE"
+            for target in node.targets
+        ):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"COLUMN_TO_FIGURE not found in {APP_FILE}")
+
+
 def test_metric_names_match_config(analysis_module: ModuleType):
-    """Test the metric names match metrics.yml, which the app table relies on."""
+    """Test the metric names match metrics.yml and the app's columns."""
+    # Read from the source, as importing the app would cache its paths
+    column_to_figure = app_column_to_figure()
+
     with open(METRICS_YML, encoding="utf8") as file:
         config = yaml.safe_load(file)["metrics"]
-    names = [f"{label} MAE" for label in analysis_module.SUBSETS.values()]
+    names = [f"{label} MAE" for _, label, _ in analysis_module.METRIC_SETS.values()]
     assert names == list(config)
+    assert names == list(column_to_figure)
+    # Each column shows the parity plot written for its metric set
+    assert list(column_to_figure.values()) == [
+        f"figure_{key}.json" for key in analysis_module.METRIC_SETS
+    ]
+
+
+def test_incomplete_mock_skips_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calc_outputs: Path
+):
+    """Test the analysis is skipped if a frame is missing from the mock outputs."""
+    path = calc_outputs / "mock" / "phosphate_pi.xyz"
+    write(
+        path,
+        [atoms for atoms in read(path, ":") if atoms.info["point_id"] != "PP_1"],
+        format="extxyz",
+    )
+    with pytest.raises(pytest.skip.Exception, match="missing from"):
+        import_analysis(tmp_path, monkeypatch)
+    sys.modules.pop(ANALYSIS_MODULE, None)
+
+
+def test_unreadable_mock_skips_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calc_outputs: Path
+):
+    """Test the analysis is skipped if a mock output file cannot be read."""
+    (calc_outputs / "mock" / "backbone.xyz").write_text("")
+    with pytest.raises(pytest.skip.Exception, match="Cannot read"):
+        import_analysis(tmp_path, monkeypatch)
+    sys.modules.pop(ANALYSIS_MODULE, None)
+
+
+def test_failed_mock_skips_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calc_outputs: Path
+):
+    """Test the analysis is skipped if the mock calculation failed."""
+    log_run(calc_outputs, "mock", "failed")
+    with pytest.raises(pytest.skip.Exception, match="failed"):
+        import_analysis(tmp_path, monkeypatch)
+    sys.modules.pop(ANALYSIS_MODULE, None)
+
+
+def test_failed_model_not_scored(analysis_module: ModuleType, calc_outputs: Path):
+    """Test a model whose run failed is not scored, even with complete outputs."""
+    log_run(calc_outputs, "toy", "failed")
+    log_run(calc_outputs, "mock", "completed")
+    for key in METRIC_POINTS:
+        assert analysis_module.subset_energies(key)["toy"] == []
+    metrics = analysis_module.metrics.__wrapped__(**all_energies(analysis_module))
+    for maes in metrics.values():
+        assert np.isnan(maes["toy"])
+        assert np.isfinite(maes["mock"])
+
+
+def test_unreadable_model_file_gives_nan(
+    analysis_module: ModuleType, calc_outputs: Path
+):
+    """Test an unreadable output file makes only that model's subset NaN."""
+    path = calc_outputs / "toy" / "base_stacking.xyz"
+    # Truncated: the last frame ends early
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(lines[:-2]) + "\n")
+
+    with pytest.warns(UserWarning, match="cannot read"):
+        energies = analysis_module.subset_energies("base_stacking")
+    assert np.all(np.isnan(energies["toy"]))
+    assert energies["mock"] == pytest.approx([0.0] * len(energies["ref"]))
+    other = analysis_module.subset_energies("base_pairing")
+    assert np.all(np.isfinite(other["toy"]))
