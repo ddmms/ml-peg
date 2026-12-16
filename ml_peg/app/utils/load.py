@@ -17,6 +17,7 @@ from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
 from ml_peg.app.utils.speed import speed_for_table_path
 from ml_peg.app.utils.utils import (
     HIDE_COLUMN_WIDTH,
+    add_uncertainty_tooltips,
     apply_column_decimals,
     build_level_of_theory_warnings,
     build_run_state_warnings,
@@ -181,6 +182,10 @@ def rebuild_table(
     )
     run_state_styles, run_state_tooltips = build_run_state_warnings(data, run_states)
     tooltip_rows = merge_tooltip_rows(tooltip_rows, run_state_tooltips)
+    uncertainties = table_json.get("uncertainties") or {}
+    tooltip_rows = add_uncertainty_tooltips(
+        data, tooltip_rows or [{} for _ in data], uncertainties, thresholds
+    )
     style_with_warnings = style + warning_styles + run_state_styles
 
     # Proportional widths (percent of total) with a pixel minWidth floor, matching
@@ -255,6 +260,7 @@ def rebuild_table(
     table.metric_levels_of_theory = metric_levels
     table.model_configs = model_configs
     table.model_run_states = run_states
+    table.uncertainties = uncertainties
     table.tooltip_data = tooltip_rows
     table.model_name_map = model_name_map
     table.column_widths = column_widths
