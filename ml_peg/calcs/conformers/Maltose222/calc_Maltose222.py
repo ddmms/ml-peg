@@ -29,6 +29,9 @@ KCAL_TO_EV = units.kcal / units.mol
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 def get_atoms(atoms_path):
     """

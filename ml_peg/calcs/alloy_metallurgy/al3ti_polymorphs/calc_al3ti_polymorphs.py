@@ -23,6 +23,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 STRUCTURE_NAMES = ("Al_fcc", "Ti_hcp", "D022", "D023", "L12")
 
 MAX_STEPS = 1000

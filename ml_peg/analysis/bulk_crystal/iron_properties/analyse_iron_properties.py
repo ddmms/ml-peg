@@ -24,6 +24,7 @@ import pytest
 from scipy.integrate import trapezoid
 
 from ml_peg.analysis.utils.decorators import build_table
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import load_metrics_config, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -881,7 +882,7 @@ def _load_all_results() -> dict[str, dict[str, Any]]:
         Dictionary mapping model names to their results.
     """
     all_results: dict[str, dict[str, Any]] = {}
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         results = load_model_results(model_name)
         if results is not None:
             all_results[model_name] = results
@@ -903,7 +904,7 @@ def _load_curves_for_all_models(curve_type: str) -> dict[str, pd.DataFrame]:
         Dictionary mapping model names to their curve DataFrames.
     """
     curves: dict[str, pd.DataFrame] = {}
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         curve = load_curve(model_name, curve_type)
         if not curve.empty:
             curves[model_name] = curve

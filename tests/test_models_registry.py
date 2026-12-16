@@ -92,6 +92,21 @@ def test_resolvable_coverage_accepted():
     )
 
 
+def test_performance_kwargs_must_be_set():
+    """A performance kwarg that is not set would silently be hashed instead."""
+    with pytest.raises(ValueError, match="performance_kwargs it does not set"):
+        validate_config(
+            "example",
+            BASE_CONFIG | {"kwargs": {"model": "x"}, "performance_kwargs": ["enable"]},
+        )
+
+    validate_config(
+        "example",
+        BASE_CONFIG
+        | {"kwargs": {"model": "x", "enable": True}, "performance_kwargs": ["enable"]},
+    )
+
+
 @pytest.mark.parametrize("name", REGISTRY)
 def test_kwargs_are_accepted(name: str):
     """Every entry's kwargs are accepted by its calculator, where installed."""
@@ -178,3 +193,33 @@ def test_device_is_set_where_supported(name: str):
         f"'{name}' sets a device, but {config['class_name']} has no device argument. "
         "Set 'device: null' with a comment to record that it is unused."
     )
+
+
+@pytest.mark.parametrize(
+    "model, expected",
+    [
+        (NequIPCalc(device="auto"), "cuda"),
+        (NequIPCalc(device="cpu"), "cpu"),
+        (NequIPCalc(device=None), "cpu"),
+        (NequIPCalc(device="cuda", dispersion_kwargs={"device": "cpu"}), "cpu"),
+        (NequIPCalc(device="cuda:1"), "cuda:1"),
+        (SO3LRCalc(device="gpu"), "cuda"),
+        (SO3LRCalc(device="gpu:1"), "cuda:1"),
+        (SO3LRCalc(device="gpu:1", dispersion_kwargs={"device": "cpu"}), "cpu"),
+    ],
+)
+def test_d3_device(monkeypatch, model, expected):
+    """D3 follows the model device unless explicitly overridden."""
+    from unittest.mock import Mock
+
+    from ase.calculators.emt import EMT
+
+    d3 = Mock(return_value=EMT())
+    monkeypatch.setattr(
+        pytest.importorskip("torch_dftd.torch_dftd3_calculator"),
+        "TorchDFTD3Calculator",
+        d3,
+    )
+    monkeypatch.setattr("ml_peg.models.models.Device.resolve_auto", lambda: "cuda")
+    model.add_d3_calculator(EMT())
+    assert d3.call_args.kwargs["device"] == expected

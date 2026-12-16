@@ -42,6 +42,7 @@ from ml_peg.app.utils.utils import (
     Thresholds,
     apply_column_decimals,
     build_level_of_theory_warnings,
+    build_run_state_warnings,
     build_threshold_input_style,
     clean_thresholds,
     drop_empty_model_rows,
@@ -53,6 +54,7 @@ from ml_peg.app.utils.utils import (
     hide_disabled_style,
     hide_tooltips,
     is_hide_cell,
+    merge_tooltip_rows,
     store_data_equal,
 )
 from ml_peg.models import current_models
@@ -244,6 +246,7 @@ def apply_level_of_theory_warnings(
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
     selected_models: list[str] | None = None,
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Append level-of-theory warnings and tooltip rows to existing table styles.
@@ -263,6 +266,10 @@ def apply_level_of_theory_warnings(
     selected_models
         Models currently selected in the global model filter, used to decide
         whether the hide control is still available.
+    run_states
+        State of each model's calculations, keyed by model name. Rebuilt here
+        rather than kept from the loaded table, as the tooltips are replaced
+        wholesale whenever rows are rewritten.
 
     Returns
     -------
@@ -274,6 +281,13 @@ def apply_level_of_theory_warnings(
     )
     style_with_warnings = base_style + warning_styles
     tooltip_data = tooltip_rows if tooltip_rows else [{} for _ in rows]
+
+    # Why a model has no results outlives any reweighting or filtering of the
+    # table, so it is reapplied here rather than only when the table is loaded
+    run_state_styles, run_state_tooltips = build_run_state_warnings(rows, run_states)
+    style_with_warnings = style_with_warnings + run_state_styles
+    tooltip_data = merge_tooltip_rows(tooltip_data, run_state_tooltips)
+
     # Every sync callback that rewrites a table's rows comes through here, so
     # the hide column's naming and dimming are applied once rather than in each.
     style_with_warnings = style_with_warnings + hide_disabled_style(selected_models)
@@ -287,6 +301,7 @@ def register_summary_table_callbacks(
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
     prefix: str = SUMMARY_TABLE_ID,
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """
     Register callbacks to update summary table.
@@ -308,6 +323,9 @@ def register_summary_table_callbacks(
         the test suites summary ("test-suite-summary-table"). It is the table's id
         and the prefix of its `-scores-store`, `-weight-store`, and
         `-computed-store`. Default is "summary-table".
+    run_states
+        State of each model's calculations, keyed by model name, so that why a
+        model has no results survives the table being rewritten.
     """
     register_model_order_reset(prefix)
     default_rows = deepcopy(initial_rows) if initial_rows else []
@@ -424,6 +442,7 @@ def register_summary_table_callbacks(
             metric_levels=metric_levels,
             model_configs=model_configs,
             selected_models=selected_models,
+            run_states=run_states,
         )
         # Keep the model-link column on the plain surface (theme-aware), even
         # on greyed no-data rows.
@@ -445,6 +464,7 @@ def register_category_table_callbacks(
     model_configs: dict[str, Any] | None = None,
     scores_store_id: str = "summary-table-scores-store",
     summary_suffix: str = "-summary-table",
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """
     Register callback to update table scores when stored values change.
@@ -471,6 +491,9 @@ def register_category_table_callbacks(
         (the summary tables, not the benchmark tables this is also registered
         for). The suffix is stripped from the id to derive the score column key.
         Default is "-summary-table".
+    run_states
+        State of each model's calculations, keyed by model name, so that why a
+        model has no results survives the table being rewritten.
     """
     register_model_order_reset(table_id)
     register_hide_model_callbacks(table_id)
@@ -564,6 +587,7 @@ def register_category_table_callbacks(
             metric_levels=metric_levels,
             model_configs=model_configs,
             selected_models=selected_models,
+            run_states=run_states,
         )
         return filtered_rows, style, tooltip_data
 
@@ -686,6 +710,7 @@ def register_category_table_callbacks(
                     metric_levels=metric_levels,
                     model_configs=model_configs,
                     selected_models=selected_models,
+                    run_states=run_states,
                 )
                 columns = apply_column_decimals(
                     format_metric_columns(current_columns, thresholds, show_normalized),
@@ -739,6 +764,7 @@ def register_category_table_callbacks(
                 metric_levels=metric_levels,
                 model_configs=model_configs,
                 selected_models=selected_models,
+                run_states=run_states,
             )
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
@@ -835,6 +861,7 @@ def register_category_table_callbacks(
                 metric_levels=metric_levels,
                 model_configs=model_configs,
                 selected_models=selected_models,
+                run_states=run_states,
             )
             return filtered_rows, style, tooltip_data
 
