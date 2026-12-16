@@ -300,7 +300,7 @@ pure-density errors (for Sage, the pure densities alone account for 0.0103 of th
 
 1. ΔHmix MAE (kJ/mol) and MAZE, over the 30 mixture compositions
 
-   ΔHmix = h_mix - x h_A - (1 - x) h_B, where h = (⟨E_pot⟩ + p⟨V⟩) / N_molecules.
+   ΔHmix = H_mix - x H_A - (1 - x) H_B, where H = (⟨E_pot⟩ + p⟨V⟩) / N_molecules.
    The experimental value is interpolated to each box's exact composition with a
    Redlich-Kister fit to the full isotherm.
 
@@ -320,8 +320,8 @@ pure-density errors (for Sage, the pure densities alone account for 0.0103 of th
    that of the Sage runs (demixing), a missing or unfinished run, or one with gaps in
    its scalar log (metrics that use it are NaN), or an unreadable or incomplete
    trajectory (its frames cannot be checked).
-   In the app, each box is plotted twice, at its effective samples of enthalpy
-   and of density, and clicking a point shows both time series.
+   In the app, each box is plotted at the lower of its effective samples of
+   enthalpy and of density, and clicking a point shows both time series.
 
 'Good' thresholds are the score expected for a model that matches experiment exactly,
 given the noise of one 0.2 + 1 ns run per box, plus two standard deviations. 'Bad'
