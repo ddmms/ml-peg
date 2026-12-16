@@ -136,7 +136,6 @@ THEORY_FAMILIES: dict[str, tuple[str, ...]] = {
     "Coupled cluster": ("ccsd", "cepa", "lno-cc", "pno-cc"),
     "Perturbation theory": ("mp2",),
     "Quantum Monte Carlo": ("qmc", "dmc", "fciqmc"),
-    "Perturbation theory": ("mp2",),
     "DFT": (
         "b3lyp",
         "b97",
