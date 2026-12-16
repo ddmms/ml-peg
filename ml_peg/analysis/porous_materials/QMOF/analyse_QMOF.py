@@ -8,6 +8,7 @@ from ase.io import read, write
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_density_scatter
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -23,6 +24,7 @@ from ml_peg.models.get_models import get_model_names
 MODELS = get_model_names(current_models)
 D3_MODEL_NAMES = build_dispersion_name_map(MODELS)
 CALC_PATH = CALCS_ROOT / "porous_materials" / "QMOF" / "outputs"
+STRUCT_NAME = "qmof_valid_structures.extxyz"
 OUT_PATH = APP_ROOT / "data" / "porous_materials" / "QMOF"
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
@@ -65,23 +67,22 @@ def qmof_energies() -> dict[str, list]:
         Dictionary of reference and predicted energies per atom.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
-        struct_path = CALC_PATH / model_name / "qmof_valid_structures.extxyz"
+    # References come from the same calculation as the structures
+    ref_path = reference_path(CALC_PATH) / STRUCT_NAME
+    results["ref"] = [
+        mof.info["dft_energy"] / len(mof) for mof in read(ref_path, index=":")
+    ]
+
+    for model_name in completed_models(CALC_PATH, MODELS):
+        struct_path = CALC_PATH / model_name / STRUCT_NAME
 
         if not struct_path.exists():
             continue
 
         mofs = read(struct_path, index=":")
         for mof in mofs:
-            mof_energy = mof.get_potential_energy() / len(mof)
-
-            results[model_name].append(mof_energy)
-
-            # Store reference energies (only once)
-            if not ref_stored:
-                results["ref"].append(mof.info["dft_energy"] / len(mof))
+            results[model_name].append(mof.get_potential_energy() / len(mof))
 
         # Write structure trajectories for density scatter points
         write_density_trajs(
@@ -90,8 +91,6 @@ def qmof_energies() -> dict[str, list]:
             results[model_name],
             OUT_PATH / model_name / "density_traj",
         )
-
-        ref_stored = True
 
     return results
 
@@ -191,7 +190,7 @@ def test_qmof(metrics: dict[str, dict], qmof_density: dict[str, dict]) -> None:
     """
     get_struct_info(
         calc_path=CALC_PATH,
-        glob_pattern="qmof_valid_structures.extxyz",
+        glob_pattern=STRUCT_NAME,
         info_keys=["qmof_id"],
         write_info=True,
         write_structs=False,

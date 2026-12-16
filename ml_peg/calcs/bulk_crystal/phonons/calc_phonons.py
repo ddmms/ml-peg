@@ -38,6 +38,9 @@ from ml_peg.models.get_models import get_model_names, load_models
 MODEL_NAMES = get_model_names(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 DFT_REF_PATH = OUT_PATH / "DFT"
 
 FMAX = 0.005

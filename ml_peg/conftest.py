@@ -6,6 +6,7 @@ Based on https://docs.pytest.org/en/latest/example/simple.html.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
@@ -185,6 +186,8 @@ def pytest_configure(config: Config) -> None:
     model_file = config.getoption("--models-file")
     if model_file:
         models.models_file = model_file
+        # Absolute, as dvc subprocesses run from the benchmark directory
+        os.environ[models.MODELS_FILE_ENV_VAR] = str(Path(model_file).resolve())
 
     config.pluginmanager.register(CitationReporter(config))
 

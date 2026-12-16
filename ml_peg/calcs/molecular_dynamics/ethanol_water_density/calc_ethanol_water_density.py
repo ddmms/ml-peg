@@ -28,6 +28,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 CATEGORY = "molecular_dynamics"
 
 MODELS = load_models(current_models)
