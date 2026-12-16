@@ -21,6 +21,12 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 
 OUT_PATH = pathlib.Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
+# Recorded in the run log, as it shortens runs without identifying them
+LOGGED_OPTIONS = ("--time-prefactor",)
 REFERENCE_PATH = OUT_PATH / "reference"
 
 REFERENCE_TEMP_K: ty.Final[float] = 300.0
@@ -138,6 +144,7 @@ def test_polymer_densities(
             time_prefactor=time_prefactor,
             seed=DEFAULT_SEED,
         )
-    except Exception as err:  # noqa: BLE001 - we want to catch any model failure
+    except Exception as err:
         logging.exception(f"Polymer {poly_id} with {model_name} failed: {err}")
-        pytest.skip(f"{model_name} failed on {poly_id}: {err}")
+        # Raised rather than skipped, so it is logged as failed
+        raise

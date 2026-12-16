@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Iterable
 import json
+import os
 from pathlib import Path
 import threading
 from typing import Any
@@ -46,6 +47,39 @@ ZERO_WEIGHT_OPACITY = 0.4
 # colour steps out to pastel). Deliberately theme-independent — the cell
 # palette is calibrated data-ink shared by light and dark mode.
 TABLE_CELL_ALPHA = 0.85
+
+# Metric key declaring that its values are calculated from its thresholds, so they
+# cannot be rescored against changed thresholds without rerunning the analysis
+THRESHOLD_DEPENDENT_KEY = "threshold_dependent"
+
+
+def dump_json(data: Any, filename: Path | str) -> None:
+    """
+    Save data as json, without overwriting the saved file if writing fails.
+
+    Data is written to a temporary file in the same directory, which replaces the
+    saved file only once it has been written successfully. Saved tables preserve
+    results that cannot be recovered without rerunning the analysis, so a failed
+    write must leave them intact. The temporary file is named for the current
+    process, so concurrent writes cannot overwrite each other's data.
+
+    Parameters
+    ----------
+    data
+        Data to save.
+    filename
+        Filename to save data as.
+    """
+    path = Path(filename)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with tmp_path.open("w", encoding="utf8") as file:
+            json.dump(data, file)
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def build_dispersion_name_map(
@@ -138,6 +172,10 @@ def load_metrics_config(
             "unit": unit_value,
             "level_of_theory": level_of_theory,
         }
+
+        # Only set when declared, so saved tables of other benchmarks are unchanged
+        if metric_config.get(THRESHOLD_DEPENDENT_KEY, False):
+            metric_threshold[THRESHOLD_DEPENDENT_KEY] = True
 
         thresholds[metric_name] = metric_threshold
 
@@ -601,7 +639,7 @@ def calc_table_scores(
     for metrics_row, scores_row in zip(metrics_data, metrics_scores, strict=True):
         weighted_sum = 0.0
         weight_sum = 0.0
-        contains_nan = False
+        missing = []
 
         for key in metric_columns:
             score = scores_row[key]
@@ -612,13 +650,16 @@ def calc_table_scores(
 
             # Missing a value another model has makes this model's score NaN
             if is_missing_score(score):
-                contains_nan = True
-                break
+                missing.append(score)
+                continue
 
             weighted_sum += score * weight
             weight_sum += weight
 
-        if contains_nan:
+        if missing and weight_sum == 0 and all(value is None for value in missing):
+            # Filtered out rather than failed, so the score is filtered too
+            metrics_row["Score"] = None
+        elif missing:
             metrics_row["Score"] = "NaN"
         elif weight_sum > 0:
             metrics_row["Score"] = weighted_sum / weight_sum

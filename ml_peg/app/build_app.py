@@ -30,6 +30,12 @@ from ml_peg.app.filters import (
 )
 from ml_peg.app.utils.bug_report import register_bug_report_callbacks
 from ml_peg.app.utils.build_bibtex import build_bibtex_controls
+from ml_peg.app.utils.build_collections import (
+    COLLECTION_PATH,
+    COLLECTION_TITLE,
+    Collection,
+    build_collection,
+)
 from ml_peg.app.utils.build_components import (
     build_benchmark_card,
     build_collapse_controls,
@@ -76,6 +82,7 @@ from ml_peg.app.utils.storage import (
 )
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
+    HIDE_COLUMN_WIDTH,
     default_weight_store_data,
     get_mlip_column_width,
     get_test_suite_config,
@@ -258,6 +265,12 @@ def build_sidebar(
                             "Summary",
                             href="/",
                             style=_nav_link_style(summary_active),
+                            className="sidebar-link",
+                        ),
+                        Link(
+                            COLLECTION_TITLE,
+                            href=COLLECTION_PATH,
+                            style=_nav_link_style(current_path == COLLECTION_PATH),
                             className="sidebar-link",
                         ),
                     ]
@@ -665,6 +678,7 @@ def build_nav(
     weight_components: Div,
     all_apps: dict[str, Dash],
     benchmark_speeds: dict[str, str | None],
+    collection: Collection | None = None,
     combined_test_suite_table: DataTable | None = None,
     test_suite_weight_components: Div | None = None,
 ) -> None:
@@ -687,6 +701,9 @@ def build_nav(
         Dictionary of all test apps.
     benchmark_speeds
         Speed level of each benchmark, used for the summary cost panel.
+    collection
+        Parts of the collection page. Default is None, which leaves the
+        collection page out of the app.
     combined_test_suite_table
         Test suites summary table shown on the home page, or None when there are
         no external test suites.
@@ -778,6 +795,8 @@ def build_nav(
             ]
         )
 
+    collection_state_stores = collection.stores if collection is not None else []
+
     test_state_stores = []
     for app in all_apps.values():
         test_state_stores.extend(app.stores)
@@ -801,6 +820,7 @@ def build_nav(
         Store(id="bench-expand-store", storage_type="local"),
         *category_state_stores,
         *test_suite_state_stores,
+        *collection_state_stores,
         *test_state_stores,
     ]
     if combined_test_suite_table is not None:
@@ -986,9 +1006,12 @@ def build_nav(
     full_app.layout = Div(
         full_layout,
         className="mlpeg-shell",
-        # Shared MLIP column width (same for every table) → drives the sticky
-        # "link" column's left offset in theme.css. Set here so CSS inherits it.
-        style={"--mlip-col-w": f"{get_mlip_column_width()}px"},
+        # Widths of the pinned columns, which offset each other's sticky
+        # left in theme.css. Set here so CSS inherits them.
+        style={
+            "--hide-col-w": f"{HIDE_COLUMN_WIDTH}px",
+            "--mlip-col-w": f"{get_mlip_column_width()}px",
+        },
     )
 
     # Shell clientside callbacks (start-up mask + mobile nav) live in shell.py to
@@ -998,10 +1021,13 @@ def build_nav(
     register_settings_callbacks()
     register_model_order_callbacks()
     register_bug_report_callbacks(global_state_stores)
-    register_search_callbacks(
-        build_search_entries(
-            category_paths, test_suite_paths, test_suite_labels, category_views
-        )
+    search_entries = build_search_entries(
+        category_paths, test_suite_paths, test_suite_labels, category_views
+    )
+    register_search_callbacks(search_entries)
+
+    collection_page = (
+        collection.build_page(search_entries) if collection is not None else None
     )
 
     @callback(
@@ -1040,6 +1066,32 @@ def build_nav(
             selected = checklist_value or []
             return selected, selected
         raise PreventUpdate
+
+    @callback(
+        Output("selected-models-store", "data", allow_duplicate=True),
+        Input("show-all-models-button", "n_clicks"),
+        State("selected-models-store", "data"),
+        prevent_initial_call=True,
+    )
+    def show_all_models(_n_clicks: int, selected: list[str] | None) -> list[str]:
+        """
+        Restore every model to the global selection.
+
+        Parameters
+        ----------
+        _n_clicks
+            Click count, unused beyond triggering the callback.
+        selected
+            Models currently selected in the global model filter.
+
+        Returns
+        -------
+        list[str]
+            The full model list.
+        """
+        if selected is not None and list(selected) == MODELS:
+            raise PreventUpdate
+        return MODELS
 
     @callback(
         Output("cmap-dropdown", "value"),
@@ -1374,6 +1426,9 @@ def build_nav(
                 ]
             ), sidebar_children
 
+        if pathname == COLLECTION_PATH and collection_page is not None:
+            return Div([collection_page]), sidebar_children
+
         selected_test_suite = path_to_test_suite.get(pathname)
         if selected_test_suite is not None:
             key = ("test_suite", selected_test_suite, expand_pref)
@@ -1454,6 +1509,8 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
             {fid: fid for fid in test_suite_grouping},
             table_id_suffix="-test-suite-summary-table",
         )
+    collection = build_collection(cat_views, all_tables)
+
     # Build overall summary table
     summary_table = build_summary_table(
         dict(sorted(cat_tables.items())), weights=cat_weights
@@ -1475,6 +1532,7 @@ def build_full_app(full_app: Dash, category: str = "*", test: str = "*") -> None
         weight_components,
         all_apps,
         benchmark_speeds,
+        collection,
         combined_test_suite_table,
         test_suite_weight_components,
     )
