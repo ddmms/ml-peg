@@ -203,6 +203,12 @@ def analyse_liquid(
         ["Epot"],
     )
 
+    if not liq_values["t"].size:
+        raise ValueError("No valid liquid-phase samples.")
+
+    if not gas_values["Epot"].size:
+        raise ValueError("No valid gas-phase samples.")
+
     time_series = liq_values["t"]
     density_series = liq_values["density"]
     volume_series = liq_values["volume"]
@@ -387,19 +393,37 @@ def analyse_thermodynamic_properties(
                     stacklevel=2,
                 )
                 continue
-
+            failed = [
+                path.with_suffix(".failed")
+                for path in (log_file, log_file_gas)
+                if path.with_suffix(".failed").is_file()
+            ]
+            if failed:
+                warn(
+                    f"Skipping {model_name}, {label}: "
+                    f"failed simulation ({', '.join(p.name for p in failed)})",
+                    stacklevel=2,
+                )
+                continue
             atoms = read(xyz_file)
             atoms_gas = read(xyz_gas_file)
 
-            calculated = analyse_liquid(
-                log_file_liq=log_file,
-                log_file_gas=log_file_gas,
-                temperature=atoms.info["exp_temperature"],
-                pressure=atoms.info["exp_pressure"],
-                n_molecules=atoms.info["n_molecules"],
-                block_size=block_size,
-                equil_time_ps=equil_time_ps,
-            )
+            try:
+                calculated = analyse_liquid(
+                    log_file_liq=log_file,
+                    log_file_gas=log_file_gas,
+                    temperature=atoms.info["exp_temperature"],
+                    pressure=atoms.info["exp_pressure"],
+                    n_molecules=atoms.info["n_molecules"],
+                    block_size=block_size,
+                    equil_time_ps=equil_time_ps,
+                )
+            except (ValueError, IndexError, OSError) as exc:
+                warn(
+                    f"Skipping {model_name}, {label}: {exc}",
+                    stacklevel=2,
+                )
+                continue
 
             for property_name, (value, stderr) in calculated.items():
                 reference_key = PROPERTIES[property_name]["reference"]

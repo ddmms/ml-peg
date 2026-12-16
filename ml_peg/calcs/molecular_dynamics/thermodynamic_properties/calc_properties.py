@@ -300,9 +300,6 @@ def run_md(
 
     try:
         dyn.run(steps=remaining_steps)
-    except Exception as exc:
-        warn(f"Error running MD: {exc}", stacklevel=2)
-    else:
         failed_marker.unlink()
     finally:
         traj.close()
@@ -361,6 +358,8 @@ def test_thermodynamic_properties(
             for f in (data_path / "equilibrated_structures_xyz").glob(f"*-{phase}.xyz")
         }
 
+    failed_systems = []
+
     for cas in cas_numbers:
         system_name = {}
         input_xyz_path = {}
@@ -387,14 +386,23 @@ def test_thermodynamic_properties(
             atoms = read(input_xyz_path[phase])
             traj_file = out_dir / f"{system_name[phase]}.traj"
             log_file = out_dir / f"{system_name[phase]}.log"
-            run_md(
-                atoms,
-                temp,
-                calc,
-                total_md_steps,
-                traj_file,
-                traj_interval,
-                log_file,
-                log_interval,
-                phase,
-            )
+            try:
+                run_md(
+                    atoms,
+                    temp,
+                    calc,
+                    total_md_steps,
+                    traj_file,
+                    traj_interval,
+                    log_file,
+                    log_interval,
+                    phase,
+                )
+            except Exception as exc:
+                failed_systems.append(system_name[phase])
+                warn(
+                    f"Error running MD for {system_name[phase]}: {exc}",
+                    stacklevel=2,
+                )
+        if failed_systems:
+            pytest.fail(f"MD failed for: {', '.join(failed_systems)}")
