@@ -405,8 +405,15 @@ def analyse_thermodynamic_properties(
                     stacklevel=2,
                 )
                 continue
-            atoms = read(xyz_file)
-            atoms_gas = read(xyz_gas_file)
+            try:
+                atoms = read(xyz_file)
+                atoms_gas = read(xyz_gas_file)
+            except Exception as exc:
+                warn(
+                    f"Skipping {model_name}, {label}: unreadable configuration ({exc})",
+                    stacklevel=2,
+                )
+                continue
 
             try:
                 calculated = analyse_liquid(
@@ -721,8 +728,20 @@ def get_struct_info_thermodynamic_properties(calc_path, out_path):
             continue
         for xyz_file in sorted(model_path.glob("*-liq.xyz")):
             label = xyz_file.stem
-            if all(path.is_file() for path in _system_files(model_path, label)):
-                structures.setdefault(label, xyz_file)
+            if label in structures:
+                continue
+
+            if not all(path.is_file() for path in _system_files(model_path, label)):
+                continue
+
+            try:
+                atoms = read(xyz_file)
+                structures[label] = sorted(set(atoms.get_chemical_symbols()))
+            except Exception as exc:
+                warn(
+                    f"Skipping unreadable configuration {xyz_file}: {exc}",
+                    stacklevel=2,
+                )
 
     if not structures:
         pytest.skip(
@@ -733,10 +752,7 @@ def get_struct_info_thermodynamic_properties(calc_path, out_path):
     labels = sorted(structures)
     info = {
         "filenames": labels,
-        "elements": [
-            sorted(set(read(structures[label]).get_chemical_symbols()))
-            for label in labels
-        ],
+        "elements": [structures[label] for label in labels],
     }
 
     out_path.mkdir(parents=True, exist_ok=True)
