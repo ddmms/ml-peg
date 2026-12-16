@@ -78,10 +78,10 @@ The analysis takes each box from `outputs/<model>/` if it was run locally, and
 otherwise from the model's zip on S3, which is downloaded to and extracted in
 `~/.cache/ml_peg/binary_mixtures/outputs/`. So a box rerun locally with
 `--ignore-s3 --box-id <n>` replaces just that box. A model with neither local
-nor S3 runs fails the analysis, so pass `--models` rather than analysing every
-model in `models.yml`. The cached runs are not checked against S3 again: after a
-zip is re-uploaded, delete both the cached `<model>.zip` and the extracted
-`<model>/` directory.
+nor S3 runs gives a warning and NaN metrics, so pass `--models` rather than
+analysing every model in `models.yml`. The cached runs are not checked against
+S3 again: after a zip is re-uploaded, delete both the cached `<model>.zip` and
+the extracted `<model>/` directory.
 
 All of the app data for a model, including the final structures, is written
 to `ml_peg/app/data/molecular_dynamics/binary_mixtures/<model>/` (about 6 MB),
