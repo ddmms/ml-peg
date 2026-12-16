@@ -1,0 +1,16 @@
+implementers:
+  - name: "William Davie"
+    github: "williamdavie"
+
+contributors: []
+
+# Reference data are unpublished. Add the citation when the planned paper is published.
+# The sources below set the bad threshold, from the range of published GGA+U Xe
+# incorporation energies at the octahedral interstitial of UO2 (8.07-11.11 eV).
+citations:
+  - bibtex_key: yu2009firstprinciples
+    role: inspired_by
+    detail: "Metric threshold, Xe in UO2 (8.07 eV)"
+  - bibtex_key: nerikar2009fissionproducts
+    role: inspired_by
+    detail: "Metric threshold, Xe in UO2 (11.11 eV)"
