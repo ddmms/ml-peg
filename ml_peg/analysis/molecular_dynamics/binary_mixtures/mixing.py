@@ -30,7 +30,11 @@ from scipy import constants, stats
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-from ml_peg.analysis.utils.timeseries import TimeSeriesEstimate, estimate_mean
+from ml_peg.analysis.utils.timeseries import (
+    MetricEstimate,
+    TimeSeriesEstimate,
+    estimate_mean,
+)
 
 PRESSURE_EV_PER_A3 = constants.atm * units.Pascal  # the barostat pressure
 # Factors that convert from ASE units (eV, Å) by multiplication
@@ -89,6 +93,40 @@ def missing_box_result() -> BoxResult:
         estimates=dict.fromkeys(OBSERVABLES, nan),
         p_drift=dict.fromkeys(OBSERVABLES, np.nan),
         missing=True,
+    )
+
+
+def require_all(
+    *metrics: dict[str, MetricEstimate],
+) -> tuple[dict[str, MetricEstimate], ...]:
+    """
+    Make every metric NaN for a model that is missing any of them.
+
+    Parameters
+    ----------
+    *metrics
+        Estimates of each metric, keyed by model. All must have the same models.
+
+    Returns
+    -------
+    tuple[dict[str, MetricEstimate], ...]
+        The metrics in the order given, with incomplete models set to NaN.
+    """
+    # Models that are NaN in at least one metric
+    incomplete = {
+        model
+        for metric in metrics
+        for model, estimate in metric.items()
+        if np.isnan(estimate.value)
+    }
+    # Blank those models in every metric, and keep the other models as they are
+    blank = MetricEstimate(value=np.nan, note="a run needed for the score is missing")
+    return tuple(
+        {
+            model: blank if model in incomplete else estimate
+            for model, estimate in metric.items()
+        }
+        for metric in metrics
     )
 
 
