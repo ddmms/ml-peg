@@ -18,6 +18,26 @@ def pytest_addoption(parser):
     parser.addoption("--list-cas", action="store_true", default=False)
 
 
+def pytest_generate_tests(metafunc):
+    """
+    Parametrise calculations over the requested CAS selection.
+
+    This ensures that different CAS selections are recorded separately
+    in the run log and handled correctly by --skip-completed.
+
+    Parameters
+    ----------
+    metafunc
+        Test function being collected.
+    """
+    if "cas" in metafunc.fixturenames:
+        metafunc.parametrize(
+            "cas",
+            [metafunc.config.getoption("--cas")],
+            indirect=True,
+        )
+
+
 @pytest.fixture
 def cas(request):
     """

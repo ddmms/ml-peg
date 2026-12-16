@@ -28,7 +28,11 @@ from ml_peg.models.get_models import load_models
 
 OUT_PATH = Path(__file__).parent / "outputs"
 CALC_VERSION = 1
-
+LOGGED_OPTIONS = (
+    "--total-md-steps",
+    "--traj-interval",
+    "--log-interval",
+)
 
 try:
     from tqdm.auto import tqdm as tqdm
@@ -301,6 +305,7 @@ def run_md(
     else:
         failed_marker.unlink()
     finally:
+        traj.close()
         if tqdm is not None:
             pbar.close()
 
