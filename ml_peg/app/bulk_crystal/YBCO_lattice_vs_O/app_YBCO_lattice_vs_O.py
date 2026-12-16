@@ -67,6 +67,10 @@ class YBCOLatticeApp(BaseApp):
         scatter_c = read_plot(
             DATA_PATH / "figure_ybco_lattice_c.json", id=f"{BENCHMARK_NAME}-figure"
         )
+        scatter_orthorhombicity = read_plot(
+            DATA_PATH / "figure_ybco_orthorhombicity.json",
+            id=f"{BENCHMARK_NAME}-orthorhombicity-figure",
+        )
 
         plot_from_table_column(
             table_id=self.table_id,
@@ -75,6 +79,7 @@ class YBCOLatticeApp(BaseApp):
                 "MAE a (PBE)": scatter_a,
                 "MAE b (PBE)": scatter_b,
                 "MAE c (PBE)": scatter_c,
+                "MAE b - a (PBE)": scatter_orthorhombicity,
             },
         )
 
@@ -82,6 +87,14 @@ class YBCOLatticeApp(BaseApp):
             scatter_id=f"{BENCHMARK_NAME}-figure",
             struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
             structs=_model_structs(scatter_a, "bulk_crystal/YBCO_lattice_vs_O"),
+            mode="struct",
+        )
+        struct_from_multi_scatters(
+            scatter_id=f"{BENCHMARK_NAME}-orthorhombicity-figure",
+            struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
+            structs=_model_structs(
+                scatter_orthorhombicity, "bulk_crystal/YBCO_lattice_vs_O"
+            ),
             mode="struct",
         )
 

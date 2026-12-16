@@ -97,6 +97,7 @@ def test_ybco_lattice_vs_O(mlip: tuple[str, Any]) -> None:  # noqa: N802
                 )
             if not converged:
                 warn(f"YBCO{conc:.2f} not converged for {model_name}", stacklevel=2)
+            atoms.info["converged"] = bool(converged)
             out_file.parent.mkdir(parents=True, exist_ok=True)
             write(out_file, atoms)
         except Exception as exc:

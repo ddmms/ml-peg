@@ -20,3 +20,16 @@ metrics:
     tooltip: "MAE of lattice parameter c across oxygen content vs CP2K PBE (good = purpose-trained MLP level; bad ~ 2.5%)"
     level_of_theory: PBE
     weight: 1
+  MAE b - a (PBE):
+    good: 0.01
+    bad: 0.022
+    unit: Å
+    tooltip: "MAE of the orthorhombicity b - a across oxygen content vs CP2K PBE (good = largest deviation of the DFT values from a smooth trend; bad = best model with a constant b - a, i.e. no orthorhombic-to-tetragonal transition)"
+    level_of_theory: PBE
+    weight: 1
+  Unconverged relaxations:
+    good: 0
+    bad: 1
+    unit: null
+    tooltip: "Number of the 11 relaxations that did not reach fmax within the step budget. Their final structures are still used. Not scored"
+    weight: 0

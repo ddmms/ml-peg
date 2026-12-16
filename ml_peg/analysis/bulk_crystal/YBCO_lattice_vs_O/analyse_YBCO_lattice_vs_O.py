@@ -1,20 +1,19 @@
 """
 Analyse the YBCO lattice-parameters-vs-oxygen-content benchmark.
 
-MAE of a, b, c vs the CP2K PBE reference, per parameter, in Angstrom.
+MAE of a, b, c and of the orthorhombicity b - a vs the CP2K PBE reference, in Angstrom.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from ase.io import read, write
 import numpy as np
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
+from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_scatter
+from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_element_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -80,22 +79,8 @@ PARAM_IDX = {"a": 0, "b": 1, "c": 2}
 POINT_LABELS = [f"{p} @ YBCO{c:.2f}" for c in CONC for p in PARAMS]
 REF_FLAT = [DFT[p][i] for i, _ in enumerate(CONC) for p in PARAMS]
 
-# info.json (elements, for filtering) from the mock outputs
-OUT_PATH.mkdir(parents=True, exist_ok=True)
-try:
-    get_struct_info(
-        calc_path=CALC_PATH,
-        glob_pattern="*-traj.extxyz",
-        index="-1",
-        info_keys=["name"],
-        write_info=True,
-        write_structs=False,
-        out_path=OUT_PATH,
-    )
-except ValueError:
-    if not (OUT_PATH / "info.json").exists():
-        with (OUT_PATH / "info.json").open("w", encoding="utf8") as f:
-            json.dump({"elements": [], "name": []}, f, indent=1)
+# Every supercell contains all four elements
+write_element_info([["Ba", "Cu", "O", "Y"]] * len(CONC), OUT_PATH)
 
 
 def _read_params(model_name: str) -> dict[float, tuple[float, float, float]]:
@@ -212,8 +197,8 @@ def _mae(points: dict[str, list]) -> dict[str, float]:
 @plot_parity(
     filename=OUT_PATH / "figure_ybco_lattice_a.json",
     title="YBCO lattice parameter a vs oxygen content",
-    x_label="Predicted a / Å",
-    y_label="CP2K PBE a / Å",
+    x_label="CP2K PBE a / Å",
+    y_label="Predicted a / Å",
     hoverdata={"O content": CONC_LABELS},
 )
 def ybco_lattice_a(ybco_lattice) -> dict[str, list]:
@@ -237,8 +222,8 @@ def ybco_lattice_a(ybco_lattice) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_ybco_lattice_b.json",
     title="YBCO lattice parameter b vs oxygen content",
-    x_label="Predicted b / Å",
-    y_label="CP2K PBE b / Å",
+    x_label="CP2K PBE b / Å",
+    y_label="Predicted b / Å",
     hoverdata={"O content": CONC_LABELS},
 )
 def ybco_lattice_b(ybco_lattice) -> dict[str, list]:
@@ -262,8 +247,8 @@ def ybco_lattice_b(ybco_lattice) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_ybco_lattice_c.json",
     title="YBCO lattice parameter c vs oxygen content",
-    x_label="Predicted c / Å",
-    y_label="CP2K PBE c / Å",
+    x_label="CP2K PBE c / Å",
+    y_label="Predicted c / Å",
     hoverdata={"O content": CONC_LABELS},
 )
 def ybco_lattice_c(ybco_lattice) -> dict[str, list]:
@@ -281,6 +266,80 @@ def ybco_lattice_c(ybco_lattice) -> dict[str, list]:
         Reference and predicted c, one per oxygen content.
     """
     return _param_points(ybco_lattice, "c")
+
+
+@pytest.fixture
+@plot_scatter(
+    filename=OUT_PATH / "figure_ybco_orthorhombicity.json",
+    title="YBCO orthorhombicity vs oxygen content",
+    x_label="Oxygen content (6 + x)",
+    y_label="b - a / Å",
+    show_line=True,
+    hovertemplate="<b>b - a: </b>%{y:.4f} Å<br>",
+    hoverdata={"O content": CONC_LABELS},
+)
+def ybco_orthorhombicity(ybco_lattice) -> dict[str, list]:
+    """
+    Get DFT and predicted orthorhombicity b - a against oxygen content.
+
+    Parameters
+    ----------
+    ybco_lattice
+        Reference and predicted lattice parameters.
+
+    Returns
+    -------
+    dict[str, list]
+        Oxygen contents and b - a, for the reference and each model.
+    """
+    a = _param_points(ybco_lattice, "a")
+    b = _param_points(ybco_lattice, "b")
+    return {
+        key: [CONC, [y - x for x, y in zip(a[key], b[key], strict=True)]] for key in a
+    }
+
+
+@pytest.fixture
+def ybco_orthorhombicity_errors(ybco_orthorhombicity) -> dict[str, float]:
+    """
+    MAE for the orthorhombicity b - a.
+
+    Parameters
+    ----------
+    ybco_orthorhombicity
+        Oxygen contents and b - a, for the reference and each model.
+
+    Returns
+    -------
+    dict[str, float]
+        MAE per model, in Angstrom.
+    """
+    return _mae({key: values[1] for key, values in ybco_orthorhombicity.items()})
+
+
+@pytest.fixture
+def unconverged_counts() -> dict[str, float]:
+    """
+    Count the relaxations that did not converge.
+
+    Returns
+    -------
+    dict[str, float]
+        Number of unconverged relaxations per model, NaN if not recorded.
+    """
+    results = {}
+    for model_name in MODELS:
+        flags = []
+        for traj in (CALC_PATH / model_name).glob("*-traj.extxyz"):
+            try:
+                flags.append(read(traj, index="-1").info.get("converged"))
+            except Exception:  # noqa: BLE001
+                continue
+        recorded = [flag for flag in flags if flag is not None]
+        results[model_name] = (
+            float(sum(not flag for flag in recorded)) if recorded else np.nan
+        )
+    return results
 
 
 @pytest.fixture
@@ -342,11 +401,14 @@ def ybco_c_errors(ybco_lattice_c) -> dict[str, float]:
     filename=OUT_PATH / "ybco_lattice_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
+    weights=DEFAULT_WEIGHTS,
 )
 def metrics(
     ybco_a_errors: dict[str, float],
     ybco_b_errors: dict[str, float],
     ybco_c_errors: dict[str, float],
+    ybco_orthorhombicity_errors: dict[str, float],
+    unconverged_counts: dict[str, float],
 ) -> dict[str, dict]:
     """
     Get all YBCO lattice-parameter metrics (per-parameter MAE).
@@ -359,6 +421,10 @@ def metrics(
         Mean absolute error for b.
     ybco_c_errors
         Mean absolute error for c.
+    ybco_orthorhombicity_errors
+        Mean absolute error for b - a.
+    unconverged_counts
+        Number of unconverged relaxations (not scored).
 
     Returns
     -------
@@ -369,6 +435,8 @@ def metrics(
         "MAE a (PBE)": ybco_a_errors,
         "MAE b (PBE)": ybco_b_errors,
         "MAE c (PBE)": ybco_c_errors,
+        "MAE b - a (PBE)": ybco_orthorhombicity_errors,
+        "Unconverged relaxations": unconverged_counts,
     }
 
 

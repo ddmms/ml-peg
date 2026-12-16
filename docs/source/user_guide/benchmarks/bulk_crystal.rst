@@ -1170,6 +1170,18 @@ Metrics
    Mean absolute error of a, b, c vs CP2K PBE, over all oxygen contents, reported per
    parameter in angstrom.
 
+2. MAE b - a
+
+   Mean absolute error of the orthorhombicity b - a vs CP2K PBE, over all oxygen
+   contents, in angstrom. The splitting of a and b is small compared to their absolute
+   values, so a model can score well on a and b while missing the
+   orthorhombic-to-tetragonal transition. This metric measures the transition directly.
+
+3. Unconverged relaxations
+
+   Number of the 11 relaxations that did not converge within the step budget. Their
+   final structures are still used in the other metrics. Not included in the score.
+
 Good and bad thresholds
 -----------------------
 
@@ -1177,6 +1189,11 @@ Considering purpose-trained YBCO potentials, which reproduce the DFT lattice par
 to within about 2.5 % at worst (arXiv:2511.22592), the good thresholds are the level a
 system-specific potential typically reaches (0.02 Angstrom for a and b, 0.05 for c) and
 the bad thresholds mark the worst case (0.1 Angstrom for a and b, 0.3 for c).
+
+For b - a, the good threshold (0.01 Angstrom) is about the largest deviation of the DFT
+values from a smooth trend with oxygen content, and the bad threshold (0.022 Angstrom) is
+the lowest MAE that a constant b - a can reach, so a model that misses the transition
+scores 0.
 
 Computational cost
 ------------------
