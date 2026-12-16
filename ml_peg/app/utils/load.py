@@ -10,9 +10,7 @@ from warnings import warn
 from dash.dash_table import DataTable
 from dash.dcc import Graph
 import orjson
-from yaml import safe_load
 
-from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.analysis.utils.utils import calc_metric_scores, get_table_style
 from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
@@ -158,8 +156,8 @@ def rebuild_table(
     model_levels = table_json.get("model_levels_of_theory") or {}
     saved_levels = table_json.get("metric_levels_of_theory") or {}
     metric_levels = {}
-    # Recover missing or generic levels from the benchmark for older tables.
-    configured = None
+    # Only the saved table can attest to the reference used for this run.
+    # Older tables may record it only in the saved thresholds.
     for metric, threshold in table_json["thresholds"].items():
         level = saved_levels.get(
             metric, threshold.get("level_of_theory", threshold.get("level"))
@@ -169,21 +167,6 @@ def rebuild_table(
             method = level.get("level_of_theory")
             dispersion = level.get("dispersion_method")
             level = f"{method}+{dispersion}" if method and dispersion else method
-        if not level or level == "DFT":
-            if configured is None:
-                directory = Path(filename).parent
-                config_path = (
-                    ANALYSIS_ROOT
-                    / directory.parent.name
-                    / directory.name
-                    / "metrics.yml"
-                )
-                configured = (
-                    safe_load(config_path.read_text(encoding="utf-8"))["metrics"]
-                    if config_path.is_file()
-                    else {}
-                )
-            level = configured.get(metric, {}).get("level_of_theory") or level
         if isinstance(level, str) and level.strip().casefold() == "reference free":
             level = "Reference-free"
         metric_levels[metric] = level

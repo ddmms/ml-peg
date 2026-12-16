@@ -9,6 +9,17 @@ field appears in two places in ML-PEG:
 - ``models.yml`` — the functional or method of the dataset the MLIP was trained on (or of the head being used).
 - ``metrics.yml`` — the reference method used to generate the benchmark data for a given metric.
 
+The app uses the reference recorded in each saved table, including older
+tables that store it in the thresholds. A missing or null reference appears
+as ``Unspecified``. A generic ``DFT`` label stays generic. Neither implies
+that a metric is ``Reference-free``.
+
+Before updating historical metadata, verify that the current reference
+matches the data used for the original calculation. Only then use
+``ml_peg analyse --category <category> --test <benchmark> --metadata-only``
+to refresh the saved table. This command also updates thresholds, weights
+and tooltips.
+
 Registering benchmark methods
 ------------------------------
 

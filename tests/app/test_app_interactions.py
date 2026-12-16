@@ -537,15 +537,15 @@ def test_card_toggle_updates_aria_expanded(ready_page: Page) -> None:
     expect(header).to_have_attribute("aria-expanded", "true", timeout=TIMEOUT)
 
 
-def test_reference_free_selection(ready_page):
-    """Older extensivity results can be selected independently of reference data."""
+def test_unspecified_reference_selection(ready_page):
+    """The saved extensivity fixture has no recorded reference method."""
     page = ready_page
     page.locator("#reference-summary").click()
     page.locator("#reference-picker").click()
     page.get_by_role("button", name="Deselect All", exact=True).click()
-    page.get_by_role("option", name=re.compile(r"^Reference-free \(")).get_by_role(
+    page.get_by_role("option", name=re.compile(r"^Unspecified \(")).get_by_role(
         "checkbox"
     ).press("Space")
     page.keyboard.press("Escape")
     page.locator("#reference-apply").click()
-    expect(page.locator("#reference-summary")).to_contain_text("Reference-free")
+    expect(page.locator("#reference-summary")).to_contain_text("Unspecified")

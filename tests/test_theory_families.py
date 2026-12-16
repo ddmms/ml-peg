@@ -245,7 +245,7 @@ def test_invalid_metric_reference(level):
 def test_corrected_benchmark_references(
     tmp_path, benchmark, metrics, old_level, level, category
 ):
-    """Analysis and legacy result tables both use the corrected references."""
+    """Current analysis metadata must not reclassify historical results."""
     thresholds, _, _ = load_metrics_config(ANALYSIS_ROOT / benchmark / "metrics.yml")
     for metric in metrics:
         assert thresholds[metric]["level_of_theory"] == level
@@ -270,4 +270,31 @@ def test_corrected_benchmark_references(
         )
     )
     table = rebuild_table(path, id="benchmark")
-    assert table.metric_levels_of_theory == dict.fromkeys(metrics, level)
+    recorded = "Reference-free" if old_level == "Reference free" else old_level
+    assert table.metric_levels_of_theory == dict.fromkeys(metrics, recorded)
+
+
+def test_legacy_threshold_references(tmp_path):
+    """Use only the saved thresholds when the per-metric mapping is absent."""
+    path = tmp_path / "molecular_reactions" / "tautomers" / "table.json"
+    path.parent.mkdir(parents=True)
+    metrics = ("MAE", "Tautomer Score")
+    table = {
+        "columns": [{"name": key, "id": key} for key in ("MLIP", "Score", *metrics)],
+        "data": [],
+        "weights": dict.fromkeys(metrics, 1),
+        "tooltip_header": {},
+        "thresholds": {key: {"good": 0, "bad": 1, "unit": "-"} for key in metrics},
+    }
+    table["thresholds"]["Tautomer Score"]["level"] = "DFT"
+    path.write_text(json.dumps(table))
+    levels = rebuild_table(path, id="legacy").metric_levels_of_theory
+    assert levels == {"MAE": None, "Tautomer Score": "DFT"}
+    assert reference_weights(None, metrics, levels, ["Unspecified"]) == {
+        "MAE": 1,
+        "Tautomer Score": 0,
+    }
+    assert reference_weights(None, metrics, levels, ["DFT"]) == {
+        "MAE": 0,
+        "Tautomer Score": 1,
+    }
