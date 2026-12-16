@@ -393,7 +393,7 @@ def test_global_weights_sync_and_propagate(ready_page, page_errors):
     category.locator("summary").click()
     expect(
         category.locator('label[for="global-Alpha-summary-table-B1 Score-input"]')
-    ).to_have_text("B1 [PBE+D3, r2SCAN-3c]")
+    ).to_have_text("B1 References: PBE+D3, r2SCAN-3c")
     edit(page, "global-Alpha-summary-table-B1 Score-input", 3)
     stored_score(page, "Alpha-summary-table", 0.45)
     score(page, "summary-table", 0.675)
@@ -959,10 +959,13 @@ def test_reference_change_restyles_equal_scores(ready_page, page_errors):
     cell = page.locator('#B3-table td[data-dash-column="M2"]').first
     expect(cell).to_have_css("opacity", "1")
     page.locator("#reference-summary").click()
+    note = page.locator("#B3-table-M2-reference-note")
+    expect(note).to_have_text("Excluded by reference filter")
     for opacity in ("0.4", "1"):
         toggle_reference(page, "Unspecified")
         page.locator("#reference-apply").click()
         expect(cell).to_have_css("opacity", opacity)
+        expect(note).to_be_visible(visible=opacity == "0.4")
         score(page, "B3-table", 0.9)
 
 
@@ -1065,7 +1068,7 @@ def test_reference_selection(ready_page, page_errors):
     )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_have_text(
-        "Reference level weights · None"
+        "Filter metrics by reference method · None"
     )
     page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
         'B1-table-computed-store')).every(row => row.Score === null)""")
@@ -1109,7 +1112,9 @@ def test_reference_selection(ready_page, page_errors):
         ]
     )
     page.locator("#reference-apply").click()
-    expect(page.locator("#reference-summary")).to_have_text("Reference level weights")
+    expect(page.locator("#reference-summary")).to_have_text(
+        "Filter metrics by reference method"
+    )
     stored_score(page, "B2-table", 0.3)
     stored_score(page, "Alpha-summary-table", 0.475)
     score(page, "summary-table", 0.6875)
@@ -1134,6 +1139,12 @@ def test_reference_counts_follow_weight_edits(ready_page, page_errors):
             "Nonzero weight: 0 metrics across 0 benchmarks",
         ]
     )
+    expect(page.locator("#B1-table-M2-reference-note")).to_be_hidden()
+    page.locator("#reference-apply").click()
+    expect(page.locator("#B1-table-M2-reference-note")).to_be_visible()
+    expect(page.locator("#B1-table-M1-reference-note")).to_be_hidden()
+    expect(page.locator("#B1-table-M1-input")).to_have_value("0")
+    expect(page.locator("#B1-table-M2-input")).to_have_value("1")
     edit(page, "B1-table-M1-input", 2)
     expect(page.locator("#reference-preview > div")).to_have_text(
         [

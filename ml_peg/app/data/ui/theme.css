@@ -770,6 +770,15 @@ a:hover {
   padding-left: var(--sp-4) !important;
 }
 
+.mlpeg-reference-note {
+  color: var(--mlpeg-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  padding: 3px 4px 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Scoring grids: column separators + ghost reset ------------------- */
 /* The Good/Bad/Weight grids butt columns together with a 0 gap; a right border
    on each cell gives the "lines" that make the grid readable and line the

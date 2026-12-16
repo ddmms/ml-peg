@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dash.dash_table import DataTable
-from dash.html import Button, Details, Div, Label, Summary
+from dash.html import Button, Details, Div, Label, Span, Summary
 
 from ml_peg.app.utils.build_components import build_weight_input
 from ml_peg.app.utils.register_callbacks import register_weight_callbacks
@@ -37,9 +37,14 @@ def _weight_row(
     defaults = default_weight_store_data(table)
     control = build_weight_input(f"{prefix}-input", defaults.get(column, 1.0))
     control.style.update(width="76px", flexShrink="0")
-    label = column.removesuffix(" Score")
+    label = [column.removesuffix(" Score")]
     if theory_labels:
-        label += f" [{', '.join(theory_labels)}]"
+        label.append(
+            Span(
+                f" References: {', '.join(theory_labels)}",
+                className="mlpeg-benchmark-references",
+            )
+        )
     return Div(
         [
             Label(label, htmlFor=f"{prefix}-input"),
@@ -127,13 +132,16 @@ def build_global_weights(summary_table: DataTable, category_views: dict) -> Deta
     )
     return Details(
         [
-            Summary("All weights"),
+            Summary("Category and benchmark weights"),
             Div(
                 [
                     Div(
                         [
                             Div(
-                                "Change weights, then press Enter or click away.",
+                                "Category weights set each category’s share of the "
+                                "overall score. Benchmark weights set each benchmark’s "
+                                "share of its category score. References are shown "
+                                "for context. Press Enter or click away to save.",
                                 className="mlpeg-global-weights-hint",
                             ),
                             Button(

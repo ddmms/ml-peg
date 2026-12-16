@@ -228,7 +228,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                 value === 'Reference free' ? 'Reference-free' : value
             );
             const selected = groups.filter(group => saved.includes(group));
-            const title = 'Reference level weights';
+            const title = 'Filter metrics by reference method';
             const summary = selected.length === groups.length ? title
                 : title + ' · ' + (selected.join(', ') || 'None');
             return [summary, selected];
@@ -241,14 +241,16 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
     return Details(
         [
             Summary(
-                "Reference level weights", id="reference-summary", style=label_style
+                "Filter metrics by reference method",
+                id="reference-summary",
+                style=label_style,
             ),
             Div(
                 [
                     Label(
-                        "Counts show all matching metrics, including zero weights. "
-                        "Untick a method to exclude its metrics. Tick it to restore "
-                        "their existing weights, then click Apply.",
+                        "Select the methods to include in benchmark scores, then "
+                        "click Apply. Saved metric weights stay unchanged. Counts "
+                        "include metrics with zero weight.",
                         htmlFor="reference-picker",
                     ),
                     Dropdown(

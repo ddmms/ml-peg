@@ -21,8 +21,16 @@ Use ``theory:DFT`` for all DFT families, ``theory:GGA`` for GGA alone, or
 ``theory:Meta-GGA`` for meta-GGAs. Quote names with spaces, such as
 ``theory:"Hybrid DFT"`` and ``theory:"GGA + U"``. A benchmark matches if
 any metric uses the family, including metrics with zero weight. Searching
-leaves weights unchanged. The reference picker only sets excluded metrics
-to zero and preserves the existing weights of included metrics.
+leaves weights unchanged.
+
+**Category and benchmark weights** controls how categories contribute to
+the overall score and how benchmarks contribute to each category. The
+reference labels here are informational.
+
+**Filter metrics by reference method** excludes individual metrics from
+benchmark scores. Under **Adjust scoring**, excluded metrics show
+**Excluded by reference filter** below their saved weight. Reinstating a
+method preserves any deliberately zero weights.
 
 In the reference picker, ``PBE (5)`` means five metrics use PBE, including
 those with zero weight. The preview shows both the total and the number
