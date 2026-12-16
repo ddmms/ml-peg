@@ -6,7 +6,55 @@ reviews:
         including metrics.yml, citations.yml, category registration, user documentation,
         and any test suite attribution. Focus on correctness and ML-PEG conventions rather
         than formatting already enforced by the pre-commit. Do not invent scientific
-        thresholds or protocols; ask for justification when they are missing.
+        thresholds or protocols; ask for justification where it appears in neither the code
+        nor the benchmark's documentation.
+
+        ML-PEG's scoring contract, which overrides any general intuition about how to
+        handle a calculation that went badly:
+        - NaN means "this model cannot be compared here": no outputs, an unsupported
+          element, or the calculator raised. NaN does not mean "the model got the physics
+          wrong". A model that completed the protocol must receive a score, however bad.
+        - Do not gate a metric on the quality of the model's own result. An optimisation
+          that hit the step limit without converging, a relaxation that found a different
+          minimum, rearranged bonds, or a wildly wrong energy are all wrong predictions,
+          not missing data: use the value and let the error saturate to score 0 against
+          `bad`. Flags such as `converged`, `bonds_unchanged`, or `n_steps` belong in the
+          output and in weight-0 diagnostic columns, never in a `return np.nan` branch.
+          Do not suggest NaN, voiding, or exclusion for a model that merely did poorly.
+        - The exception is a metric a non-functional model scores well on by default, such
+          as RMSD to a reference geometry, where a structure that never moved looks
+          perfect. There the unconverged case must be penalised explicitly. Flag the
+          absence of such a penalty only when the metric genuinely rewards inaction.
+        - Every metric must mean the same thing for every model: the same systems, the
+          same protocol, the same units, the same level of theory. Scoring models over
+          different subsets is the main thing to flag, and outcome-dependent gating is the
+          usual cause. Any benchmark, category, or total score must represent exactly the
+          same combination of inputs for all models, for a given set of weights and
+          element filters.
+        - A metric may cover a subset of the systems, and the test is whether the subset is
+          model-dependent, not whether it is a subset. One fixed in advance and identical for
+          every model may be weighted: the U MAE and non-U MAE partition in
+          elemental_slab_oxygen_adsorption, the small/medium/large sets in polymers, or a
+          charged/uncharged split. A subset determined by how a model performed, such as
+          ring_planarity's "Planarity Deviation (stable only)", which averages over whichever
+          molecules that model kept stable, must carry weight: 0, beside a weighted metric
+          covering everything that goes NaN when any member fails. Flag a model-dependent
+          subset carrying a non-zero weight; do not flag either kind as an inconsistent
+          comparison in itself.
+        - None and NaN are interchangeable in analysis output, since tables are loaded with
+          None converted to NaN, so a metric written as either is scored as NaN. Do not raise
+          the choice between them in an analysis. The distinction exists only within the app
+          afterwards, where filtering produces None, meaning "filtered out", which must not
+          block an aggregate score, as against NaN, meaning "failed or missing", which
+          propagates. A weighted column where no model has data has its weight overridden to
+          0; NaN or None in a weight-0 column must not block a total.
+        - Never replace a failure with zero, and never compute a metric over only the systems
+          that worked. A model that failed some systems takes NaN for that metric, or a
+          documented coverage penalty; scoring it on the survivors rewards failing the hardest
+          cases and compares models over different subsets. A survivors-only figure may still
+          be reported beside it as a weight-0 diagnostic. Leaving out a whole model is a
+          different thing and is fine: a model absent from a table is filled in as NaN and
+          scores NaN, which is how `completed_models` handles failed or interrupted runs.
 
     - path: "ml_peg/calcs/*/*/calc_*.py"
       instructions: |
@@ -18,37 +66,78 @@ reviews:
           assignments such as `atoms.info["charge"] = 0` and `atoms.info["spin"] = 1` are
           sufficient. Preserve supplied non-default values for other systems.
         - Catch failures at the smallest useful unit, warn with model/system context, record NaN
-          or failure metadata, and continue. A failed evaluation leaves the written
-          structure with no energy, so check the analysis reads the result the way the
-          calculation recorded it. A bespoke info key is fine if the analysis reads that key,
-          but it must not then call `get_potential_energy`, which raises for a failed system.
-          Bound iterative calculations and determine convergence from the actual
-          optimiser/dynamics state.
+          or failure metadata, and continue, so that outputs have the same shape for every
+          model. A failure affecting the whole model should instead raise, so the run log
+          records it. Never call pytest.skip to report a failure; it is logged as skipped.
+        - A failed evaluation leaves the written structure with no energy, so check the analysis
+          reads the result the way the calculation recorded it. A bespoke info key is fine if the
+          analysis reads that key, but it must not then call `get_potential_energy`, which raises
+          for a failed system.
+        - Bound iterative calculations and determine convergence from the actual
+          optimiser/dynamics state, then record it. Convergence flags, step counts, and final
+          fmax are diagnostics to be written into the output structures and trajectories, not
+          grounds for discarding the result; see the scoring contract above.
         - Save raw model outputs and useful structures/trajectories under outputs/<model>/ in a
           standard ASE format with deterministic ordering. Retain component energies, forces,
           stresses, identifiers, and metadata needed to reproduce derived observables. Metrics
           and aggregate errors belong in analysis, not calculation.
+        - Every calculation must declare a module-level `CALC_VERSION`, bumped when a change
+          would change the results produced. Logging is then automatic for a `test_` function
+          parametrised over models as `mlip` or `model_name` that writes to `OUT_PATH/<model>`.
+          Deviations each need one change: a loop over models within one test, or a zntrack
+          node whose `run` dvc executes in a subprocess, must wrap each model in
+          `with log_run(OUT_PATH, model_name):`; results written elsewhere must list their
+          directories in `RESULT_PATHS`; a differently named model parameter must be renamed.
         - Download substantial zipped inputs through the standard helper inside the test/run
           function. External GitHub inputs should be pinned to an immutable revision.
-        - Add D3/D4 dispersion corrections only when consistent with the reference protocol
-          , and use the provided helper to add it consistently.
+        - Add D3/D4 dispersion corrections only when consistent with the reference protocol,
+          and use the provided helper to add it consistently.
         - Check fast/medium/slow/very_slow markers, finite step limits.
         - Implement progress reporting for non-trivial loops.
         - Ensure it is possible to restart long simulations, and if calculations may take a day or
           more, a mechanism to run parts of the calculation should be implemented through the CLI.
 
+    - path: "ml_peg/calcs/*/*/conftest.py"
+      instructions: |
+        A command line option that selects which calculation runs, such as a system index or a
+        temperature, must be turned into a test parameter with `pytest_generate_tests`, not read
+        through a fixture. Each run is logged under the test that ran it, so an option reaching
+        the test as a fixture value makes every selection look like the same calculation: the
+        last overwrites the rest, and `--skip-completed` skips work never attempted. An option
+        that only tunes how a calculation runs has no enumerable set of values and should stay a
+        fixture, named in the calculation module's `LOGGED_OPTIONS` so its value is recorded.
+        Options are registered globally by pytest, so a name already used elsewhere needs
+        `addoption` guarded with `try`/`except ValueError`.
+
     - path: "ml_peg/analysis/*/*/analyse_*.py"
       instructions: |
-        Review benchmark analysis for these ML-PEG invariants:
+        Review benchmark analysis for these ML-PEG invariants, alongside the scoring contract
+        above:
         - Missing model directories, files, failed systems, and truncated trajectories must be
-          handled without aborting analysis. A failed required datum must propagate to the
-          aggregate as NaN unless an explicit coverage penalty is documented. Never replace a
-          failure with zero or silently drop failed cases and score only survivors. Ensure
-          incomplete model data does not impact the extraction of reference data.
-        - Derive physical observables and metrics here from raw calculation outputs. Load
-          reference data once and independently of which model happens to have output first.
-        - Use shared metric, plotting, table, dispersion-name, structure-info, and trajectory
-          helpers instead of local copies.
+          handled without aborting analysis. A required datum that is genuinely missing must
+          propagate to the aggregate as NaN unless an explicit coverage penalty is documented.
+          Incomplete model data must not affect the extraction of reference data.
+        - Reference data comes from the `mock` calculation, which evaluates every structure, via
+          `reference_path(CALC_PATH)`. Do not loop over models until one with a full set of
+          outputs is found, and do not fetch the dataset from S3 during analysis. If mock is
+          absent, failed, incomplete, or stale against the current `CALC_VERSION`, the analysis
+          should skip.
+        - A completed mock run at the current `CALC_VERSION` is trusted to have covered every
+          structure. A benchmark reading whatever its dataset provides often cannot know how many
+          structures to expect, so do not ask for bespoke structure-count or completeness checks
+          layered on top of the log.
+        - Never construct a NaN reference value. A NaN prediction is the designed per-model
+          failure signal; a NaN reference takes out every model at once and raises inside the
+          metric helpers. Check for a missing reference directly and skip with a message saying
+          how to fix it, rather than substituting NaN and detecting it later. Prefer scaling
+          references alongside the predictions, inside the fixture, rather than at module level.
+        - Use `completed_models(CALC_PATH, MODELS)` to choose which models to read; models whose
+          calculations failed or were interrupted are reported by the app, not silently lost.
+          Keep per-file placeholders inside the loop so a model missing one file stays aligned
+          with the references, which is a different case from a model with no results at all.
+        - Derive physical observables and metrics here from raw calculation outputs. Use shared
+          metric, plotting, table, dispersion-name, structure-info, and trajectory helpers
+          instead of local copies.
         - Write every table, plot, structure/trajectory asset, and info.json needed by the app to
           APP_ROOT/data. Keep model names, values, hover labels, filenames, and structures in a
           deterministic one-to-one order.
@@ -56,10 +145,22 @@ reviews:
           Verify units and per-atom, per-molecule, per-area, per-interface, or per-reaction
           normalisation.
         - Prefer to generate info.json from mock output files using the helpers provided. Ensure
-          elements are stored per structure where relevent.
-        - Module-level code runs when pytest collects the file, so missing mock or input data must
-          skip rather than raise, and reads belong inside fixtures or the test unless a decorator
-          argument needs them at import.
+          elements are stored per structure where relevant.
+        - Partial filtering is optional, so do not ask a benchmark to adopt it. Only where one
+          already opts in, metrics must be computed by a plain function the app can call with a
+          subset of the systems, with everything it depends on passed in; the fixture is a thin
+          wrapper. That function must cope with fewer systems and with none, returning None
+          rather than NaN or an exception when a metric has nothing left to average, per metric
+          rather than per benchmark. None matters here, unlike elsewhere in analysis, because
+          the app calls this function after loading and so keeps the distinction. Per-system
+          values the app cannot read back from a parity plot are written with `write_values`,
+          whose labels must be in the same order as the elements in info.json, since the mask
+          is applied by position.
+        - Module-level code runs when pytest collects the file, and the app imports these modules,
+          so reads of calculation output must skip rather than raise when data is missing, and
+          should be deferred into a cached function or fixture. Decorator arguments are evaluated
+          at import, so anything reading that info needs a callable, as `plot_parity` accepts for
+          `hoverdata`.
         - get_struct_info appends info_keys once per structure, but filenames, dirs, and
           per_file_info once per file. Check these cannot diverge for multi-frame files.
         - A structure read back from a failed calculation may carry no energy, and a file may be
@@ -69,10 +170,28 @@ reviews:
       instructions: |
         Every table metric must define good, bad, unit, tooltip, canonical level_of_theory, and
         optionally a weight. Check that metric names exactly match the analysis table and app plot mappings.
+        A metric over a subset fixed in advance may be weighted; one whose membership depends on
+        how the model performed must have weight: 0. Either way its tooltip should say which
+        systems it covers.
+        Where the same quantity is scored against more than one reference, such as experimental
+        values alongside DFT ones, weight exactly one of them and leave the rest at weight: 0,
+        as lattice_constants and elemental_cohesive_energy do with MAE (Experimental) and
+        MAE (PBE). Weighting both counts one quantity twice and mixes levels of theory within a
+        single score. This does not apply to distinct quantities or system sets that each have
+        their own appropriate reference, as in split_vacancy's PBEsol oxides and PBE nitrides,
+        where several levels of theory are weighted together correctly.
         Thresholds need scientific meaning: good should represent genuinely good performance or
         reference uncertainty, while bad should represent performance that is no longer useful.
         Do not choose thresholds merely to spread current model scores. Confirm the direction of
-        each metric and the consistency of its units and level of theory.
+        each metric and the consistency of its units and level of theory. Since a model that
+        performs badly is scored rather than excluded, check that `bad` is reachable: a metric
+        whose worst plausible value still scores well cannot discriminate, and a trivial model
+        that predicts a constant should not score above 0.
+
+        Where thresholds need justifying, that justification belongs in the benchmark's
+        documentation as readily as in this file. Do not ask for a comment here when the
+        reasoning is already recorded in docs/source/user_guide/benchmarks, and do not treat
+        a bare threshold as unjustified without checking there first.
 
     - path: "ml_peg/app/*/*/app_*.py"
       instructions: |
@@ -80,17 +199,21 @@ reviews:
         filtering, and reuse existing plot_from_* and struct_from_* callback helpers where they
         fit. Check that each weighted metric opens the intended plot and that a clicked model
         trace/point selects the matching model-specific structure or trajectory. Prefer to use outputs from mock data
-        when structures are the same for all models, but use model-specifc data when geometries differ.
+        when structures are the same for all models, but use model-specific data when geometries differ.
         App imports must not run calculations or scientific analysis, and should not generate new figures.
         Anything indexed by a clicked point (structure lists, frame groups) must stay aligned with
         the plotted points: keep a gap where a point has no asset rather than compacting the list,
         and bounds-check before indexing, so a partial analysis cannot show another point's data.
+        Partial filtering is optional and should not be requested. Where a benchmark already
+        opts in, the app recomputes metrics over the surviving systems using data it already has,
+        so check that the recomputed metric means the same thing as the full one and that an
+        emptied metric shows as filtered rather than failed.
 
     - path: "ml_peg/calcs/**"
       instructions: |
         Calculation outputs and inputs are not kept in git. Flag any added file that is not
-        Python, YAML configuration, or documentation, including outputs/, dvc.lock, dvc.yaml,
-        archives, data files, and editor or OS artefacts such as .DS_Store and __MACOSX.
+        Python, YAML configuration, or documentation, including outputs/, run_log/, dvc.lock,
+        dvc.yaml, archives, data files, and editor or OS artefacts such as .DS_Store and __MACOSX.
 
     - path: "docs/source/user_guide/benchmarks/*.rst"
       instructions: |

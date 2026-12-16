@@ -270,7 +270,8 @@ def test_summary_weights_align_with_columns(ready_page: Page) -> None:
 
     # Compare the centre-x of every weight input to its metric column header. The
     # grid tracks and the table columns share a template, so the Nth metric input
-    # must sit under the Nth metric header (skip MLIP / link / Score — no weights).
+    # must sit under the Nth metric header (skip hide / MLIP / link / Score — no
+    # weights).
     result = ready_page.evaluate(
         """() => {
             const card = document.querySelector('.mlpeg-summary-card');
@@ -280,7 +281,8 @@ def test_summary_weights_align_with_columns(ready_page: Page) -> None:
             const headers = [];
             table.querySelectorAll('th[data-dash-column]').forEach((th) => {
                 const col = th.getAttribute('data-dash-column');
-                if (col === 'MLIP' || col === 'link' || col === 'Score') return;
+                if (col === 'hide' || col === 'MLIP' || col === 'link'
+                        || col === 'Score') return;
                 const r = th.getBoundingClientRect();
                 if (r.width > 0) headers.push(r.left + r.width / 2);
             });

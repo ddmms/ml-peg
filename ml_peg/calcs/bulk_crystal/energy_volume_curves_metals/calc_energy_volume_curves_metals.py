@@ -30,6 +30,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 magnetic_moments = {
     "Ni": {"FCC": 0.6, "HCP": 0.59, "BCC": 0.55},
     "Fe": {"BCC": 2.0, "FCC": 2.2, "A15": 2.2, "C15": 2.2},

@@ -42,9 +42,9 @@ REF_ENERGIES = INFO["ref"]
 @pytest.fixture
 @plot_parity(
     filename=OUT_PATH / "figure_vacancy_formation_energies.json",
-    title="Elemental TM Vacancy Formation Energies",
-    x_label="Reference Vacancy Formation Energy / eV",
-    y_label="Predicted Vacancy Formation Energy / eV",
+    title="Elemental TM Vacancy Formation Enthalpies",
+    x_label="Reference Vacancy Formation Enthalpy / eV",
+    y_label="Predicted Vacancy Formation Enthalpy / eV",
     hoverdata={
         "System": INFO["system"],
     },

@@ -16,10 +16,29 @@ from matplotlib import colormaps
 import numpy as np
 import yaml
 
+from ml_peg import models as ml_peg_models
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
-RESERVED_TABLE_COLUMNS = ("MLIP", "Score", "id", "link")
+RESERVED_TABLE_COLUMNS = ("MLIP", "Score", "id", "link", "hide")
+
+# Per-row "hide this model" control, on every table. The column carries no key
+# in the row dicts (the glyph is drawn by data/ui/utils/hide_column.css on the
+# empty cell), so the analysis layer, which derives a table's metrics from its
+# first row's keys, never scores it as one.
+HIDE_COLUMN_ID = "hide"
+HIDE_COLUMN_WIDTH = 30
+
+#: States of a model's calculations worth reporting, and the colour each is
+#: marked in. A model never run has nothing to say, and one that completed needs
+#: no explanation.
+RUN_STATE_COLOURS = {
+    "failed": "#b3261e",
+    "incomplete": "#9a6700",
+    "stale": "#9a6700",
+}
+REPORTED_STATES = tuple(RUN_STATE_COLOURS)
+
 # Single source of truth for the default table colour scheme. Referenced by the
 # colour-scheme dropdown, its backing store, and every ``cmap_name or ...``
 # fallback so the shown scheme and the cell colouring can never disagree.
@@ -599,6 +618,133 @@ def none_to_nan(rows: list[dict]) -> None:
                 row[key] = "NaN"
 
 
+def hide_column_spec() -> dict[str, str]:
+    """
+    Column definition for the per-row "hide model" control.
+
+    Returns
+    -------
+    dict[str, str]
+        DataTable column definition. No ``type`` is set, so the column is skipped
+        by ``apply_column_decimals`` and ``format_metric_columns``.
+    """
+    return {"id": HIDE_COLUMN_ID, "name": ""}
+
+
+def hide_cell_conditional() -> dict[str, object]:
+    """
+    Fixed-width ``style_cell_conditional`` entry for the hide column.
+
+    Returns
+    -------
+    dict[str, object]
+        Style rule pinning the column to ``HIDE_COLUMN_WIDTH``. The width must be
+        fixed: theme.css offsets the other pinned columns by it.
+    """
+    width = f"{HIDE_COLUMN_WIDTH}px"
+    return {
+        "if": {"column_id": HIDE_COLUMN_ID},
+        "width": width,
+        "minWidth": width,
+        "maxWidth": width,
+        "textAlign": "center",
+        "padding": "0",
+    }
+
+
+def hide_disabled_style(selected_models: Sequence[str] | None = None) -> list[dict]:
+    """
+    Style rules dimming the hide control when only one model is selected.
+
+    Hiding the last selected model would blank every table, so the control
+    refuses (``remaining_after_hide``); dimming signposts that.
+
+    Judged on the global selection, not on the table's own rows: a benchmark
+    where only one model has results still shows a single row while others
+    remain selected, and hiding that one is allowed.
+
+    Parameters
+    ----------
+    selected_models
+        Models currently selected in the global model filter. ``None`` means
+        the filter is untouched, so every model is selected.
+
+    Returns
+    -------
+    list[dict]
+        A single ``style_data_conditional`` rule, or an empty list while more
+        than one model is selected.
+    """
+    if selected_models is None:
+        # Bare get_model_names() returns the whole YAML, ignoring --models.
+        selected = get_model_names(ml_peg_models.current_models)
+    else:
+        selected = selected_models
+    if len(selected) > 1:
+        return []
+    return [
+        {
+            "if": {"column_id": HIDE_COLUMN_ID},
+            "opacity": "0.25",
+            "cursor": "not-allowed",
+        }
+    ]
+
+
+def hide_tooltips(
+    rows: Sequence[Mapping[str, Any]] | None,
+    tooltip_data: list[dict] | None,
+) -> list[dict]:
+    """
+    Name the hide column's cells on hover, per row.
+
+    The glyph is drawn in CSS, so the cell carries no text to hover over and
+    say what it does. Dash does not bind tooltip content to a cell's accessible
+    name; that is the control's own ``aria-label``, from hide_column_button.js.
+
+    Parameters
+    ----------
+    rows
+        Rows the table is about to display.
+    tooltip_data
+        Existing per-row tooltip mapping (level-of-theory warnings), one entry
+        per row. Modified in place when it is the right length.
+
+    Returns
+    -------
+    list[dict]
+        Tooltip rows including the hide column's entries.
+    """
+    rows = rows or []
+    if not tooltip_data or len(tooltip_data) != len(rows):
+        tooltip_data = [{} for _ in rows]
+    for row, tooltips in zip(rows, tooltip_data, strict=True):
+        model = row.get("MLIP") or row.get("id")
+        if model:
+            tooltips[HIDE_COLUMN_ID] = f"Hide {model}"
+    return tooltip_data
+
+
+def is_hide_cell(active_cell: Mapping[str, Any] | None) -> bool:
+    """
+    Check whether a table's ``active_cell`` is a click on the hide control.
+
+    Every other ``active_cell`` consumer (plots, structure viewers, heatmaps)
+    must ignore such a click, so what they display survives it.
+
+    Parameters
+    ----------
+    active_cell
+        Dash ``active_cell`` payload.
+
+    Returns
+    -------
+    bool
+        `True` if the hide column was clicked.
+    """
+    return bool(active_cell) and active_cell.get("column_id") == HIDE_COLUMN_ID
+
+
 def filter_rows_by_models(
     rows: list[dict] | None,
     selected_models: Sequence[str] | None,
@@ -633,7 +779,9 @@ def filter_rows_by_models(
     ]
 
 
-def row_has_no_results(row: dict[str, str | float | None]) -> bool:
+def row_has_no_results(
+    row: dict[str, str | float | None], columns: set[str] | None = None
+) -> bool:
     """
     Check whether a table row has no result in any metric column.
 
@@ -641,6 +789,9 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
     ----------
     row
         Table row to check.
+    columns
+        Only consider these columns, e.g. those a table displays. Default is
+        every column in the row.
 
     Returns
     -------
@@ -649,6 +800,8 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
     """
     for key, value in row.items():
         if key in RESERVED_TABLE_COLUMNS:
+            continue
+        if columns is not None and key not in columns:
             continue
         if value is None or value == "NaN" or value == "":
             continue
@@ -660,23 +813,125 @@ def row_has_no_results(row: dict[str, str | float | None]) -> bool:
 
 def drop_empty_model_rows(
     rows: list[dict[str, str | float | None]] | None,
+    columns: set[str] | None = None,
+    run_states: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, str | float | None]]:
     """
     Drop model rows if no metric column has a value.
+
+    A model whose calculations failed, or were interrupted, is kept despite having
+    no results, as dropping it would make it indistinguishable from one that was
+    never run.
 
     Parameters
     ----------
     rows
         Table rows to be filtered.
+    columns
+        Only consider these columns, e.g. those a table displays. Default is
+        every column in the row.
+    run_states
+        State of each model's calculations, keyed by model name. Default is `None`,
+        dropping every empty row.
 
     Returns
     -------
     list[dict[str, str | float | None]]
-        Filtered rows that have at least one metric result.
+        Filtered rows that have at least one metric result, or something to report.
     """
     if not rows:
         return []
-    return [row for row in rows if not row_has_no_results(row)]
+    run_states = run_states or {}
+    return [
+        row
+        for row in rows
+        if not row_has_no_results(row, columns)
+        or (run_states.get(str(row.get("id")), {}).get("state") in REPORTED_STATES)
+    ]
+
+
+def build_run_state_warnings(
+    rows: list[dict[str, Any]] | None,
+    run_states: dict[str, dict[str, str]] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Generate styles and tooltips reporting how a model's calculations went.
+
+    Parameters
+    ----------
+    rows
+        Table rows currently displayed in the DataTable.
+    run_states
+        State of each model's calculations, keyed by model name.
+
+    Returns
+    -------
+    tuple[list[dict[str, Any]], list[dict[str, Any]]]
+        Conditional styles marking the rows, and one tooltip dict per row.
+    """
+    styles: list[dict[str, Any]] = []
+    tooltips: list[dict[str, Any]] = [{} for _ in rows or []]
+    if not rows or not run_states:
+        return styles, tooltips
+
+    for index, row in enumerate(rows):
+        model = str(row.get("id"))
+        reported = run_states.get(model, {})
+        state = reported.get("state")
+        if state not in REPORTED_STATES:
+            continue
+
+        note = reported.get("note") or ""
+        lines = [f"**Calculations {state}**", f"- {note}" if note else ""]
+        if state in ("failed", "incomplete"):
+            lines.append("- Any missing results are not a model limitation")
+        tooltips[index]["MLIP"] = {
+            "type": "markdown",
+            "value": "\n".join(line for line in lines if line),
+        }
+
+        filter_query = "{id} = " + json.dumps(model)
+        styles.append(
+            {
+                "if": {"column_id": "MLIP", "filter_query": filter_query},
+                "fontStyle": "italic",
+                "color": RUN_STATE_COLOURS[state],
+            }
+        )
+
+    return styles, tooltips
+
+
+def merge_tooltip_rows(
+    *tooltip_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Merge tooltips built for the same rows, joining any that share a column.
+
+    Parameters
+    ----------
+    *tooltip_rows
+        Tooltip dicts per row, as built by each source of tooltips.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        One tooltip dict per row, combining every source.
+    """
+    merged: list[dict[str, Any]] = [{} for _ in max(tooltip_rows, key=len, default=[])]
+    for rows in tooltip_rows:
+        for index, tooltips in enumerate(rows):
+            for column, tooltip in tooltips.items():
+                existing = merged[index].get(column)
+                if existing is None:
+                    merged[index][column] = tooltip
+                    continue
+                # Both markdown, so the sections read as one tooltip
+                merged[index][column] = {
+                    "type": "markdown",
+                    "value": f"{existing['value']}\n\n{tooltip['value']}",
+                }
+    return merged
 
 
 def get_scores(

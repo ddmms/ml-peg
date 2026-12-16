@@ -11,13 +11,14 @@ from dash.html import Button, Details, Div, Summary
 from yaml import safe_load
 
 from ml_peg.app import APP_ROOT
+from ml_peg.app.utils.utils import RESERVED_TABLE_COLUMNS
 
 # Each preset lists the category titles that stay weighted (1.0); every other
 # category is set to 0.0. Titles must match the category `title:` values exactly.
 # The "Random" preset is generated in code.
 WEIGHT_PRESETS = safe_load((APP_ROOT / "utils" / "weight_presets.yml").read_text())
 
-_RESERVED_COLUMNS = {"MLIP", "Score", "id", "link"}
+_RESERVED_COLUMNS = set(RESERVED_TABLE_COLUMNS)
 
 
 def _preset_btn_style(selected: bool) -> dict[str, str]:

@@ -16,14 +16,21 @@ from ml_peg.app.utils.model_order import order_model_rows
 from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
 from ml_peg.app.utils.speed import speed_for_table_path
 from ml_peg.app.utils.utils import (
+    HIDE_COLUMN_WIDTH,
     apply_column_decimals,
     build_level_of_theory_warnings,
+    build_run_state_warnings,
     calculate_column_widths,
     clean_table_data,
     clean_thresholds,
     clean_weights,
     drop_empty_model_rows,
+    hide_cell_conditional,
+    hide_column_spec,
+    hide_disabled_style,
+    hide_tooltips,
     is_numeric_column,
+    merge_tooltip_rows,
     none_to_nan,
 )
 from ml_peg.models.get_models import load_model_configs
@@ -91,9 +98,12 @@ def rebuild_table(
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
-    # Hide models with no result in any metric column for this benchmark
-    # An empty row cannot currenrly gain data
-    data = order_model_rows(drop_empty_model_rows(data))
+    # Hide models with no result, but keep them for partial filtering to recover.
+    # Models whose calculations failed are kept, as that is worth reporting
+    # rather than hiding.
+    run_states = table_json.get("model_run_states") or {}
+    all_data = order_model_rows(data)
+    data = drop_empty_model_rows(all_data, run_states=run_states)
 
     model_name_map = dict(table_json.get("model_name_map") or {})
     thresholds = clean_thresholds(table_json.get("thresholds"))
@@ -169,7 +179,9 @@ def rebuild_table(
     warning_styles, tooltip_rows = build_level_of_theory_warnings(
         data, model_levels, metric_levels, model_configs
     )
-    style_with_warnings = style + warning_styles
+    run_state_styles, run_state_tooltips = build_run_state_warnings(data, run_states)
+    tooltip_rows = merge_tooltip_rows(tooltip_rows, run_state_tooltips)
+    style_with_warnings = style + warning_styles + run_state_styles
 
     # Proportional widths (percent of total) with a pixel minWidth floor, matching
     # the summary tables: the table fills its container up to the wrapper's cap and
@@ -191,6 +203,14 @@ def rebuild_table(
                 "textAlign": alignment,
             }
         )
+
+    # Per-row "hide model" control, leftmost. Inserted after the loops above so
+    # it stays untyped and keeps a fixed width rather than a proportional share.
+    columns.insert(0, hide_column_spec())
+    style_cell_conditional.append(hide_cell_conditional())
+    total_column_width += HIDE_COLUMN_WIDTH
+    style_with_warnings = style_with_warnings + hide_disabled_style()
+    tooltip_rows = hide_tooltips(data, tooltip_rows)
 
     table = DataTable(
         data=data,
@@ -228,11 +248,13 @@ def rebuild_table(
         raise ValueError(f"No thresholds defined in table JSON: {filename}")
 
     table.thresholds = thresholds
+    table.all_data = all_data
     table.weights = weights
     table.description = description
     table.model_levels_of_theory = model_levels
     table.metric_levels_of_theory = metric_levels
     table.model_configs = model_configs
+    table.model_run_states = run_states
     table.tooltip_data = tooltip_rows
     table.model_name_map = model_name_map
     table.column_widths = column_widths

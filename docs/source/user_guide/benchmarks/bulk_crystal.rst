@@ -1106,29 +1106,30 @@ Reference data:
   phonon benchmark database.
 
 
-Elemental TM Vacancy Formation Energies
-=======================================
+Elemental TM Vacancy Formation Enthalpies
+=========================================
 
 Summary
 -------
 
-Performance in predicting vacancy formation energies for 42 fcc or hcp elemental transition metal structures.
+Performance in predicting vacancy formation enthalpies for 42 fcc or hcp elemental transition metal structures.
 
 Metrics
 -------
 
 1. MAE
 
-Mean absolute error (MAE) between predicted and reference (PBE) vacancy formation energies values.
+Mean absolute error (MAE) between predicted and reference (PBE) vacancy formation enthalpy values.
 
-For each elemental transition metal structure, the vacancy formation enthalpy is determined by evaluating the total energy of the cell containing the monovacancy and evaluating the total energy of the undefected cell and comparing these. Note: the undefected cell energy is scaled by a fraction in order to conserve the appropriate number of atoms.
+For each elemental transition metal structure, the vacancy formation enthalpy is determined by evaluating the total energies of the cell containing the monovacancy and the undefected cell, and then comparing these. In order to conserve the number of atoms, the undefected cell energy is scaled by an appropriate fraction.
 
-From the reference paper providing the structures, the elemental transition metals are a subset. Note:
-    * For magnetic structures, the reference spin-polarized calculations only is used.
-    * Unstable element-structure combinations are not included.
+From the reference paper providing the structures, it is important to note that:
+
+* Unstable element-structure combinations are not included in this test.
+* For magnetic structures, only the spin-polarized reference calculations are used in this test.
 
 Benchmark speed
-------------------
+---------------
 
 Fast: tests are likely to take a couple of minutes to run on CPU.
 
@@ -1265,6 +1266,78 @@ Score thresholds:
 
 * W. Sun *et al.*, The thermodynamic scale of inorganic crystalline metastability,
   Sci. Adv. 2, e1600225 (2016). https://doi.org/10.1126/sciadv.1600225
+
+
+Elemental cohesive energy
+=========================
+
+Summary
+-------
+
+Performance in predicting the cohesive energies of 25 elemental crystals: 21 metals in
+their cubic phases, and C, Si, Ge and Sn in the diamond structure.
+
+Metrics
+-------
+
+1. MAE (PBE)
+
+   Mean absolute error (MAE) between predicted and reference (PBE) cohesive energies.
+   This metric is shown for comparison. Only the experimental MAE contributes to the
+   default score.
+
+   For each element, the bulk cell is relaxed while keeping its cubic symmetry, and a
+   single atom is evaluated without a cell or periodic boundaries. The cohesive energy
+   is the energy of the isolated atom minus the bulk energy per atom.
+
+   Both are neutral. As in the reference, the crystal is treated as closed-shell (spin
+   multiplicity 1), and the isolated atom is given the spin multiplicity of its ground
+   state, taken from the NIST Atomic Spectra Database. The multiplicity only affects
+   models that use it as an input.
+
+2. MAE (Experimental)
+
+   Mean absolute error (MAE) between predicted and experimental cohesive energies.
+
+   The experimental values include zero-point energy and spin-orbit coupling, which
+   the PBE values do not. The two references differ by 0.23 eV/atom on average, and by
+   0.99 eV/atom for Pb.
+
+3. Unconverged relaxations
+
+   Number of bulk relaxations that did not reach the force threshold. These elements
+   are still included in metrics 1 and 2: a crystal above its minimum underestimates
+   the cohesive energy, so the error already counts against the model. Not included in
+   the score.
+
+**Score thresholds**
+
+The thresholds in ``metrics.yml`` are set from the reference. The bad threshold of both
+MAEs, 1.0 eV/atom, is the error of LDA for these 25 elements: 0.92 eV/atom from
+experiment, and 0.95 eV/atom from PBE. The good MAE (PBE), 0.05 eV/atom, is close to
+the 0.03 eV/atom by which all-electron codes differ in PBE cohesive energies. The good
+MAE (Experimental), 0.25 eV/atom, is the error of PBE itself from experiment for these
+elements (0.23 eV/atom), so that a model reproducing PBE exactly scores 1 for both.
+
+Benchmark speed
+---------------
+
+Fast: tests are likely to take less than a minute to run on CPU.
+
+Data availability
+-----------------
+
+Input structures:
+
+* Generated with ASE
+
+Reference data:
+
+* G.-X. Zhang, A. M. Reilly, A. Tkatchenko and M. Scheffler. Performance of various
+  density-functional approximations for cohesive properties of 64 bulk solids. New J.
+  Phys. 2018 20 063020
+* PBE (all-electron, without zero-point correction) and experiment (0 K, from C.
+  Kittel, Introduction to Solid State Physics, 7th edition)
 
 
 Materials discovery (WBM)
