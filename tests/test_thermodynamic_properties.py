@@ -414,7 +414,7 @@ def test_conflicting_references():
 
 
 def test_invalid_simulations(tmp_path, monkeypatch):
-    """Skip failed and empty simulations without affecting valid ones."""
+    """Skip failed simulations, empty logs and invalid metadata."""
     calc_path = tmp_path / "calc"
     out_path = tmp_path / "app"
     models = ["model_a", "model_b"]
@@ -424,6 +424,11 @@ def test_invalid_simulations(tmp_path, monkeypatch):
             (prop["reference"] for prop in utils.PROPERTIES.values()), 1.0
         )
         info.update(exp_temperature=300.0, exp_pressure=1.0, n_molecules=128)
+
+        # Readable configuration with missing experimental temperature
+        if path.parent.name == "model_b" and path.stem == "a-liq":
+            del info["exp_temperature"]
+
         return SimpleNamespace(info=info)
 
     monkeypatch.setattr(utils, "read", read)
@@ -455,11 +460,12 @@ def test_invalid_simulations(tmp_path, monkeypatch):
 
     for prop in utils.PROPERTIES:
         assert results[prop]["model_a"]["label"] == ["c-liq"]
-        assert results[prop]["model_b"]["label"] == [
-            "a-liq",
-            "b-liq",
-            "c-liq",
-        ]
+        assert results[prop]["model_b"]["label"] == ["b-liq", "c-liq"]
+
+        aligned = utils._prepare_parity_data(
+            results, prop, models, ["a-liq", "b-liq", "c-liq"]
+        )
+        assert np.isnan(aligned["model_b"][0])
 
 
 def test_md_completion_rate(tmp_path):
@@ -530,3 +536,55 @@ def test_precomputed_completion_rate(tmp_path, monkeypatch):
 
     assert not (model_path / "a-gas.failed").exists()
     assert utils.md_completion_rate(model_path) == pytest.approx(100.0)
+
+
+def test_continue_after_md_failure(tmp_path, monkeypatch):
+    """Continue running subsequent systems after an MD failure."""
+    from ml_peg.calcs.molecular_dynamics.thermodynamic_properties import (
+        calc_properties as calc,
+    )
+
+    xyz_path = tmp_path / "equilibrated_structures_xyz"
+    xyz_path.mkdir()
+
+    for cas in ("a", "b"):
+        for phase in ("gas", "liq"):
+            (xyz_path / f"{cas}-{phase}.xyz").touch()
+
+    model = SimpleNamespace(
+        get_calculator=lambda precision: None,
+        add_d3_calculator=lambda calculator: calculator,
+    )
+
+    attempted = []
+
+    def read(path):
+        return SimpleNamespace(
+            info={"exp_temperature": 300.0},
+            label=path.stem,
+        )
+
+    def run_md(atoms, *args, **kwargs):
+        attempted.append(atoms.label)
+        if atoms.label == "a-gas":
+            raise RuntimeError("Artificial MD failure")
+
+    monkeypatch.setattr(calc, "OUT_PATH", tmp_path / "outputs")
+    monkeypatch.setattr(calc, "get_config_path", lambda: tmp_path)
+    monkeypatch.setattr(calc, "get_available_cas", lambda: ["a", "b"])
+    monkeypatch.setattr(calc, "read", read)
+    monkeypatch.setattr(calc, "run_md", run_md)
+
+    with (
+        pytest.warns(UserWarning, match="Artificial MD failure"),
+        pytest.raises(pytest.fail.Exception, match="MD failed for: a-gas"),
+    ):
+        calc.test_thermodynamic_properties(
+            mlip=("model", model),
+            cas="all",
+            total_md_steps=10,
+            traj_interval=1,
+            log_interval=1,
+        )
+
+    assert attempted == ["a-gas", "a-liq", "b-gas", "b-liq"]
