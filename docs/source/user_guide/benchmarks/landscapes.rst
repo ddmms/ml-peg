@@ -68,9 +68,11 @@ Metrics
 3. Connectivity preserved
 
    The fraction of 66 of the 67 reference transition states whose reconverged
-   saddle still joins the same two minima as in DFT, so a saddle that fails to
-   reconverge counts against it. This is reported with the saddle
-   reconvergence rather than as a test of its own, because the search already
+   saddle is still within 0.3 Å of DFT's and joins the same two minima, so a
+   saddle that fails to reconverge counts against it. A saddle further away is
+   another transition state, as in the landscape search, where it would not be
+   matched. This is reported with the saddle reconvergence rather than as a
+   test of its own, because the search already
    descends from each saddle to the minima it joins; separating them would
    mean running the whole search twice for a result already in hand.
 
@@ -229,9 +231,10 @@ The settings are fixed in ``calc_stationary_points.py``:
   a minimum when no atom has more than 1e-2 eV/Å of force left and topsearch's
   curvature check accepts it as one; it is identified with the nearest
   reference minimum within 0.3 Å, and connectivity is credited only when both
-  endpoints reach minima. A saddle not reached within the budget, or not first
-  order, counts against Saddles converged and Connectivity preserved, and as a
-  failure in the saddle drift.
+  endpoints reach minima, from a saddle within 0.3 Å of the reference's. A
+  saddle not reached within the budget, or not first order, counts against
+  Saddles converged and Connectivity preserved, and as a failure in the saddle
+  drift.
 * Every structure is a neutral singlet.
 * No dispersion correction is added to any model, although the reference,
   ωB97M-V, includes dispersion through its VV10 term: a model trained without

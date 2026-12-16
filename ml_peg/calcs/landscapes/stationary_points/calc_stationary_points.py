@@ -45,6 +45,7 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     internal_basis,
     is_first_order,
 )
+from ml_peg.analysis.landscapes.stationary_points.records import SAME_STRUCTURE
 from ml_peg.calcs.utils.utils import download_github_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -73,6 +74,10 @@ from topsearch.utils.random import set_global_seed  # noqa: E402
 MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 DATA_URI = (
     "https://github.com/VladCarare/mlp-landscapes/releases/download/"
     "landscape17-data-v3-omol-level"
@@ -325,8 +330,6 @@ MIN_SEPARATION = 0.7
 # on any guess but two, which took about 86 and 52 -- two hours each -- and
 # failed anyway. A search that would need more than this is stopped.
 MAX_HESSIANS = 20
-# Below this RMSD two structures are treated as the same one.
-SAME_STRUCTURE = 0.3
 
 
 class _AseCalculatorPotential(Potential):

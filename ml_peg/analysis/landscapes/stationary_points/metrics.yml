@@ -97,7 +97,7 @@ metrics:
     good: 1.0
     bad: 0.0
     unit: fraction
-    tooltip: "Fraction of 66 of the 67 reference transition states whose steepest-descent paths reach the same two minima as DFT, both relaxing into true minima. Azobenzene's ts0_1_0, a mirror-symmetric nitrogen inversion whose descents are decided by numerical noise, is left out. A saddle can sit in the right place and still rewire the network."
+    tooltip: "Fraction of 66 of the 67 reference transition states that reconverge within 0.3 Å of DFT and whose steepest-descent paths reach the same two minima as DFT, both relaxing into true minima. Azobenzene's ts0_1_0, a mirror-symmetric nitrogen inversion whose descents are decided by numerical noise, is left out. A saddle can sit in the right place and still rewire the network."
     level_of_theory: ωB97M-V/def2-TZVPD
   # Both overlaps are cosines between matched modes. good: 0.99, an 8° misalignment,
   # the same mode for any practical purpose. bad: 0.33, what a model that knows

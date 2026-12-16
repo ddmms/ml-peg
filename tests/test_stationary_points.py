@@ -27,6 +27,7 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
 from ml_peg.analysis.landscapes.stationary_points.records import (
     LANDSCAPE17_MINIMA,
     LANDSCAPE17_TRANSITION_STATES,
+    SAME_STRUCTURE,
     check_reference_counts,
     complete_records,
     connectivity_fraction,
@@ -652,7 +653,9 @@ def test_a_failure_value_at_or_below_the_cap_is_refused() -> None:
         drift_summary([0.1], np.median, CAP, CAP)
 
 
-def _saddle_record(molecule: str, label: str, preserved: bool) -> Atoms:
+def _saddle_record(
+    molecule: str, label: str, preserved: bool, drift: float = 0.0
+) -> Atoms:
     """
     Build a saddle record carrying whether its connection was preserved.
 
@@ -664,6 +667,8 @@ def _saddle_record(molecule: str, label: str, preserved: bool) -> Atoms:
         The saddle's label.
     preserved
         Whether the model's saddle joins the reference's two minima.
+    drift
+        How far the saddle moved from the reference's, in Å.
 
     Returns
     -------
@@ -671,7 +676,9 @@ def _saddle_record(molecule: str, label: str, preserved: bool) -> Atoms:
         A one-atom stand-in with the record's info.
     """
     atoms = Atoms("H")
-    atoms.info.update(molecule=molecule, label=label, connectivity_preserved=preserved)
+    atoms.info.update(
+        molecule=molecule, label=label, connectivity_preserved=preserved, drift=drift
+    )
     return atoms
 
 
@@ -685,6 +692,18 @@ def test_an_excluded_saddle_counts_neither_way_in_connectivity() -> None:
     excluded = frozenset({("azobenzene", "ts0_1_0")})
     assert connectivity_fraction(records, excluded) == 0.5
     assert connectivity_fraction(records, frozenset()) == 2 / 3
+
+
+def test_a_saddle_that_moved_off_the_reference_preserves_no_connection() -> None:
+    """Joining the right minima counts only from a saddle at the reference's."""
+    records = [
+        _saddle_record("aspirin", "ts0_1_0", True, drift=0.05),
+        # mace-mp-0a's on Landscape17 v3: its descents reach 6 and 7, but from
+        # a saddle 0.509 Å away, which is another structure.
+        _saddle_record("aspirin", "ts6_7_1", True, drift=0.509),
+        _saddle_record("aspirin", "ts1_2_0", True, drift=SAME_STRUCTURE),
+    ]
+    assert connectivity_fraction(records, frozenset()) == 1 / 3
 
 
 def test_a_saddle_without_the_reaction_mode_counts_as_no_agreement() -> None:
