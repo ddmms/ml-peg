@@ -173,15 +173,11 @@ class OffAxisCalculator(Calculator):
 
 
 @pytest.mark.filterwarnings("ignore:Error calculating energy")
-# Missing (as for crashed pairs in older calculations), cut within a frame, cut
-# between frames and with frames in another order
 @pytest.mark.parametrize(
-    "kept_lines", [None, slice(3), slice(8), slice(None, None, -1)]
+    "damage", ["missing", "partial", "short", "reversed", "energy", "force"]
 )
-def test_load_model_data_reads_off_axis_forces(
-    tmp_path, monkeypatch, kept_lines
-) -> None:
-    """Test that only complete trajectories supply the off-axis forces."""
+def test_load_model_data_reads_off_axis_forces(tmp_path, monkeypatch, damage) -> None:
+    """Only complete trajectories matching the CSV supply the off-axis forces."""
     monkeypatch.setattr(calc_diatomics, "OUT_PATH", tmp_path)
     monkeypatch.setattr(calc_diatomics, "ELEMENTS", ["H", "O"])
     monkeypatch.setattr(calc_diatomics, "INCLUDE_HETERONUCLEAR", True)
@@ -203,13 +199,20 @@ def test_load_model_data_reads_off_axis_forces(
     assert (forces["force_parallel"][worked] == 3).all()
 
     trajectory = tmp_path / "mock/diatomics/O-O.xyz"
-    if kept_lines is None:
+    if damage == "missing":
         trajectory.unlink()
-    elif kept_lines.step:
-        write(trajectory, read(trajectory, ":")[kept_lines])
-    else:
+    elif damage in {"partial", "short"}:
         lines = trajectory.read_text().splitlines(keepends=True)
-        trajectory.write_text("".join(lines[kept_lines]))
+        trajectory.write_text("".join(lines[: 3 if damage == "partial" else 8]))
+    else:
+        frames = read(trajectory, ":")
+        if damage == "reversed":
+            frames.reverse()
+        elif damage == "energy":
+            frames[-1].calc.results["energy"] += 1
+        else:
+            frames[-1].calc.results["forces"][1, 2] += 1
+        write(trajectory, frames)
     with pytest.warns(UserWarning, match="No complete O-O trajectory of mock"):
         incomplete = analyse_diatomics.load_model_data("mock")
     columns = ["pair", "distance", "energy", "force_parallel"]
@@ -401,7 +404,7 @@ def test_diatomics_element_filter(tmp_path, monkeypatch, with_mock):
             '{"supported_pairs":["H-H","H-O"]}'
         )
     data = {"model": pd.DataFrame({"pair": ["H-O", "H-O", "O-O"]})}
-    analyse_diatomics.test_diatomics({}, data)
+    analyse_diatomics.write_pair_info(data)
     expected = [["H", "O"], ["O", "O"]]
     if with_mock:
         expected.insert(0, ["H", "H"])

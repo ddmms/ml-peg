@@ -1686,8 +1686,7 @@ def periodic_curve_gallery(
             for key, column in default_series.items():
                 if column in ordered:
                     payload[key] = ordered[column].tolist()
-            with (model_curve_dir / f"{pair}.json").open("w", encoding="utf8") as fh:
-                json.dump(payload, fh)
+            dump_json(payload, model_curve_dir / f"{pair}.json")
 
     def _render_overview(model_name: str, frame: pd.DataFrame) -> bool:
         """
