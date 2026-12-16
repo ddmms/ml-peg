@@ -165,8 +165,9 @@ def s3_run_dir(model_name: str) -> Path | None:
     """
     Get the directory of a model's pre-computed runs, downloading them if needed.
 
-    A cached copy is reused without checking S3; delete the cached zip and its
-    extracted directory to download runs that have been re-uploaded.
+    A cached zip is reused without checking S3, and extracted again if any of its
+    files are missing or incomplete. Delete the zip and its extracted directory to
+    download runs that have been re-uploaded.
 
     Parameters
     ----------
@@ -178,15 +179,11 @@ def s3_run_dir(model_name: str) -> Path | None:
     Path | None
         Directory of the extracted runs, or ``None`` if they are not on S3.
     """
-    run_dir = RUNS_CACHE / model_name
-    if not run_dir.is_dir():
-        key = RUNS_KEY.format(model=model_name)
-        if not exists(key):
-            return None
-        download_s3_data(
-            key=key, filename=Path(BENCHMARK, "outputs", f"{model_name}.zip")
-        )
-    return run_dir
+    key = RUNS_KEY.format(model=model_name)
+    if not (RUNS_CACHE / f"{model_name}.zip").exists() and not exists(key):
+        return None
+    download_s3_data(key=key, filename=Path(BENCHMARK, "outputs", f"{model_name}.zip"))
+    return RUNS_CACHE / model_name
 
 
 def run_path(model_name: str, box_id: str, suffix: str) -> Path:

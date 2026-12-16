@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import warnings
+import zipfile
 
 from ase import Atoms
 import numpy as np
@@ -36,6 +37,7 @@ from ml_peg.analysis.utils.timeseries import (
     bootstrap_metric,
 )
 from ml_peg.analysis.utils.utils import calc_table_scores
+from ml_peg.calcs.utils import utils as calc_utils
 
 
 def ar1(n_samples: int, phi: float, rng: np.random.Generator) -> np.ndarray:
@@ -204,6 +206,50 @@ def test_require_all_blanks_partial_models():
 
     assert scores("partial") == [None]
     assert scores("partial", "full") == ["NaN", pytest.approx(0.5)]
+
+
+def test_s3_run_dir_repairs_interrupted_extraction(tmp_path: Path, monkeypatch):
+    """Runs left half extracted are restored from the cached zip, without S3."""
+    # Imported here as it loads the input data, and skips if that is unavailable
+    from ml_peg.analysis.molecular_dynamics.binary_mixtures import (
+        analyse_binary_mixtures as analysis,
+    )
+
+    model = "interrupted-extraction-test"
+    runs_cache = tmp_path / analysis.BENCHMARK / "outputs"
+    run_dir = runs_cache / model
+    run_dir.mkdir(parents=True)
+    # The cached zip is complete
+    contents = {"box_a.csv": "step\n0\n100\n", "box_b.csv": "step\n0\n"}
+    with zipfile.ZipFile(runs_cache / f"{model}.zip", "w") as archive:
+        for name, text in contents.items():
+            archive.writestr(f"{model}/{name}", text)
+    # Interrupted extraction: box_a is cut short, box_b was never written, and there
+    # is no .zip.extracted marker, which is only written once extraction finishes
+    (run_dir / "box_a.csv").write_text("step\n0")
+
+    def no_s3(*args, **kwargs):
+        """
+        Fail if S3 is contacted.
+
+        Parameters
+        ----------
+        *args
+            Ignored.
+        **kwargs
+            Ignored.
+        """
+        raise AssertionError("S3 was contacted despite the cached zip")
+
+    # Use the temporary cache, and block S3 so only the cached zip can be used
+    monkeypatch.setattr(analysis, "RUNS_CACHE", runs_cache)
+    monkeypatch.setattr(analysis, "exists", no_s3)
+    monkeypatch.setattr(calc_utils, "BENCHMARK_DATA_DIR", tmp_path)
+    monkeypatch.setattr(calc_utils, "download", no_s3)
+
+    # The missing marker triggers a new extraction, restoring both files in full
+    assert analysis.s3_run_dir(model) == run_dir
+    assert {f.name: f.read_text() for f in run_dir.iterdir()} == contents
 
 
 def test_box_level_bootstrap_includes_shared_pure_boxes(toy_tables):
