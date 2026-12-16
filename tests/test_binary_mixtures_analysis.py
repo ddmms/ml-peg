@@ -26,13 +26,16 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     molecule_centres,
     read_log,
     read_production,
+    require_all,
     same_molecules,
     used_columns,
 )
 from ml_peg.analysis.utils.timeseries import (
+    MetricEstimate,
     TimeSeriesEstimate,
     bootstrap_metric,
 )
+from ml_peg.analysis.utils.utils import calc_table_scores
 
 
 def ar1(n_samples: int, phi: float, rng: np.random.Generator) -> np.ndarray:
@@ -165,6 +168,42 @@ def test_missing_box_propagates_nan():
     )
     assert metric is not None
     assert np.isnan(metric.value)
+
+
+def test_require_all_blanks_partial_models():
+    """A model missing one scored metric gets no score, alone or beside others."""
+    hmix = {"partial": MetricEstimate(np.nan), "full": MetricEstimate(0.4)}
+    vex = {"partial": MetricEstimate(0.9), "full": MetricEstimate(0.6)}
+    new_hmix, new_vex = require_all(hmix, vex)
+
+    assert np.isnan(new_hmix["partial"].value)
+    assert np.isnan(new_vex["partial"].value)
+    assert new_vex["partial"].note
+    assert (new_hmix["full"], new_vex["full"]) == (hmix["full"], vex["full"])
+    assert vex["partial"].value == 0.9  # the input is not changed
+
+    def scores(*models: str) -> list:
+        """
+        Score a table of the given models.
+
+        Parameters
+        ----------
+        *models
+            Models to include.
+
+        Returns
+        -------
+        list
+            Score of each model.
+        """
+        rows = [
+            {"MLIP": m, "hmix": new_hmix[m].value, "vex": new_vex[m].value}
+            for m in models
+        ]
+        return [row["Score"] for row in calc_table_scores(rows)]
+
+    assert scores("partial") == [None]
+    assert scores("partial", "full") == ["NaN", pytest.approx(0.5)]
 
 
 def test_box_level_bootstrap_includes_shared_pure_boxes(toy_tables):

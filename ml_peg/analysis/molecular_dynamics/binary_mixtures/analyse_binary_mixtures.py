@@ -42,6 +42,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     observables,
     read_log,
     read_production,
+    require_all,
     used_columns,
 )
 from ml_peg.analysis.utils.decorators import (
@@ -1121,13 +1122,17 @@ def metrics(
         else len(flags.get(model, {}))
         for model in MODELS
     }
+    # The table ignores a metric that is NaN for every model, so without this a
+    # model missing a box used by only one of the weighted metrics (e.g. water +
+    # pyridine, which has no V^E) would be scored on the other alone
+    hmix_maze, vex_maze = require_all(hmix_errors[1], vex_errors[1])
     return {
         "ΔHmix MAE": hmix_errors[0],
-        "ΔHmix MAZE": hmix_errors[1],
+        "ΔHmix MAZE": hmix_maze,
         "Density MAE": density_errors[0],
         "Density MAZE": density_errors[1],
         "V^E MAE": vex_errors[0],
-        "V^E MAZE": vex_errors[1],
+        "V^E MAZE": vex_maze,
         "Pure density MAE": pure_density_errors[0],
         "Pure density MAZE": pure_density_errors[1],
         "Flagged boxes": flagged,
