@@ -93,22 +93,26 @@ fluorite-structured ThO2, UO2, NpO2 and PuO2 at two sites: the octahedral inters
 site and a bound Schottky defect. Predictions are compared to DFT+U (PBEsol+U) reference
 data.
 
-The incorporation energy of a noble gas atom (Ng) at a site X is
-
-.. math::
-
-   E_{\mathrm{inc}}(\mathrm{Ng}, X) = E(\mathrm{Ng}, X) - E(X) - E(\mathrm{Ng}),
-
-where :math:`E(\mathrm{Ng}, X)` is the energy of the supercell containing the noble gas
-at site X, :math:`E(X)` is the energy of the corresponding supercell without the noble
-gas (pristine for the interstitial site, or containing the Schottky defect), and
-:math:`E(\mathrm{Ng})` is the energy of an isolated noble gas atom.
-
 Metrics
 -------
 
-All four metrics are scored from 0 eV (good) to 3.04 eV (bad). The bad threshold is the
-largest spread of published GGA+U values for Xe incorporation energies.
+The good threshold is 0 eV. The bad threshold is the smaller of two bounds:
+
+* the larger spread of published GGA+U values for Xe incorporation energies, 3.04 eV
+  for the octahedral interstitial of UO2 (8.07 eV [1]_ to 11.11 eV [2])
+* the MAE of the best constant prediction for that oxide, rounded down to 0.01 eV,
+  so that a model with no information about the oxide, site or gas scores 0.
+
+This gives bad thresholds of 2.83 eV (ThO2), 2.97 eV (UO2), 2.99 eV (NpO2) and 3.04 eV
+(PuO2).
+
+.. [1] J. Yu, R. Devanathan and W. J. Weber, First-principles study of defects and phase
+   transition in UO2, *J. Phys.: Condens. Matter* **21**, 435401 (2009).
+   https://doi.org/10.1088/0953-8984/21/43/435401
+
+.. [2] P. V. Nerikar, X.-Y. Liu, B. P. Uberuaga, C. R. Stanek, S. R. Phillpot and
+   S. B. Sinnott, Thermodynamics of fission products in UO2±x, *J. Phys.: Condens.
+   Matter* **21**, 435602 (2009). https://doi.org/10.1088/0953-8984/21/43/435602
 
 1. ThO2 MAE
 
@@ -133,11 +137,17 @@ octahedral interstitial and Schottky defect sites (6 energies).
 Benchmark speed
 ------------------
 
-Medium: tests are likely to take tens of minutes to run on GPU (36 relaxations of
-approximately 96-atom cells per model).
+Medium: 36 relaxations of approximately 96-atom cells per model. ``mace-mp-0a`` takes
+about 3 minutes on one NVIDIA GeForce RTX 3090; larger models take longer.
 
 Data availability
 -----------------
 
-The DFT+U (PBEsol+U) reference data are unpublished; the data is available in the code.
-Contact willdavie2002@gmail.com for precise details.
+Reference data:
+
+* Unpublished DFT+U (PBEsol+U) incorporation energies, defined in
+  ``analyse_noble_gas_incorporation.py``. Contact willdavie2002@gmail.com for details.
+
+* Convergence note: slow rotation of the magnetic moments limited force
+  convergence for the UO2 Xe interstitial and the UO2 and NpO2 Kr and Xe Schottky cells,
+  which reached 0.1 eV/Å.

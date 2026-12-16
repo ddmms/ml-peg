@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ase.geometry import get_distances
-from ase.io import read
+from ase.io import read, write
 import numpy as np
 import pytest
 
@@ -23,7 +23,7 @@ from ml_peg.calcs.f_block.noble_gas_incorporation.calc_noble_gas_incorporation i
     get_actinide,
     isolated_atom_energy,
 )
-from ml_peg.models.mock import MockCalculator
+from ml_peg.models.mock import MockCalculator, MockErrorCalculator
 
 LATTICE_PARAMETER = 5.4
 
@@ -46,6 +46,27 @@ class OffsetCalculator(MockCalculator):
         """
         super().calculate(atoms, ["energy", "forces", "stress"], system_changes)
         self.results["energy"] = 1.5
+
+
+class KrErrorCalculator(OffsetCalculator):
+    """Offset calculator that raises for any structure containing Kr."""
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=()):
+        """
+        Calculate a constant energy, or raise if the structure contains Kr.
+
+        Parameters
+        ----------
+        atoms
+            Structure to calculate properties for.
+        properties
+            Properties to calculate.
+        system_changes
+            Changes since the last calculation.
+        """
+        if "Kr" in atoms.get_chemical_symbols():
+            raise RuntimeError("Kr not supported")
+        super().calculate(atoms, properties, system_changes)
 
 
 class MockModel:
@@ -212,18 +233,156 @@ def test_system_label() -> None:
 
 
 def test_oxide_mae() -> None:
-    """Test per-oxide MAE, including oxides with no data."""
-    energies = {
-        "model": {
-            "ThO2": [
-                {"ref": 1.0, "pred": 1.5, "id": "a"},
-                {"ref": 2.0, "pred": 1.0, "id": "b"},
-            ],
-            "UO2": [],
-        }
-    }
+    """Test per-oxide MAE is NaN unless every system has a prediction."""
+    complete = [
+        {"ref": 1.0, "pred": 1.5 if i % 2 else 0.5, "id": str(i)} for i in range(6)
+    ]
+    one_missing = [dict(point) for point in complete]
+    one_missing[0]["pred"] = np.nan
+    energies = {"model": {"ThO2": complete, "UO2": one_missing}}
     oxide_mae = analyse_module.oxide_mae.__wrapped__(energies)
 
-    assert oxide_mae["ThO2 MAE"]["model"] == pytest.approx(0.75)
-    assert oxide_mae["UO2 MAE"]["model"] is None
+    assert oxide_mae["ThO2 MAE"]["model"] == pytest.approx(0.5)
+    assert np.isnan(oxide_mae["UO2 MAE"]["model"])
     assert set(oxide_mae) == {f"{oxide} MAE" for oxide in OXIDES}
+
+
+def test_bad_threshold_beats_constant_predictor() -> None:
+    """Test a constant prediction cannot score above zero on any oxide."""
+    for oxide in OXIDES:
+        refs = np.array(
+            [analyse_module.REF_VALUES[oxide][s][g] for s in SITES for g in NOBLE_GASES]
+        )
+        best_constant_mae = np.abs(refs - np.median(refs)).mean()
+        bad = analyse_module.DEFAULT_THRESHOLDS[f"{oxide} MAE"]["bad"]
+        assert bad <= best_constant_mae
+
+
+def test_calc_failure_isolated(tmp_path) -> None:
+    """
+    Test a failure for one gas is recorded without stopping other systems.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary output directory.
+    """
+    with pytest.warns(UserWarning, match="failed for mock"):
+        calc_module.run_incorporation("mock", KrErrorCalculator(), tmp_path)
+
+    files = sorted(tmp_path.glob("*.xyz"))
+    assert len(files) == len(OXIDES) * len(SITES) * len(NOBLE_GASES)
+    for file in files:
+        info = read(file).info
+        assert info["bulk_converged"] and info["host_converged"]
+        assert info["bulk_steps"] >= 0 and info["host_steps"] >= 0
+        if info["gas"] == "Kr":
+            assert np.isnan(info["e_inc_pred"])
+            assert info["failed"] == "relaxation"
+            assert "Kr not supported" in info["error"]
+            assert not info["converged"] and not info["with_gas_converged"]
+            assert info["with_gas_steps"] == -1
+        else:
+            assert info["e_inc_pred"] == pytest.approx(-1.5)
+            assert "failed" not in info
+            assert info["converged"] and info["with_gas_converged"]
+            assert info["with_gas_fmax"] < calc_module.FMAX
+
+
+def test_progress_counts_relaxations(tmp_path, capsys) -> None:
+    """
+    Test the progress bar reaches the number of relaxations, even after failures.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary output directory.
+    capsys
+        Pytest fixture capturing output.
+    """
+    assert calc_module.N_RELAXATIONS == 36
+    with pytest.warns(UserWarning, match="failed for mock"):
+        calc_module.run_incorporation("mock", KrErrorCalculator(), tmp_path)
+    assert "36/36" in capsys.readouterr().err
+
+
+def test_calc_failure_everything(tmp_path) -> None:
+    """
+    Test a model whose every system fails raises, after writing every record.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary output directory.
+    """
+    with (
+        pytest.warns(UserWarning, match="failed for mock"),
+        pytest.raises(RuntimeError, match="Every noble gas incorporation system"),
+    ):
+        calc_module.run_incorporation("mock", MockErrorCalculator(), tmp_path)
+
+    files = sorted(tmp_path.glob("*.xyz"))
+    assert len(files) == len(OXIDES) * len(SITES) * len(NOBLE_GASES)
+    for file in files:
+        info = read(file).info
+        assert np.isnan(info["e_inc_pred"])
+        assert info["failed"] == "bulk relaxation"
+
+
+def test_analysis_keeps_failures_as_nan(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Test failed, unconverged, missing and unreadable systems void their oxide.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary directory for calculation outputs and app data.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    calc_path = tmp_path / "calc"
+    with pytest.warns(UserWarning, match="failed for mock"):
+        calc_module.run_incorporation("mock", KrErrorCalculator(), calc_path / "mock")
+    calc_module.run_incorporation("good", OffsetCalculator(), calc_path / "good")
+
+    # Damage one system per oxide of the otherwise complete model
+    good = calc_path / "good"
+    (good / "ThO2_schottky_He.xyz").unlink()
+    (good / "UO2_schottky_He.xyz").write_text("2\n\nHe 0 0 0\n")
+    atoms = read(good / "NpO2_schottky_He.xyz")
+    atoms.info["converged"] = False
+    write(good / "NpO2_schottky_He.xyz", atoms)
+
+    monkeypatch.setattr(analyse_module, "CALC_PATH", calc_path)
+    monkeypatch.setattr(analyse_module, "OUT_PATH", tmp_path / "app")
+    monkeypatch.setattr(analyse_module, "MODELS", ["mock", "good"])
+
+    with pytest.warns(UserWarning) as records:
+        energies = analyse_module.incorporation_energies.__wrapped__()
+    messages = " ".join(str(record.message) for record in records)
+    for expected in (
+        "Calculation failed for mock",
+        "No output for good (ThO2_schottky_He)",
+        "Could not read a prediction",
+        "not converged for good (NpO2_schottky_He)",
+    ):
+        assert expected in messages
+
+    n_systems = len(SITES) * len(NOBLE_GASES)
+    for model in ("mock", "good"):
+        for oxide in OXIDES:
+            assert len(energies[model][oxide]) == n_systems
+    kr_preds = [p["pred"] for p in energies["mock"]["ThO2"] if "Kr" in p["id"]]
+    assert all(np.isnan(kr_preds))
+
+    oxide_mae = analyse_module.oxide_mae.__wrapped__(energies)
+    assert all(np.isnan(oxide_mae[f"{oxide} MAE"]["mock"]) for oxide in OXIDES)
+    for oxide in ("ThO2", "UO2", "NpO2"):
+        assert np.isnan(oxide_mae[f"{oxide} MAE"]["good"])
+    assert np.isfinite(oxide_mae["PuO2 MAE"]["good"])
+
+    # Only valid structures are copied for the app
+    assert not (tmp_path / "app" / "good" / "UO2_schottky_He.xyz").exists()
+    assert (tmp_path / "app" / "good" / "PuO2_schottky_He.xyz").exists()

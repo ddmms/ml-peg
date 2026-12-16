@@ -7,9 +7,11 @@ from typing import Any
 from warnings import warn
 
 from ase.io import read, write
+import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, cell_to_scatter
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -93,12 +95,57 @@ def system_label(oxide: str, site: str, gas: str) -> str:
     return f"{oxide}_{site}_{gas}"
 
 
+def read_prediction(model_name: str, label: str) -> tuple[float, Any]:
+    """
+    Read one predicted incorporation energy, checking the calculation succeeded.
+
+    A missing, unreadable, failed or unconverged system gives a NaN prediction with
+    a warning, so that it voids the score of its oxide rather than being left out.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model.
+    label
+        System label, as given by ``system_label``.
+
+    Returns
+    -------
+    tuple[float, Any]
+        Predicted incorporation energy in eV, and the relaxed structure if the
+        prediction is valid, otherwise ``None``.
+    """
+    struct_file = CALC_PATH / model_name / f"{label}.xyz"
+    if not struct_file.is_file():
+        warn(f"No output for {model_name} ({label}): {struct_file}", stacklevel=2)
+        return np.nan, None
+
+    try:
+        atoms = read(struct_file)
+        pred = float(atoms.info["e_inc_pred"])
+    except Exception as exc:
+        warn(f"Could not read a prediction from {struct_file}: {exc}", stacklevel=2)
+        return np.nan, None
+
+    if not np.isfinite(pred):
+        error = atoms.info.get("error", "no energy recorded")
+        warn(f"Calculation failed for {model_name} ({label}): {error}", stacklevel=2)
+        return np.nan, None
+    if not atoms.info.get("converged", False):
+        warn(f"Relaxation not converged for {model_name} ({label})", stacklevel=2)
+        return np.nan, None
+    return pred, atoms
+
+
 @pytest.fixture
 def incorporation_energies() -> dict[str, dict[str, list[dict[str, Any]]]]:
     """
     Get reference and predicted incorporation energies, grouped by model and oxide.
 
-    Relaxed structures are also copied to the app data directory for visualisation.
+    Only models whose calculations completed are read. Every system keeps its point,
+    with a NaN prediction if it is missing, failed or did not converge, so that it
+    reaches the oxide's MAE. Valid relaxed structures are copied to the app data
+    directory for visualisation.
 
     Returns
     -------
@@ -112,11 +159,7 @@ def incorporation_energies() -> dict[str, dict[str, list[dict[str, Any]]]]:
         )
 
     results = {}
-    for model_name in MODELS:
-        model_dir = CALC_PATH / model_name
-        if not model_dir.exists():
-            continue
-
+    for model_name in completed_models(CALC_PATH, MODELS):
         struct_dir = OUT_PATH / model_name
         struct_dir.mkdir(parents=True, exist_ok=True)
 
@@ -125,15 +168,13 @@ def incorporation_energies() -> dict[str, dict[str, list[dict[str, Any]]]]:
             for site in SITES:
                 for gas in NOBLE_GASES:
                     label = system_label(oxide, site, gas)
-                    struct_file = model_dir / f"{label}.xyz"
-                    if not struct_file.exists():
-                        continue
-                    atoms = read(struct_file)
-                    write(struct_dir / f"{label}.xyz", atoms)
+                    pred, atoms = read_prediction(model_name, label)
+                    if atoms is not None:
+                        write(struct_dir / f"{label}.xyz", atoms)
                     results[model_name][oxide].append(
                         {
                             "ref": REF_VALUES[oxide][site][gas],
-                            "pred": atoms.info["e_inc_pred"],
+                            "pred": pred,
                             "id": label,
                         }
                     )
@@ -160,14 +201,16 @@ def interactive_dataset(
     Returns
     -------
     dict[str, Any]
-        Scatter points per model and table column.
+        Scatter points per model and table column. Systems with no valid
+        prediction are not plotted.
     """
     return {
         "metrics": METRIC_LABELS,
         "models": {
             model_name: {
                 "metrics": {
-                    oxide: {"points": points} for oxide, points in oxides.items()
+                    oxide: {"points": [p for p in points if np.isfinite(p["pred"])]}
+                    for oxide, points in oxides.items()
                 }
             }
             for model_name, oxides in incorporation_energies.items()
@@ -178,9 +221,12 @@ def interactive_dataset(
 @pytest.fixture
 def oxide_mae(
     incorporation_energies: dict[str, dict[str, list[dict[str, Any]]]],
-) -> dict[str, dict[str, float | None]]:
+) -> dict[str, dict[str, float]]:
     """
     Get the mean absolute error of incorporation energies for each oxide.
+
+    A NaN prediction for any of an oxide's systems makes its MAE NaN, so a model is
+    never scored on only the systems that worked.
 
     Parameters
     ----------
@@ -189,16 +235,14 @@ def oxide_mae(
 
     Returns
     -------
-    dict[str, dict[str, float | None]]
-        MAE for each oxide (table column) and model.
+    dict[str, dict[str, float]]
+        MAE for each oxide (table column) and model, NaN if any system is missing.
     """
     results = {label: {} for label in METRIC_LABELS.values()}
     for model_name, oxides in incorporation_energies.items():
         for oxide, points in oxides.items():
-            results[METRIC_LABELS[oxide]][model_name] = (
-                mae([p["ref"] for p in points], [p["pred"] for p in points])
-                if points
-                else None
+            results[METRIC_LABELS[oxide]][model_name] = mae(
+                [p["ref"] for p in points], [p["pred"] for p in points]
             )
     return results
 
@@ -210,7 +254,7 @@ def oxide_mae(
     thresholds=DEFAULT_THRESHOLDS,
     weights=DEFAULT_WEIGHTS,
 )
-def metrics(oxide_mae: dict[str, dict[str, float | None]]) -> dict[str, dict]:
+def metrics(oxide_mae: dict[str, dict[str, float]]) -> dict[str, dict]:
     """
     Get all noble gas incorporation metrics.
 
@@ -240,7 +284,8 @@ def test_noble_gas_incorporation(
     interactive_dataset
         Pre-generated parity plots for each model and oxide.
     """
+    # Elements come from the mock calculation, which writes every system
     write_struct_info(
-        data_path=sorted(CALC_PATH.glob("*/*.xyz")),
+        data_path=sorted(reference_path(CALC_PATH).glob("*.xyz")),
         out_path=OUT_PATH,
     )
