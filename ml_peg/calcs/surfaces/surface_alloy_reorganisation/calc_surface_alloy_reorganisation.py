@@ -23,6 +23,8 @@ MODELS = load_models(current_models)
 DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
+CALC_VERSION = 1
+
 
 @pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
