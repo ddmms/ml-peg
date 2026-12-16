@@ -52,8 +52,8 @@ def test_pathway_metrics(tmp_path, monkeypatch, structure, shift, last_step, ste
     energies = unwrap(pe.energies)()
     steps = unwrap(pe.steps)(energies)
 
-    assert unwrap(pe.metric_1)(energies)["model"] == pytest.approx(3.0)
+    assert unwrap(pe.relative_energy_mae)(energies)["model"] == pytest.approx(3.0)
     assert steps["ref"] == pytest.approx([500.0, 400.0, 150.0])
     assert steps["model"] == pytest.approx([500.0, 400.0, last_step])
-    value = unwrap(pe.metric_2)(steps, energies)["model"]
+    value = unwrap(pe.stepwise_mae)(steps, energies)["model"]
     assert value == pytest.approx(step_mae, abs=1e-9)

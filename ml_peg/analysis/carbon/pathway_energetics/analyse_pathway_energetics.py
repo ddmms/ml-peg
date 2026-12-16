@@ -101,7 +101,7 @@ def energies() -> dict[str, list[float]]:
 
 
 @pytest.fixture
-def metric_1(energies: dict[str, list[float]]) -> dict[str, float]:
+def relative_energy_mae(energies: dict[str, list[float]]) -> dict[str, float]:
     """
     Calculate the relative energy MAE.
 
@@ -157,7 +157,7 @@ def steps(energies: dict[str, list[float]]) -> dict[str, list[float]]:
 
 
 @pytest.fixture
-def metric_2(
+def stepwise_mae(
     steps: dict[str, list[float]], energies: dict[str, list[float]]
 ) -> dict[str, float]:
     """
@@ -192,16 +192,16 @@ def metric_2(
     weights=DEFAULT_WEIGHTS,
 )
 def metrics(
-    metric_1: dict[str, float], metric_2: dict[str, float]
+    relative_energy_mae: dict[str, float], stepwise_mae: dict[str, float]
 ) -> dict[str, dict[str, float]]:
     """
     Collect both pathway metrics for the benchmark table.
 
     Parameters
     ----------
-    metric_1
+    relative_energy_mae
         Relative energy MAE for each model.
-    metric_2
+    stepwise_mae
         Stepwise energy difference MAE for each model.
 
     Returns
@@ -210,8 +210,8 @@ def metrics(
         Per-model errors in meV per atom, keyed by metric name.
     """
     return {
-        "Relative energy MAE": metric_1,
-        "Stepwise energy difference MAE": metric_2,
+        "Relative energy MAE": relative_energy_mae,
+        "Stepwise energy difference MAE": stepwise_mae,
     }
 
 
