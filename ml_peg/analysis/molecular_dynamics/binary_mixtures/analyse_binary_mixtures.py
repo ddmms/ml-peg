@@ -419,10 +419,10 @@ def flags(box_results) -> dict[str, dict[str, list[str]]]:
                     "like_fraction_sage": np.nan,
                 }
                 continue
-            for obs in ("h", "density"):
+            for obs, label in (("h", "H"), ("density", "density")):
                 if result.estimates[obs].n_eff < MIN_N_EFF:
-                    box_flags.append(f"low n_eff ({obs})")
-                tests.append((box_id, f"drift ({obs})", result.p_drift[obs]))
+                    box_flags.append(f"low n_eff ({label})")
+                tests.append((box_id, f"drift ({label})", result.p_drift[obs]))
             # A missing, zero-byte, cut or short trajectory raises one of these
             try:
                 reacted, like = model_frame_checks(model_name, box_id)
@@ -947,8 +947,8 @@ def convergence_plots(box_results, flags) -> None:
             box_flags = flags.get(model_name, {}).get(box_id)
             title_flags = "flags: " + "; ".join(box_flags) if box_flags else "no flags"
             for obs, label in (
-                ("h", "(E_pot + pV) / N / kJ mol⁻¹"),
-                ("density", "density / g cm⁻³"),
+                ("h", "H = (E_pot + pV) / N / kJ mol⁻¹"),
+                ("density", "Density / g cm⁻³"),
             ):
                 write_convergence(
                     OUT_PATH / model_name / f"convergence_{obs}" / f"{box_id}.json",
@@ -1024,9 +1024,9 @@ def flag_plots(box_results, flags) -> None:
     """
     Write a per-model overview of box flags against effective sample size.
 
-    Each box appears twice, at its effective samples of h and of density, so
-    poor sampling of either shows. Clicking a point opens that box's enthalpy
-    and density convergence plots.
+    Each box is plotted at the lower of its effective samples of H and of
+    density, so poor sampling of either shows. The hover text gives both.
+    Clicking a point opens that box's enthalpy and density convergence plots.
 
     Parameters
     ----------
@@ -1039,22 +1039,25 @@ def flag_plots(box_results, flags) -> None:
         model_flags = flags.get(model_name, {})
         texts = ["; ".join(model_flags.get(b, [])) or "none" for b in BOX_IDS]
         counts = [len(model_flags.get(b, [])) for b in BOX_IDS]
-        # Both series list every box in the same order, as plot_scatter gives
-        # each trace the same hover data
+        n_eff = {
+            obs: [results[b].estimates[obs].n_eff for b in BOX_IDS]
+            for obs in ("h", "density")
+        }
         write_scatter(
             OUT_PATH / model_name / "flag_summary.json",
-            {
-                obs: [[results[b].estimates[obs].n_eff for b in BOX_IDS], counts]
-                for obs in ("h", "density")
-            },
-            title=(
-                f"{model_name}: flags per box, by observable "
-                "(click a point for its time series)"
-            ),
-            x_label="Effective samples (production)",
+            {model_name: [np.minimum(*n_eff.values()).tolist(), counts]},
+            title=f"{model_name}: flags per box (click a point for its time series)",
+            x_label="Effective samples in production (lower of H and density)",
             y_label="Number of flags",
             show_line=False,
-            hoverdata={"Flags": texts, "Box": BOX_IDS},
+            hovertemplate="<b>Number of flags: </b>%{y}<br>",
+            hoverdata={
+                "Flags": texts,
+                "Effective samples (H)": [f"{n:.0f}" for n in n_eff["h"]],
+                "Effective samples (density)": [f"{n:.0f}" for n in n_eff["density"]],
+                # Must be last: the app opens the plots named by the last entry
+                "Box": BOX_IDS,
+            },
         )
 
 
