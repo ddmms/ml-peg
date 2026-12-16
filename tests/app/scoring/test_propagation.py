@@ -6,6 +6,8 @@ overall=.65. All expected values below are independent of production scoring.
 
 from __future__ import annotations
 
+import re
+
 from conftest import set_model_visible
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
@@ -943,9 +945,9 @@ def test_first_edit_commits_on_blur(ready_page, page_errors, kind):
 def toggle_reference(page, group):
     """Toggle one method in the open reference controls."""
     page.locator("#reference-picker").click()
-    page.get_by_role("option", name=group, exact=True).get_by_role("checkbox").press(
-        "Space"
-    )
+    page.get_by_role("option", name=re.compile(rf"^{re.escape(group)} \(")).get_by_role(
+        "checkbox"
+    ).press("Space")
     page.keyboard.press("Escape")
 
 
@@ -974,8 +976,11 @@ def test_threshold_edit_wins_over_delayed_reference_filter(ready_page, page_erro
     page.get_by_role("button", name="Deselect All", exact=True).click()
     page.keyboard.press("Escape")
     toggle_reference(page, "PBE")
-    expect(page.locator("#reference-preview")).to_have_text(
-        "1 metric across 1 benchmark"
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 1 metric across 1 benchmark",
+            "Nonzero weight: 1 metric across 1 benchmark",
+        ]
     )
     held = []
 
@@ -1047,13 +1052,16 @@ def test_reference_selection(ready_page, page_errors):
         assert not heading.evaluate("el => Boolean(el.closest('label, [role=option]'))")
     page.get_by_role("heading", name="GGA", exact=True).click()
     for group in ("PBE", "r²SCAN", "PBE+U", "PBEsol", "Unspecified"):
-        expect(page.get_by_role("option", name=group, exact=True)).to_have_attribute(
-            "aria-selected", "true"
-        )
+        expect(
+            page.get_by_role("option", name=re.compile(rf"^{re.escape(group)} \("))
+        ).to_have_attribute("aria-selected", "true")
     page.get_by_role("button", name="Deselect All", exact=True).click()
     page.keyboard.press("Escape")
-    expect(page.locator("#reference-preview")).to_have_text(
-        "0 metrics across 0 benchmarks"
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 0 metrics across 0 benchmarks",
+            "Nonzero weight: 0 metrics across 0 benchmarks",
+        ]
     )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_have_text(
@@ -1062,16 +1070,22 @@ def test_reference_selection(ready_page, page_errors):
     page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
         'B1-table-computed-store')).every(row => row.Score === null)""")
     toggle_reference(page, "PBE")
-    expect(page.locator("#reference-preview")).to_have_text(
-        "1 metric across 1 benchmark"
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 1 metric across 1 benchmark",
+            "Nonzero weight: 1 metric across 1 benchmark",
+        ]
     )
     page.locator("#reference-apply").click()
     score(page, "summary-table", 0.8)
     score(page, "test-suite-summary-table", 0.8)
     stored_score(page, "B1-table", 0.8)
     toggle_reference(page, "r²SCAN")
-    expect(page.locator("#reference-preview")).to_have_text(
-        "3 metrics across 2 benchmarks"
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 3 metrics across 2 benchmarks",
+            "Nonzero weight: 3 metrics across 2 benchmarks",
+        ]
     )
     page.locator("#reference-apply").click()
     score(page, "summary-table", 0.775)
@@ -1088,11 +1102,42 @@ def test_reference_selection(ready_page, page_errors):
     picker.click()
     page.get_by_role("button", name="Select All", exact=True).click()
     page.keyboard.press("Escape")
-    expect(page.locator("#reference-preview")).to_have_text(
-        "6 metrics across 3 benchmarks"
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 6 metrics across 3 benchmarks",
+            "Nonzero weight: 6 metrics across 3 benchmarks",
+        ]
     )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_have_text("Reference level weights")
     stored_score(page, "B2-table", 0.3)
     stored_score(page, "Alpha-summary-table", 0.475)
     score(page, "summary-table", 0.6875)
+
+
+def test_reference_counts_follow_weight_edits(ready_page, page_errors):
+    """Zero weights count as matches but do not contribute to benchmark scores."""
+    page = ready_page
+    visit(page, "/category/alpha")
+    edit(page, "B1-table-M1-input", 0)
+    score(page, "B1-table", 0.2)
+    page.locator("#reference-summary").click()
+    page.locator("#reference-picker").click()
+    expect(page.get_by_role("option", name="PBE (0/1)", exact=True)).to_be_visible()
+    expect(page.get_by_role("option", name="r²SCAN (2/2)", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Deselect All", exact=True).click()
+    page.keyboard.press("Escape")
+    toggle_reference(page, "PBE")
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 1 metric across 1 benchmark",
+            "Nonzero weight: 0 metrics across 0 benchmarks",
+        ]
+    )
+    edit(page, "B1-table-M1-input", 2)
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 1 metric across 1 benchmark",
+            "Nonzero weight: 1 metric across 1 benchmark",
+        ]
+    )

@@ -7,6 +7,8 @@ frontend overhaul cannot quietly break them.
 
 from __future__ import annotations
 
+import re
+
 from conftest import set_ionpi19_order
 from playwright.sync_api import Locator, Page, expect
 import pytest
@@ -541,12 +543,15 @@ def test_reference_free_selection(ready_page):
     page.locator("#reference-summary").click()
     page.locator("#reference-picker").click()
     page.get_by_role("button", name="Deselect All", exact=True).click()
-    page.get_by_role("option", name="Reference-free", exact=True).get_by_role(
+    page.get_by_role("option", name=re.compile(r"^Reference-free \(")).get_by_role(
         "checkbox"
     ).press("Space")
     page.keyboard.press("Escape")
-    expect(page.locator("#reference-preview")).to_have_text(
-        "1 metric across 1 benchmark"
+    expect(page.locator("#reference-preview > div")).to_have_text(
+        [
+            "Matching: 1 metric across 1 benchmark",
+            "Nonzero weight: 1 metric across 1 benchmark",
+        ]
     )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_contain_text("Reference-free")

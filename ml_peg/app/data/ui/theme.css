@@ -1876,6 +1876,11 @@ input[type="number"] {
 }
 
 
+.mlpeg-reference-count {
+  color: var(--mlpeg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Section headings are siblings of the selectable method rows. */
 .mlpeg-content .mlpeg-reference-heading {
   display: flex;
