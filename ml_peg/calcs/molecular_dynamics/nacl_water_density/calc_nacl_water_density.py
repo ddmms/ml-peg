@@ -18,7 +18,6 @@ from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
-MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
@@ -29,6 +28,7 @@ NACL_PAIRS = (4, 8, 12, 16, 20)
 NUM_MD_STEPS = 1_000_000
 TIMESTEP = 1 * units.fs
 LOG_INTERVAL = 100
+PROGRESS_INTERVAL = 10_000
 ATM = 1.01325 * units.bar
 TEMPERATURE_K = 298.0
 AU_TO_G_CM3 = 1e24 / units.mol
@@ -83,7 +83,7 @@ def validate_input(atoms: Atoms, pairs: int) -> None:
 
 def log_md(dyn, trajectory, log, start_time):
     """
-    Save the frame, mass and volume for density analysis.
+    Save the frame, mass and volume for density analysis and report progress.
 
     Parameters
     ----------
@@ -120,6 +120,12 @@ def log_md(dyn, trajectory, log, start_time):
         f"{energy:.10f} {volume:.10f} {mass:.8f} {density:.8f}\n"
     )
     log.flush()
+    if dyn.nsteps % PROGRESS_INTERVAL == 0 or dyn.nsteps == NUM_MD_STEPS:
+        print(
+            f"{atoms.info['molality_mol_per_kg']:.3f} mol/kg, "
+            f"step {dyn.nsteps:,}/{NUM_MD_STEPS:,} ({dyn.nsteps / NUM_MD_STEPS:.0%})",
+            flush=True,
+        )
 
 
 def run_npt(atoms, calc, output_fname):
@@ -185,9 +191,21 @@ def run_npt(atoms, calc, output_fname):
         dyn.run(steps=NUM_MD_STEPS - nsteps)
 
 
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """
+    Load models only when collecting calculations, never during analysis.
+
+    Parameters
+    ----------
+    metafunc
+        Pytest calculation to parametrise.
+    """
+    models = load_models(current_models)
+    metafunc.parametrize("pairs", NACL_PAIRS, ids=lambda n: f"conc-{n}")
+    metafunc.parametrize("mlip", models.items(), ids=list(models))
+
+
 @pytest.mark.multi_day
-@pytest.mark.parametrize("mlip", MODELS.items(), ids=list(MODELS))
-@pytest.mark.parametrize("pairs", NACL_PAIRS, ids=lambda n: f"conc-{n}")
 def test_nacl_water_density(mlip: tuple[str, Any], pairs: int, request) -> None:
     """
     Run one NaCl concentration at 298 K and 1 atm.

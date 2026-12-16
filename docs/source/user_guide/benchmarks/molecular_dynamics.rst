@@ -59,12 +59,11 @@ Metrics
 For each concentration, density is averaged after the first 500 ps of a 1 ns NPT
 dynamics and compared with experiment.
 
-
-
 Benchmark speed
 ---------------
 
-Multi-day: tests take several days to run on GPU.
+This multi-day benchmark takes about five days per concentration (1 ns) with
+``mace-polar-1-m`` on a single NVIDIA A100-SXM4-80GB GPU.
 
 Data availability
 -----------------

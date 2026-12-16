@@ -101,23 +101,20 @@ def compute_density(filename: Path, equilibration_time_ps: float):
     """
     if not np.isfinite(equilibration_time_ps) or equilibration_time_ps < 0:
         raise ValueError("Equilibration time must be non-negative")
+    # Use mass and volume to avoid rounding the density before averaging.
     with filename.open(encoding="utf8") as stream:
         columns = stream.readline().lstrip("#").split()
-        data = np.loadtxt(stream, ndmin=2)
-    if not data.size or data.shape[1] != len(columns) or not np.isfinite(data).all():
+        usecols = [columns.index(k) for k in ("time_ps", "mass_amu", "volume_A3")]
+        data = np.loadtxt(stream, usecols=usecols, ndmin=2)
+    times, masses, volumes = data.T
+    if not data.size or not np.isfinite(data).all() or np.any(np.diff(times) <= 0):
         raise ValueError(f"Invalid thermodynamic log: {filename}")
-    times = data[:, columns.index("time_ps")]
-    volumes = data[:, columns.index("volume_A3")]
-    masses = data[:, columns.index("mass_amu")]
-    if np.any(np.diff(times) <= 0) or np.any(volumes <= 0) or np.any(masses <= 0):
-        raise ValueError(f"Invalid times, masses or volumes: {filename}")
+    if np.any(volumes <= 0) or np.any(masses <= 0):
+        raise ValueError(f"Invalid mass or volume in {filename}")
     keep = times > equilibration_time_ps
     density = (1e24 / units.mol) * masses[keep] / volumes[keep]
-    return (
-        float(density.mean()) if density.size else float("nan"),
-        int(density.size),
-        float(times[-1]),
-    )
+    mean = float(density.mean()) if density.size else np.nan
+    return mean, density.size, float(times[-1])
 
 
 def read_result(model_dir, label, molality, cutoff, tag):
@@ -160,13 +157,13 @@ def read_result(model_dir, label, molality, cutoff, tag):
         traj_path = model_dir / f"{label}.traj"
 
     density, samples, time_ps = compute_density(log_path, cutoff)
+    if not samples or not np.isclose(time_ps, end):
+        raise ValueError(f"Missing production samples or inconsistent time for {label}")
     with Trajectory(traj_path) as trajectory:
         atoms = trajectory[-1]
         expected_frames = 1 + (steps + interval - 1) // interval
         if len(trajectory) != expected_frames or atoms.info["md_step"] != steps:
             raise ValueError(f"Incomplete trajectory for {label}")
-    if not samples or not np.isclose(time_ps, end):
-        raise ValueError(f"Missing production samples or inconsistent time for {label}")
     return density, atoms.copy(), samples, time_ps
 
 
@@ -253,6 +250,8 @@ def nacl_water_density(info, request):
         if not (model_dir / (tag or "")).is_dir():
             results[model_name] = [x, [np.nan] * len(x)]
             continue
+        structs_dir = OUT_PATH / model_name
+        structs_dir.mkdir(parents=True, exist_ok=True)
         values = []
         for label, molality in zip(labels, x, strict=True):
             key = f"{model_name}/{label}"
@@ -271,8 +270,7 @@ def nacl_water_density(info, request):
             for field in ("source_trajectory", "source_topology", "source_cell_file"):
                 if field in atoms.info:
                     atoms.info[field] = Path(atoms.info[field]).name
-            (OUT_PATH / model_name).mkdir(parents=True, exist_ok=True)
-            write(OUT_PATH / f"{key}.xyz", atoms, format="extxyz")
+            write(structs_dir / f"{label}.xyz", atoms)
         results[model_name] = [x, values]
 
     if not end_times:

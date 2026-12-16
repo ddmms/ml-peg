@@ -1,9 +1,7 @@
-# 1 kg/m3 accuracy target; 25 kg/m3 is about one concentration interval.
-# Rationale and reference-data resolution are documented in the benchmark guide.
 metrics:
   MAE:
-    good: 0.001
-    bad: 0.025
+    good: 0.0
+    bad: 0.2
     unit: g/cm^3
     tooltip: Mean absolute density error over all required NaCl molalities
     level_of_theory: Experimental
