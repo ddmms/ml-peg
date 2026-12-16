@@ -547,11 +547,5 @@ def test_reference_free_selection(ready_page):
         "checkbox"
     ).press("Space")
     page.keyboard.press("Escape")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 1 metric across 1 benchmark",
-            "Nonzero weight: 1 metric across 1 benchmark",
-        ]
-    )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_contain_text("Reference-free")

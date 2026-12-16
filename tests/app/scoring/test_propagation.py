@@ -979,12 +979,6 @@ def test_threshold_edit_wins_over_delayed_reference_filter(ready_page, page_erro
     page.get_by_role("button", name="Deselect All", exact=True).click()
     page.keyboard.press("Escape")
     toggle_reference(page, "PBE")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 1 metric across 1 benchmark",
-            "Nonzero weight: 1 metric across 1 benchmark",
-        ]
-    )
     held = []
 
     def delay_filter(route):
@@ -1060,12 +1054,6 @@ def test_reference_selection(ready_page, page_errors):
         ).to_have_attribute("aria-selected", "true")
     page.get_by_role("button", name="Deselect All", exact=True).click()
     page.keyboard.press("Escape")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 0 metrics across 0 benchmarks",
-            "Nonzero weight: 0 metrics across 0 benchmarks",
-        ]
-    )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_have_text(
         "Filter metrics by reference method · None"
@@ -1073,23 +1061,11 @@ def test_reference_selection(ready_page, page_errors):
     page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
         'B1-table-computed-store')).every(row => row.Score === null)""")
     toggle_reference(page, "PBE")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 1 metric across 1 benchmark",
-            "Nonzero weight: 1 metric across 1 benchmark",
-        ]
-    )
     page.locator("#reference-apply").click()
     score(page, "summary-table", 0.8)
     score(page, "test-suite-summary-table", 0.8)
     stored_score(page, "B1-table", 0.8)
     toggle_reference(page, "r²SCAN")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 3 metrics across 2 benchmarks",
-            "Nonzero weight: 3 metrics across 2 benchmarks",
-        ]
-    )
     page.locator("#reference-apply").click()
     score(page, "summary-table", 0.775)
     page.get_by_text("Weight presets", exact=True).click()
@@ -1105,12 +1081,6 @@ def test_reference_selection(ready_page, page_errors):
     picker.click()
     page.get_by_role("button", name="Select All", exact=True).click()
     page.keyboard.press("Escape")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 6 metrics across 3 benchmarks",
-            "Nonzero weight: 6 metrics across 3 benchmarks",
-        ]
-    )
     page.locator("#reference-apply").click()
     expect(page.locator("#reference-summary")).to_have_text(
         "Filter metrics by reference method"
@@ -1120,25 +1090,22 @@ def test_reference_selection(ready_page, page_errors):
     score(page, "summary-table", 0.6875)
 
 
-def test_reference_counts_follow_weight_edits(ready_page, page_errors):
+def test_reference_counts_include_zero_weights(ready_page, page_errors):
     """Zero weights count as matches but do not contribute to benchmark scores."""
     page = ready_page
     visit(page, "/category/alpha")
     edit(page, "B1-table-M1-input", 0)
     score(page, "B1-table", 0.2)
     page.locator("#reference-summary").click()
+    expect(page.locator(".mlpeg-reference-footer span")).to_have_text(
+        "Numbers in brackets show the metric count per method."
+    )
     page.locator("#reference-picker").click()
     expect(page.get_by_role("option", name="PBE (1)", exact=True)).to_be_visible()
     expect(page.get_by_role("option", name="r²SCAN (2)", exact=True)).to_be_visible()
     page.get_by_role("button", name="Deselect All", exact=True).click()
     page.keyboard.press("Escape")
     toggle_reference(page, "PBE")
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 1 metric across 1 benchmark",
-            "Nonzero weight: 0 metrics across 0 benchmarks",
-        ]
-    )
     expect(page.locator("#B1-table-M2-reference-note")).to_be_hidden()
     page.locator("#reference-apply").click()
     expect(page.locator("#B1-table-M2-reference-note")).to_be_visible()
@@ -1146,9 +1113,4 @@ def test_reference_counts_follow_weight_edits(ready_page, page_errors):
     expect(page.locator("#B1-table-M1-input")).to_have_value("0")
     expect(page.locator("#B1-table-M2-input")).to_have_value("1")
     edit(page, "B1-table-M1-input", 2)
-    expect(page.locator("#reference-preview > div")).to_have_text(
-        [
-            "Matching: 1 metric across 1 benchmark",
-            "Nonzero weight: 1 metric across 1 benchmark",
-        ]
-    )
+    score(page, "B1-table", 0.8)

@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
-from dash import Input, Output, State, callback, clientside_callback
+from dash import Input, Output, State, clientside_callback
 from dash.dcc import Dropdown
 from dash.html import Button, Details, Div, Label, Span, Summary
 
@@ -73,7 +73,7 @@ def reference_weights(
 
 def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> Details:
     """
-    Build the reference picker and preview coverage in the loaded benchmarks.
+    Build the reference picker with metric counts for each method.
 
     Parameters
     ----------
@@ -85,21 +85,19 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
     Returns
     -------
     Details
-        Reference picker and coverage preview.
+        Reference picker and apply button.
     """
-    groups: list[dict[str, str]] = []
+    totals: Counter[str] = Counter()
     labels: dict[str, set[str]] = {}
     for app in apps.values():
-        benchmark = {}
         levels = app.table.metric_levels_of_theory
         for metric in app.metrics:
             level = levels.get(metric)
             group = reference_group(level)
-            benchmark[metric] = group
+            totals[group] += 1
             labels.setdefault(group, set()).add(
                 _REFERENCE_DESCRIPTIONS.get(group, level)
             )
-        groups.append(benchmark)
 
     by_family = {family: [] for family in (*REFERENCE_CATEGORIES, "Unspecified")}
     for group in sorted(labels, key=str.casefold):
@@ -109,8 +107,6 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             else reference_category(group) or "Other references"
         )
         by_family[family].append(group)
-
-    totals = Counter(group for benchmark in groups for group in benchmark.values())
 
     options = [
         {
@@ -131,82 +127,6 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
         for family, methods in by_family.items()
         for group in methods
     ]
-
-    def active_groups(weights):
-        """
-        Keep default and custom weights independent of the pending selection.
-
-        Parameters
-        ----------
-        weights
-            Metric weights for each benchmark in app order.
-
-        Returns
-        -------
-        list[list[str]]
-            Reference groups for nonzero metrics, one list per benchmark.
-        """
-        return [
-            [
-                group
-                for metric, group in benchmark.items()
-                if (stored or {}).get(metric, 1) != 0
-            ]
-            for benchmark, stored in zip(groups, weights, strict=True)
-        ]
-
-    @callback(
-        Output("reference-preview", "children"),
-        inputs=[
-            Input("reference-picker", "value"),
-            [Input(f"{app.table_id}-weight-store", "data") for app in apps.values()],
-        ],
-    )
-    def preview(selected, weights):
-        """
-        Count matching and nonzero metrics, counting each benchmark once.
-
-        Parameters
-        ----------
-        selected
-            Methods currently ticked in the picker.
-        weights
-            Current metric weight stores in app order.
-
-        Returns
-        -------
-        list
-            Coverage for the pending selection.
-        """
-        included = set(selected or [])
-        active = active_groups(weights)
-
-        def coverage(rows):
-            """
-            Format the number of metrics and distinct benchmarks selected.
-
-            Parameters
-            ----------
-            rows
-                Reference groups per benchmark, with one entry per metric.
-
-            Returns
-            -------
-            str
-                Counts for the pending selection.
-            """
-            counts = [sum(group in included for group in row) for row in rows]
-            metrics = sum(counts)
-            benchmarks = sum(count > 0 for count in counts)
-            return (
-                f"{metrics} metric{'s' if metrics != 1 else ''} across "
-                f"{benchmarks} benchmark{'s' if benchmarks != 1 else ''}"
-            )
-
-        return [
-            Div(f"Matching: {coverage(row.values() for row in groups)}"),
-            Div(f"Nonzero weight: {coverage(active)}"),
-        ]
 
     clientside_callback(
         """function(clicks, selected, options) {
@@ -248,9 +168,9 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             Div(
                 [
                     Label(
-                        "Select the methods to include in benchmark scores, then "
-                        "click Apply. Saved metric weights stay unchanged. Counts "
-                        "include metrics with zero weight.",
+                        "Choose which reference methods count towards benchmark "
+                        "scores. Your saved weights stay the same.",
+                        className="mlpeg-reference-instructions",
                         htmlFor="reference-picker",
                     ),
                     Dropdown(
@@ -262,8 +182,15 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                         id="reference-picker",
                         placeholder="No reference levels selected",
                     ),
-                    Div(id="reference-preview", **{"aria-live": "polite"}),
-                    Button("Apply", id="reference-apply"),
+                    Div(
+                        [
+                            Span(
+                                "Numbers in brackets show the metric count per method."
+                            ),
+                            Button("Apply", id="reference-apply"),
+                        ],
+                        className="mlpeg-reference-footer",
+                    ),
                 ],
                 style={"padding": "8px 12px"},
             ),

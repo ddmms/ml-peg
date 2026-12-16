@@ -33,10 +33,7 @@ benchmark scores. Under **Adjust scoring**, excluded metrics show
 method preserves any deliberately zero weights.
 
 In the reference picker, ``PBE (5)`` means five metrics use PBE, including
-those with zero weight. The preview shows both the total and the number
-with nonzero metric weights for the selected methods. Each benchmark is
-counted once per row. Category weights and missing model results do not
-affect these counts.
+those with zero weight.
 
 When adding a new method, add its name once under the appropriate category.
 Omit the basis set in the registry. For example, ``CCSD(T)/CBS`` uses the
