@@ -361,25 +361,22 @@ def test_thermodynamic_properties(
     failed_systems = []
 
     for cas in cas_numbers:
-        system_name = {}
-        input_xyz_path = {}
-
-        # reset the temperature for every molecule
-        temp = None
-        # Check files and setup some labels
-        for phase in ["gas", "liq"]:
-            assert cas in config_files[phase], (
-                f"CAS number not available in {phase} database: {cas}"
+        missing = [phase for phase in ("gas", "liq") if cas not in config_files[phase]]
+        if missing:
+            warn(
+                f"Skipping {cas}: missing {', '.join(missing)} configuration",
+                stacklevel=2,
             )
-            input_xyz_path[phase] = config_files[phase][cas]
-            system_name[phase] = input_xyz_path[phase].stem
+            failed_systems.append(cas)
+            continue
 
-            if phase == "liq":  # temperature is stored only in the liquid phase configs
-                temp = float(read(input_xyz_path[phase]).info["exp_temperature"])
-            copy2(input_xyz_path[phase], out_dir / f"{system_name[phase]}.xyz")
+        input_xyz_path = {phase: config_files[phase][cas] for phase in ("gas", "liq")}
+        system_name = {phase: path.stem for phase, path in input_xyz_path.items()}
 
-        if type(temp) is not float:
-            raise ValueError("The temperature has not been assigned.")
+        temp = float(read(input_xyz_path["liq"]).info["exp_temperature"])
+
+        for path in input_xyz_path.values():
+            copy2(path, out_dir / path.name)
 
         # Run the simulations
         for phase in ["gas", "liq"]:

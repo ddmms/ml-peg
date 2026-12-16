@@ -10,6 +10,7 @@ from functools import cache
 from pathlib import Path
 from shutil import copy2
 from typing import Any
+from warnings import warn
 
 import pytest
 
@@ -83,12 +84,9 @@ def stage_precomputed_results(
     Returns
     -------
     bool
-        Whether any precomputed files were staged.
+        Whether both phases were staged successfully.
     """
-    out_dir = OUT_PATH / model_name
-    out_dir.mkdir(exist_ok=True, parents=True)
-
-    staged = False
+    files = []
 
     for phase in ("liq", "gas"):
         label = f"{cas}-{phase}"
@@ -96,20 +94,23 @@ def stage_precomputed_results(
         log_file = logs_path / f"{label}.log"
         xyz_file = config_path / "equilibrated_structures_xyz" / f"{label}.xyz"
 
-        if not log_file.exists():
-            continue
+        files.extend((log_file, xyz_file))
 
-        if not xyz_file.exists():
-            raise FileNotFoundError(
-                f"No XYZ configuration found for {label}: {xyz_file}"
-            )
+    missing = [path.name for path in files if not path.is_file()]
+    if missing:
+        warn(
+            f"Skipping {model_name}, {cas}: missing {', '.join(missing)}",
+            stacklevel=2,
+        )
+        return False
 
-        copy2(log_file, out_dir / log_file.name)
-        copy2(xyz_file, out_dir / xyz_file.name)
+    out_dir = OUT_PATH / model_name
+    out_dir.mkdir(exist_ok=True, parents=True)
 
-        staged = True
+    for path in files:
+        copy2(path, out_dir / path.name)
 
-    return staged
+    return True
 
 
 @pytest.mark.parametrize("mlip", MODELS.items())
