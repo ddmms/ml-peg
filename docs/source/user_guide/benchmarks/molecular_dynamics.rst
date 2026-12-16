@@ -41,6 +41,73 @@ Reference data:
 * Experimental
 
 
+Thermodynamic properties
+========================
+
+Summary
+-------
+
+Performance in predicting the thermodynamic properties of 146 organic
+liquids from the
+`Virtual Chemistry database <https://www.virtualchemistry.org/>`.
+The dataset covers a range of chemical functional groups, molecular
+sizes and intermolecular interactions.
+
+Liquid-phase simulations are performed in the NPT ensemble, while
+isolated molecules are simulated in the NVT ensemble.
+
+The benchmark is available in two variants: one performing molecular
+dynamics simulations and one analysing precomputed simulation results.
+Both variants use the same analysis procedure and experimental
+reference data.
+
+Metrics
+-------
+
+The following thermodynamic properties are compared against experimental
+reference values:
+
+1. Liquid density
+2. Enthalpy of vaporisation
+3. Isothermal compressibility
+4. Isobaric thermal expansion coefficient
+
+The density is obtained from the average instantaneous density.
+The enthalpy of vaporisation is calculated from the difference between
+gas- and liquid-phase energies, including the pressure-volume
+contributions and assuming ideal-gas behaviour.
+
+The isothermal compressibility and thermal expansion coefficient are
+obtained from equilibrium fluctuations in the NPT ensemble.
+
+For each property, two metrics are reported:
+
+* Mean absolute error (MAE).
+* Mean absolute z error (MAZE), calculated by normalising each absolute
+  error by the corresponding standard error of the simulation estimate
+  before averaging over the systems.
+
+Statistical uncertainties are estimated using block analysis.
+
+Benchmark speed
+---------------
+
+Very slow for molecular dynamics simulations.
+The precomputed variant requires no additional molecular dynamics
+simulations.
+
+Data availability
+-----------------
+
+Input structures and reference data:
+
+* Caleman et al., Force Field Benchmark of Organic Liquids: Density,
+  Enthalpy of Vaporization, Heat Capacities, Surface Tension, Isothermal
+  Compressibility, Volumetric Expansion Coefficient, and Dielectric
+  Constant. J. Chem. Theory Comput. 8, 61–74 (2012).
+  https://doi.org/10.1021/ct200731v
+
+
 Polymer densities
 =================
 
@@ -80,6 +147,7 @@ Reference data:
 * Simm et al., SimPoly: Simulation of Polymers with Machine Learning Force
   Fields Derived from First Principles. arXiv:2510.13696 [physics.comp-ph]
 * Experimental
+
 
 
 Water density
