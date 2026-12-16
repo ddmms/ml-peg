@@ -38,8 +38,7 @@ def density(
     stderr
         Standard error in g/L.
     """
-    if teq > 0:
-        values = values[teq:]
+    values = values[teq:]
     return block_estimate(values, block_size=block_size)
 
 
@@ -67,8 +66,7 @@ def volume(
     stderr
         Standard error in A^3.
     """
-    if teq > 0:
-        values = values[teq:]
+    values = values[teq:]
     return block_estimate(values, block_size=block_size)
 
 
@@ -111,10 +109,9 @@ def heat_capacity_cp(
     stderr
         Standard error in J/mol/K.
     """
-    if teq > 0:
-        pot_energy = pot_energy[teq:]
-        kin_energy = kin_energy[teq:]
-        volume = volume[teq:]
+    pot_energy = pot_energy[teq:]
+    kin_energy = kin_energy[teq:]
+    volume = volume[teq:]
     enthalpy = (
         np.asarray(pot_energy)
         + np.asarray(kin_energy)
@@ -157,8 +154,7 @@ def isothermal_compressibility(
     stderr
         Standard error in GPa^-1.
     """
-    if teq > 0:
-        volume = volume[teq:]
+    volume = volume[teq:]
     return block_estimate(
         volume,
         block_size=block_size,
@@ -206,10 +202,9 @@ def thermal_expansion(
     stderr
         Standard error in 1e-3 K^-1.
     """
-    if teq > 0:
-        pot_energy = pot_energy[teq:]
-        kin_energy = kin_energy[teq:]
-        volume = volume[teq:]
+    pot_energy = pot_energy[teq:]
+    kin_energy = kin_energy[teq:]
+    volume = volume[teq:]
     enthalpy = (
         np.asarray(pot_energy)
         + np.asarray(kin_energy)
@@ -234,6 +229,7 @@ def evaporation_enthalpy(
     n_molecules: int,
     block_size: int,
     teq: int,
+    teq_gas: int | None = None,
 ) -> tuple[float, float]:
     """
     Compute evaporation enthalpy and its standard error.
@@ -260,7 +256,10 @@ def evaporation_enthalpy(
     block_size
         Number of samples in each block.
     teq
-        Equilibration frame.
+        Equilibration frame for the liquid phase.
+    teq_gas
+        Equilibration frame for the gas phase (defaults
+        to the liquid phase one if set to None).
 
     Returns
     -------
@@ -269,10 +268,12 @@ def evaporation_enthalpy(
     stderr
         Standard error in kJ/mol.
     """
-    if teq > 0:
-        liquid_pot_energy = liquid_pot_energy[teq:]
-        gas_pot_energy = gas_pot_energy[teq:]
-        liquid_volume = liquid_volume[teq:]
+    if teq_gas is None:
+        teq_gas = teq
+
+    liquid_pot_energy = liquid_pot_energy[teq:]
+    liquid_volume = liquid_volume[teq:]
+    gas_pot_energy = gas_pot_energy[teq:]
 
     liquid_mean, liquid_stderr = block_estimate(
         liquid_pot_energy + pressure * units.bar * liquid_volume,

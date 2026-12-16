@@ -200,7 +200,7 @@ def analyse_liquid(
 
     gas_values, gas_units = read_properties_from_log(
         log_file_gas,
-        ["Epot"],
+        ["t", "Epot"],
     )
 
     if not liq_values["t"].size:
@@ -224,7 +224,11 @@ def analyse_liquid(
     else:
         teq_ps = equil_time_ps
 
-    teq = int(np.argwhere(time_series >= teq_ps)[0, 0])
+    teq = int(np.searchsorted(time_series, teq_ps))
+    teq_gas = int(np.searchsorted(gas_values["t"], teq_ps))
+
+    if teq >= len(time_series) or teq_gas >= len(gas_values["t"]):
+        raise ValueError("No samples remain after equilibration.")
 
     return {
         "density": density(
@@ -241,6 +245,7 @@ def analyse_liquid(
             n_molecules=n_molecules,
             block_size=block_size,
             teq=teq,
+            teq_gas=teq_gas,
         ),
         "compressibility": isothermal_compressibility(
             volume_series,
