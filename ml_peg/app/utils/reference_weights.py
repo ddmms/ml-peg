@@ -184,11 +184,20 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             Div(
                 [
                     Store(id="reference-applied-methods"),
-                    Label(
-                        "Choose which reference methods count towards benchmark "
-                        "scores. Your saved weights stay the same.",
+                    Div(
+                        [
+                            Button(
+                                "Apply",
+                                id="reference-apply",
+                                className="mlpeg-filter-apply",
+                            ),
+                            Label(
+                                "Choose which reference methods count towards "
+                                "benchmark scores. Your saved weights stay the same.",
+                                htmlFor="reference-picker",
+                            ),
+                        ],
                         className="mlpeg-reference-instructions",
-                        htmlFor="reference-picker",
                     ),
                     Dropdown(
                         options=options,
@@ -200,16 +209,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                         placeholder="No reference levels selected",
                     ),
                     Div(
-                        [
-                            Button(
-                                "Apply",
-                                id="reference-apply",
-                                className="mlpeg-filter-apply",
-                            ),
-                            Span(
-                                "Numbers in brackets show the metric count per method."
-                            ),
-                        ],
+                        "Numbers in brackets show the metric count per method.",
                         className="mlpeg-reference-footer",
                     ),
                 ],

@@ -957,10 +957,14 @@ def test_reference_apply_pending(ready_page, page_errors):
     page.locator("#reference-summary").click()
     button = page.locator("#reference-apply")
     expect(button).to_have_text("Apply")
-    assert (
-        button.bounding_box()["x"]
-        < page.locator(".mlpeg-reference-footer span").bounding_box()["x"]
-    )
+    picker = page.locator("#reference-picker")
+    box = button.bounding_box()
+    assert box["y"] + box["height"] <= picker.bounding_box()["y"]
+    picker.click()
+    expect(page.locator(".dash-dropdown-search:visible")).to_be_visible()
+    button.hover()
+    page.keyboard.press("Escape")
+    picker.hover()
     background = button.evaluate("el => getComputedStyle(el).backgroundColor")
     button.hover()
     expect(button).not_to_have_css("background-color", background)
@@ -1122,7 +1126,7 @@ def test_reference_counts_include_zero_weights(ready_page, page_errors):
     edit(page, "B1-table-M1-input", 0)
     score(page, "B1-table", 0.2)
     page.locator("#reference-summary").click()
-    expect(page.locator(".mlpeg-reference-footer span")).to_have_text(
+    expect(page.locator(".mlpeg-reference-footer")).to_have_text(
         "Numbers in brackets show the metric count per method."
     )
     page.locator("#reference-picker").click()
