@@ -6,8 +6,9 @@ frozen at their geometry in the complex. Relative energies: E_rel = E(conformer)
 E(reference conformer) of the same group. The reference conformers themselves are not
 scored. A point whose energies are not all available is NaN for that model.
 
-The points, their references and the frames each needs are taken from the input data.
-The mock outputs must hold every one of those frames, or the analysis is skipped, so
+The points, their references and the frames each needs are read from the outputs of
+the mock calculation, which also record the number of points in each subset and of
+fragments in each complex. If a frame is missing from them, the analysis is skipped, so
 an incomplete reference calculation is never scored over fewer points. Only models
 whose calculations completed are scored, and an output file that cannot be read makes
 that model's subset NaN rather than stopping the analysis.
@@ -27,7 +28,6 @@ from warnings import warn
 from ase import units
 from ase.io import read
 import numpy as np
-import pandas as pd
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
@@ -40,9 +40,6 @@ from ml_peg.analysis.utils.utils import (
 )
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
-from ml_peg.calcs.biomolecules.nucleic_acids_qm import (
-    calc_nucleic_acids_qm as calc_module,
-)
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -87,10 +84,6 @@ METRIC_SETS = {
 # Subsets of relative (conformational) energies; the others are interaction energies
 RELATIVE_SUBSETS = ("sugar_pucker", "backbone")
 
-# File in the input data with the level of theory of each point's reference
-LEVELS_FILENAME = "reference_points.csv"
-LEVEL_COLUMN = "level_of_theory"
-
 
 def read_subset(model_name: str, subset: str) -> dict[str, dict]:
     """
@@ -126,36 +119,6 @@ def read_subset(model_name: str, subset: str) -> dict[str, dict]:
     return dict(points)
 
 
-def load_inputs() -> tuple[dict[str, dict[str, dict]], dict[str, str]]:
-    """
-    Read the input data: every frame each point needs, and the references.
-
-    The input archive is the one the calculation downloaded, so it is read from the
-    ml-peg cache.
-
-    Returns
-    -------
-    tuple[dict[str, dict[str, dict]], dict[str, str]]
-        For each subset, the info of its input frames grouped by point and role; and
-        the level of theory of the reference of each point.
-    """
-    data_dir = (
-        calc_module.download_s3_data(
-            key=calc_module.DATA_KEY, filename=calc_module.DATA_FILENAME
-        )
-        / calc_module.DATA_DIRNAME
-    )
-    inputs = {subset: defaultdict(dict) for subset in SUBSETS}
-    for subset, frames in calc_module.load_frames(data_dir).items():
-        for atoms in frames:
-            inputs[subset][atoms.info["point_id"]][atoms.info["role"]] = atoms.info
-    levels = pd.read_csv(data_dir / LEVELS_FILENAME, usecols=["point_id", LEVEL_COLUMN])
-    return (
-        {subset: dict(points) for subset, points in inputs.items()},
-        dict(zip(levels.point_id, levels[LEVEL_COLUMN], strict=True)),
-    )
-
-
 def is_mp2_only(level: str) -> bool:
     """
     Check whether a reference is MP2 without a CCSD(T) correction.
@@ -163,7 +126,7 @@ def is_mp2_only(level: str) -> bool:
     Parameters
     ----------
     level
-        Level of theory of the reference, as given in the input data.
+        Level of theory of the reference, as recorded in the outputs.
 
     Returns
     -------
@@ -174,52 +137,69 @@ def is_mp2_only(level: str) -> bool:
     return level.startswith("MP2") and "+dCCSD(T)" not in level.replace(" ", "")
 
 
-def check_references(inputs: dict[str, dict[str, dict]]) -> None:
+def read_references() -> dict[str, dict[str, dict]]:
     """
-    Check that the mock outputs hold every frame of the input data.
+    Read the reference outputs and check that they hold every frame.
 
-    The run log of the mock calculation is checked by ``reference_path``; this also
-    catches frames missing from a file it calls complete. Skips the analysis if any
-    frame is missing or a file cannot be read.
+    Every frame records the number of points in its subset, and every complex its
+    number of fragments, so a point, fragment or reference conformer missing from the
+    mock outputs is found without the input data. Skips the analysis if any is missing
+    or a file cannot be read.
 
-    Parameters
-    ----------
-    inputs
-        Input frames of each subset, grouped by point and role.
+    Returns
+    -------
+    dict[str, dict[str, dict]]
+        For each subset, the info of its reference frames grouped by point and role.
     """
-    for subset, points in inputs.items():
-        expected = {(pid, role) for pid, roles in points.items() for role in roles}
+    references = {}
+    for subset in SUBSETS:
         path = REF_PATH / f"{subset}.xyz"
         try:
-            found = {
-                (atoms.info["point_id"], atoms.info["role"])
-                for atoms in read(path, index=":")
-            }
+            frames = read(path, index=":")
         except Exception as exc:
             pytest.skip(
                 f"Cannot read {path} ({exc}). Please re-run mock calculation.",
                 allow_module_level=True,
             )
-        if missing := expected - found:
+        points = defaultdict(dict)
+        for atoms in frames:
+            points[atoms.info["point_id"]][atoms.info["role"]] = atoms.info
+
+        missing = []
+        expected = {int(atoms.info["n_points"]) for atoms in frames}
+        if expected != {len(points)}:
+            missing.append(f"{max(expected) - len(points)} points")
+        for point_id, roles in points.items():
+            if "complex" in roles:
+                n_fragments = int(roles["complex"]["n_fragments"])
+                found = [role for role in roles if role.startswith("fragment")]
+                if len(found) != n_fragments:
+                    missing.append(f"fragments of {point_id}")
+            elif "conformer" in roles:
+                zero = roles["conformer"]["reference_conformer"]
+                if "conformer" not in points.get(zero, {}):
+                    missing.append(f"reference conformer {zero}")
+            else:
+                missing.append(f"complex or conformer of {point_id}")
+        if missing:
             pytest.skip(
-                f"{len(missing)} frames of {subset} are missing from {path}, e.g. "
-                f"{sorted(missing)[0]}. Please re-run mock calculation.",
+                f"{path} is missing {', '.join(missing[:3])}"
+                f"{' and more' if len(missing) > 3 else ''}. "
+                "Please re-run mock calculation.",
                 allow_module_level=True,
             )
+        references[subset] = dict(points)
+    return references
 
 
-def get_points(
-    points_info: dict[str, dict], levels: dict[str, str], references: str | None
-) -> list[dict]:
+def get_points(points_info: dict[str, dict], references: str | None) -> list[dict]:
     """
     Get the scored points of a metric set, with their reference values.
 
     Parameters
     ----------
     points_info
-        Input frames of the subset, grouped by point and role.
-    levels
-        Level of theory of the reference of each point.
+        Reference frames of the subset, grouped by point and role.
     references
         "mp2" for only the points with MP2 references, "high" for all others, or
         None for every point.
@@ -241,7 +221,7 @@ def get_points(
         if main["kind"] == "relative" and reference_conformer == point_id:
             continue
         if references is not None and (references == "mp2") != is_mp2_only(
-            levels[point_id]
+            main["level_of_theory"]
         ):
             continue
         points.append(
@@ -261,12 +241,11 @@ def get_points(
 # Skips the analysis if the mock calculation is missing, did not complete, or is stale
 REF_PATH = reference_path(CALC_PATH)
 
-# Points and their hover labels, read once from the input data, after checking that
-# the mock outputs hold every frame
-INPUTS, LEVELS = load_inputs()
-check_references(INPUTS)
+# Points and their hover labels, read once from the mock outputs, after checking that
+# they hold every frame
+REFERENCES = read_references()
 POINTS = {
-    key: get_points(INPUTS[subset], LEVELS, references)
+    key: get_points(REFERENCES[subset], references)
     for key, (subset, _, references) in METRIC_SETS.items()
 }
 LABELS = {

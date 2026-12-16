@@ -10,11 +10,16 @@ its fragments, frozen at their geometry in the complex, for interaction energies
 conformer and the zero-energy conformer of its group for relative energies. This
 script only calculates the energy of every frame. Interaction and relative energies
 are formed in the analysis.
+
+So that the analysis needs only the outputs of the mock calculation, each output frame
+also records what the analysis checks and groups by: the number of points in its subset,
+the number of fragments of each complex, and the level of theory of each reference.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
+import csv
 from pathlib import Path
 from typing import Any
 from warnings import warn
@@ -33,8 +38,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
-# Bumped when a change here would change the results produced
-CALC_VERSION = 1
+# Bumped when a change here would change the results produced (2: outputs record
+# n_points, n_fragments and level_of_theory, which the analysis reads)
+CALC_VERSION = 2
 
 # Location of the input archive in the ml-peg S3 bucket, and its layout once
 # extracted: nucleic_acids_qm/nucleic_acids_qm.extxyz
@@ -42,6 +48,26 @@ DATA_KEY = "inputs/biomolecules/nucleic_acids_qm/nucleic_acids_qm.zip"
 DATA_FILENAME = "nucleic_acids_qm.zip"
 DATA_DIRNAME = "nucleic_acids_qm"
 STRUCTS_FILENAME = "nucleic_acids_qm.extxyz"
+# Per-point table in the archive, with the level of theory of each reference
+LEVELS_FILENAME = "reference_points.csv"
+
+
+def read_levels(data_dir: Path) -> dict[str, str]:
+    """
+    Read the level of theory of the reference of each point.
+
+    Parameters
+    ----------
+    data_dir
+        Directory containing the extracted dataset.
+
+    Returns
+    -------
+    dict[str, str]
+        Level of theory, by point ID.
+    """
+    with open(data_dir / LEVELS_FILENAME, encoding="utf8", newline="") as file:
+        return {row["point_id"]: row["level_of_theory"] for row in csv.DictReader(file)}
 
 
 def load_frames(data_dir: Path) -> dict[str, list[Atoms]]:
@@ -56,8 +82,12 @@ def load_frames(data_dir: Path) -> dict[str, list[Atoms]]:
     Returns
     -------
     dict[str, list[Atoms]]
-        Frames of each subset, in file order, with integer charge and spin set.
+        Frames of each subset, in file order, with integer charge and spin set. Each
+        frame also has ``n_points`` (points in its subset); complexes have
+        ``n_fragments``, and complexes and conformers ``level_of_theory`` of their
+        reference.
     """
+    levels = read_levels(data_dir)
     frames = defaultdict(list)
     for atoms in read(data_dir / STRUCTS_FILENAME, index=":"):
         # Charge and spin (multiplicity) are read from the comment line as numpy
@@ -65,6 +95,20 @@ def load_frames(data_dir: Path) -> dict[str, list[Atoms]]:
         atoms.info["charge"] = int(atoms.info["charge"])
         atoms.info["spin"] = int(atoms.info["spin"])
         frames[atoms.info["subset"]].append(atoms)
+
+    for subset_frames in frames.values():
+        n_points = len({atoms.info["point_id"] for atoms in subset_frames})
+        n_fragments = Counter(
+            atoms.info["point_id"]
+            for atoms in subset_frames
+            if atoms.info["role"].startswith("fragment")
+        )
+        for atoms in subset_frames:
+            atoms.info["n_points"] = n_points
+            if atoms.info["role"] == "complex":
+                atoms.info["n_fragments"] = n_fragments[atoms.info["point_id"]]
+            if atoms.info["role"] in ("complex", "conformer"):
+                atoms.info["level_of_theory"] = levels[atoms.info["point_id"]]
     return dict(frames)
 
 

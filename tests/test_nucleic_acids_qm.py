@@ -509,6 +509,23 @@ def import_analysis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleTy
     """
     monkeypatch.setattr("ml_peg.calcs.CALCS_ROOT", tmp_path / "calcs")
     monkeypatch.setattr("ml_peg.app.APP_ROOT", tmp_path / "app")
+
+    # The analysis reads only the calculation outputs, never the input data
+    def no_download(**kwargs):
+        """
+        Fail if the input data is downloaded.
+
+        Parameters
+        ----------
+        **kwargs
+            Arguments of ``download_s3_data``.
+        """
+        raise AssertionError("the analysis must not download the input data")
+
+    monkeypatch.setattr(calc_module, "download_s3_data", no_download)
+    monkeypatch.setattr(
+        "ml_peg.calcs.utils.utils.download_s3_data", no_download, raising=False
+    )
     monkeypatch.delitem(sys.modules, ANALYSIS_MODULE, raising=False)
     return importlib.import_module(ANALYSIS_MODULE)
 
@@ -541,10 +558,22 @@ def test_load_frames_groups_by_subset_with_int_charge(data_dir: Path):
     assert [
         atoms.info["point_id"] for subset in ALL_SUBSETS for atoms in frames[subset]
     ] == expected
-    for subset_frames in frames.values():
+    for subset, subset_frames in frames.items():
+        n_points = len({atoms.info["point_id"] for atoms in subset_frames})
         for atoms in subset_frames:
             assert type(atoms.info["charge"]) is int
             assert type(atoms.info["spin"]) is int
+            # Recorded for the analysis, which reads only the outputs
+            assert atoms.info["n_points"] == n_points
+            point_id, role = atoms.info["point_id"], atoms.info["role"]
+            if role == "complex":
+                assert atoms.info["n_fragments"] == len(
+                    INTERACTION_POINTS[subset][point_id][0]
+                )
+            if role in ("complex", "conformer"):
+                assert atoms.info["level_of_theory"] == LEVELS.get(
+                    point_id, DEFAULT_LEVEL
+                )
 
 
 def test_calc_writes_every_frame_with_energy(calc_outputs: Path):
@@ -731,7 +760,58 @@ def test_incomplete_mock_skips_analysis(
         [atoms for atoms in read(path, ":") if atoms.info["point_id"] != "PP_1"],
         format="extxyz",
     )
-    with pytest.raises(pytest.skip.Exception, match="missing from"):
+    with pytest.raises(pytest.skip.Exception, match="is missing 1 points"):
+        import_analysis(tmp_path, monkeypatch)
+    sys.modules.pop(ANALYSIS_MODULE, None)
+
+
+@pytest.mark.parametrize(
+    "subset, point_id, role, message",
+    [
+        ("base_phosphate", "BPh_2", "fragment_3", "fragments of BPh_2"),
+        ("backbone", "BC_zero", "conformer", "reference conformer BC_zero"),
+    ],
+)
+def test_mock_missing_frame_skips_analysis(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    calc_outputs: Path,
+    subset: str,
+    point_id: str,
+    role: str,
+    message: str,
+):
+    """
+    Test the analysis is skipped if a fragment or zero conformer is missing.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary directory provided by pytest.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    calc_outputs
+        Outputs of the toy models.
+    subset
+        Subset to remove a frame from.
+    point_id
+        Point of the frame.
+    role
+        Role of the frame.
+    message
+        Expected part of the skip message.
+    """
+    path = calc_outputs / "mock" / f"{subset}.xyz"
+    write(
+        path,
+        [
+            atoms
+            for atoms in read(path, ":")
+            if (atoms.info["point_id"], atoms.info["role"]) != (point_id, role)
+        ],
+        format="extxyz",
+    )
+    with pytest.raises(pytest.skip.Exception, match=message):
         import_analysis(tmp_path, monkeypatch)
     sys.modules.pop(ANALYSIS_MODULE, None)
 

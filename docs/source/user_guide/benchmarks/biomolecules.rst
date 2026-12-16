@@ -135,8 +135,28 @@ Input structures and reference data:
 
 Reference data:
 
-* CCSD(T)/CBS or CBS(T) estimates for base stacking, base pairing and most of the
-  backbone; MP2/CBS for 6 backbone points; MP2/aug-cc-pVDZ for 19 base-phosphate
-  points; DSD-BLYP-D3(BJ)/ma-def2-QZVPP for phosphate-pi; MP2/6-311++G(3df,2p) for
-  sugar pucker. The level of each point is given in the data.
+* The base stacking, base pairing, CBS(T) base-phosphate and CBS(T) backbone
+  references are all estimates of CCSD(T)/CBS: MP2 extrapolated to the complete basis
+  set (CBS) limit plus a CCSD(T) - MP2 correction computed in a smaller basis set.
+  They share this class of method, but the basis sets differ between sources:
+
+  * Banáš et al. (base stacking, AT pairing): DF-MP2/CBS (aug-cc-pVDZ/aug-cc-pVTZ) +
+    ΔCCSD(T)/aug-cc-pVDZ (cc-pVDZ on H), counterpoise corrected (CP).
+  * Morgado et al. (uracil dimers): DF-MP2/CBS (aug-cc-pVDZ/aug-cc-pVTZ) +
+    ΔCCSD(T)/6-31+G**, CP.
+  * Jurečka et al. (base pairs): MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ for 3 optimised
+    pairs, aug-cc-pVDZ/aug-cc-pVTZ for 6 experimental geometries) + ΔCCSD(T) in a
+    small basis set, CP.
+  * Kumawat and Sherrill (Hachimoji and natural base pairs): MP2/CBS
+    (aug-cc-pVQZ/aug-cc-pV5Z) + ΔCCSD(T)/aug-cc-pVTZ, CP.
+  * Zgarbová et al. (30 base-phosphate points): RI-MP2/CBS (aug-cc-pVDZ/aug-cc-pVTZ) +
+    ΔCCSD(T)/6-31+G*, CP.
+  * Mládek et al. (backbone): MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ) +
+    ΔCCSD(T)/aug-cc-pVDZ.
+
+* MP2 only: RI-MP2/aug-cc-pVDZ, CP, for 19 base-phosphate points (Zgarbová et al.);
+  MP2/CBS (aug-cc-pVTZ/aug-cc-pVQZ) for 6 DNA backbone points (Mládek et al., 2013).
+* Phosphate-pi: DSD-BLYP-D3(BJ)/ma-def2-QZVPP.
+* Sugar pucker: MP2/6-311++G(3df,2p)//MP2/6-31++G(d,p).
+* The level of theory of every point is given in the data.
 * Structures were checked against the original supporting information.
