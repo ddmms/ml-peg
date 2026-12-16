@@ -1,4 +1,4 @@
-"""Tests for original SO3LR registration and JAX device/precision routing.
+"""Tests for SO3LR registration and JAX device/precision routing.
 
 Prepared with AI assistance; human review is still required before submission.
 """
@@ -273,9 +273,11 @@ def test_so3lr_dtype_override_and_low_precision_preserve_global_x64(backend):
     assert backend.x64
 
 
-@pytest.mark.parametrize("key", ["device", "default_dtype", "dtype", "precision"])
+@pytest.mark.parametrize(
+    "key", ["device", "default_dtype", "dtype", "precision", "head_index"]
+)
 def test_so3lr_configured_kwargs_cannot_override_reserved_arguments(backend, key):
-    """Use registry device/overwrite_dtype and the benchmark's precision request."""
+    """Keep device, dtype and model head under the registry and factory's control."""
     with pytest.raises(ValueError, match="set by ML-PEG"):
         SO3LRCalc(kwargs={key: "wrong"}).get_calculator(precision="high")
 
@@ -330,14 +332,83 @@ def test_so3lr_invalid_precision(backend):
         SO3LRCalc().get_calculator(precision="mixed")
 
 
-def test_so3lr_real_backend_energy_and_forces():
+@pytest.mark.parametrize(
+    ("name", "atoms"),
+    [
+        ("so3lr-v1", molecule("H2O")),
+        ("so3lr-tauri-m-2606", Atoms("Br2", positions=[[0, 0, 0], [2.28, 0, 0]])),
+    ],
+)
+def test_so3lr_real_backend_energy_and_forces(name, atoms):
     """Check the installed backend against the configured kwargs, not a mock."""
     pytest.importorskip("so3lr")
-    calc = load_models("so3lr-v1")["so3lr-v1"].get_calculator(precision="high")
-    atoms = molecule("H2O")
-    atoms.calc = calc
-    assert np.isfinite(atoms.get_potential_energy())
-    assert atoms.get_forces().shape == (3, 3)
+    atoms.calc = load_models(name)[name].get_calculator(precision="high")
+    energy = atoms.get_potential_energy()
+    assert np.isfinite(energy)
+    assert atoms.get_potential_energy(force_consistent=True) == energy
+    forces = atoms.get_forces()
+    assert forces.shape == (len(atoms), 3)
+    assert np.isfinite(forces).all()
+
+
+def test_tauri_recalculates_when_only_charge_changes():
+    """Ionising water at fixed coordinates must invalidate the cached prediction."""
+    pytest.importorskip("so3lr")
+    name = "so3lr-tauri-m-2606"
+    model = load_models(name)[name]
+    water = molecule("H2O")
+    water.calc = model.get_calculator(precision="high")
+    neutral = water.get_potential_energy()
+
+    water.info["charge"] = 1
+    expected = water.copy()
+    expected.calc = copy(water.calc)
+    ionised = expected.get_potential_energy()
+    assert abs(ionised - neutral) > 1e-4
+    assert water.get_potential_energy() == pytest.approx(ionised, abs=1e-8, rel=0)
+
+    del water.info["charge"]
+    assert water.get_potential_energy() == pytest.approx(neutral, abs=1e-8, rel=0)
+
+
+@pytest.mark.parametrize("spin_key", ["multiplicity", "spin"])
+def test_tauri_recalculates_when_only_multiplicity_changes(spin_key):
+    """Use one calculator for both O2 spin states and match the native metadata."""
+    pytest.importorskip("so3lr")
+    name = "so3lr-tauri-m-2606"
+    model = load_models(name)[name]
+    oxygen = molecule("O2")
+    oxygen.calc = model.get_calculator(precision="high")
+    oxygen.info[spin_key] = 1
+    singlet = oxygen.get_potential_energy()
+
+    oxygen.info[spin_key] = 3
+    expected = oxygen.copy()
+    expected.info = {"multiplicity": 3}
+    expected.calc = copy(oxygen.calc)
+    triplet = expected.get_potential_energy()
+    assert abs(triplet - singlet) > 1e-4
+    assert oxygen.get_potential_energy() == pytest.approx(triplet, abs=1e-8, rel=0)
+    assert oxygen.info == {spin_key: 3}
+
+
+def test_so3lr_keeps_cache_for_unchanged_electronic_state(backend):
+    """Explicit multiplicity takes precedence over equivalent or conflicting spin."""
+    oxygen = molecule("O2")
+    oxygen.calc = SO3LRCalc().get_calculator(precision="low")
+    oxygen.info["spin"] = 3
+    energy = oxygen.get_potential_energy()
+    assert backend.evaluations[-1][1].atoms.info["multiplicity"] == 3
+    assert oxygen.info == {"spin": 3}
+
+    oxygen.info.update(charge=0, spin=1, multiplicity=3, label="triplet")
+    assert oxygen.get_potential_energy() == energy
+    assert len(backend.evaluations) == 1
+
+    oxygen.info.update(spin=3, multiplicity=1)
+    oxygen.get_potential_energy()
+    assert len(backend.evaluations) == 2
+    assert backend.evaluations[-1][1].atoms.info["multiplicity"] == 1
 
 
 def _cl2(separation: float, cell: float | None = None) -> Atoms:
@@ -408,12 +479,17 @@ def test_so3lr_accepts_options_forwarded_to_the_backend():
     assert np.isfinite(atoms.get_potential_energy())
 
 
-def test_so3lr_default_registry_and_no_additional_dispersion():
-    """The public entry selects legacy weights and already contains dispersion."""
-    model = load_models("so3lr-v1")["so3lr-v1"]
+@pytest.mark.parametrize(
+    ("name", "checkpoint"),
+    [("so3lr-v1", "so3lr"), ("so3lr-tauri-m-2606", "so3lr-tauri-m-2606")],
+)
+def test_so3lr_default_registry_and_no_additional_dispersion(name, checkpoint):
+    """Each entry selects its own checkpoint and includes dispersion."""
+    model = load_models(name)[name]
     assert isinstance(model, SO3LRCalc)
-    assert model.kwargs["model"] == "so3lr"
+    assert model.kwargs["model"] == checkpoint
     assert model.kwargs["calculate_stress"]
+    assert model.kwargs["neighbor_backend"] == "exact"
     assert model.trained_on_dispersion
     sentinel = object()
     assert model.add_d3_calculator(sentinel) is sentinel

@@ -20,6 +20,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Fixed, non-axis-aligned direction, scanned at several magnitudes (Å).
 # Testing more than one distinguishes "any shift at all breaks it" from "large
 # shifts break it worse", which is not the same thing for every model.

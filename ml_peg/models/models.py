@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from typing import TYPE_CHECKING, Any, Literal, get_args
 from warnings import warn
 
@@ -422,8 +423,12 @@ def _download_nequip_package(url: str) -> str:
     name = hashlib.sha256(url.encode()).hexdigest()[:16]
     path = Path.home() / ".cache" / "ml_peg" / "nequip" / f"{name}.nequip.zip"
     if not path.exists():
-        response = requests.get(url, timeout=60)
-        response.raise_for_status()
+        for attempt in range(3):
+            response = requests.get(url, timeout=60)
+            if response.status_code not in (500, 502, 503, 504) or attempt == 2:
+                response.raise_for_status()
+                break
+            time.sleep(2**attempt)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
             file.write(response.content)
@@ -674,8 +679,12 @@ class SumCalc:
         if not isinstance(calcs, list):
             calcs = [calcs]
 
+        device = getattr(self, "device", None)
+        if isinstance(self, SO3LRCalc) and device and device.partition(":")[0] == "gpu":
+            device = device.replace("gpu", "cuda", 1)
+        device = self.dispersion_kwargs.get("device", device)
         d3_calc = TorchDFTD3Calculator(
-            device=self.dispersion_kwargs.get("device", "cpu"),
+            device=Device.resolve_auto() if device == Device.AUTO else device or "cpu",
             damping=self.dispersion_kwargs.get("damping", "bj"),
             xc=self.dispersion_kwargs.get("xc", "pbe"),
             dtype=getattr(torch, self.dispersion_kwargs.get("dtype", "float32")),
@@ -1363,6 +1372,48 @@ class _SO3LRCalculator(Calculator):
         self.precision = template.precision
         self.dtype = template.dtype
 
+    @staticmethod
+    def _multiplicity(atoms: Atoms) -> int:
+        """
+        Read the native SO3LR field or its ML-PEG alias.
+
+        Parameters
+        ----------
+        atoms
+            Structure carrying the spin metadata.
+
+        Returns
+        -------
+        int
+            Spin multiplicity, defaulting to one.
+        """
+        multiplicity = atoms.info.get("multiplicity", atoms.info.get("spin"))
+        return 1 if multiplicity is None else multiplicity
+
+    def check_state(self, atoms: Atoms, tol: float = 1e-15) -> list[str]:
+        """
+        Include charge and spin multiplicity in ASE's cache checks.
+
+        Parameters
+        ----------
+        atoms
+            Structure and electronic state to compare with the cached state.
+        tol
+            Tolerance for the standard ASE geometry checks.
+
+        Returns
+        -------
+        list of str
+            Names of inputs that have changed.
+        """
+        changes = super().check_state(atoms, tol=tol)
+        if self.atoms is not None:
+            if self.atoms.info.get("charge", 0) != atoms.info.get("charge", 0):
+                changes.append("charge")
+            if self._multiplicity(self.atoms) != self._multiplicity(atoms):
+                changes.append("multiplicity")
+        return changes
+
     def calculate(
         self,
         atoms: Atoms | None = None,
@@ -1411,8 +1462,16 @@ class _SO3LRCalculator(Calculator):
                 backend.spatial_partitioning = None
             self._cells[periodic] = cell
 
-            backend.calculate(atoms, properties, system_changes)
-            self.results = backend.results
+            backend_atoms = atoms
+            if "multiplicity" not in atoms.info and "spin" in atoms.info:
+                # Translate ML-PEG metadata without modifying the caller's atoms.
+                backend_atoms = atoms.copy()
+                backend_atoms.info["multiplicity"] = self._multiplicity(atoms)
+            backend.calculate(backend_atoms, properties, system_changes)
+            self.results = backend.results.copy()
+            if "energy" in self.results:
+                # The force field differentiates the single reported energy.
+                self.results.setdefault("free_energy", self.results["energy"])
 
     def _stale_glp_cache(
         self,
@@ -1550,7 +1609,8 @@ class SO3LRCalc(SumCalc):
             options,
             target,
             self.class_name,
-            reserved=("device", "default_dtype", "dtype", "precision"),
+            # The public factory selects head_index from the checkpoint.
+            reserved=("device", "default_dtype", "dtype", "precision", "head_index"),
         )
         # The pinned GLP backend delays rebuilding with a positive skin but
         # does not add the buffer to its actual neighbour search cutoffs.
