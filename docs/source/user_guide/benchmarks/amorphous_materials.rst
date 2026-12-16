@@ -96,19 +96,23 @@ Metrics and scoring
 
 For each material system :math:`s`, define :math:`e_i=E_i/N_i` for structure
 :math:`i`. With DFT reference values :math:`e_i^{\mathrm{DFT}}` and raw model
-predictions :math:`e_i^{\mathrm{ML}}`, the energy metric is
+predictions :math:`e_i^{\mathrm{ML}}`, fit elemental offsets jointly across all
+934 configurations for each model. The design matrix contains the nine elemental
+atomic fractions; least squares uses equal weight per configuration and
+``rcond=None``. The aligned value is :math:`e_i^{\mathrm{ML}}-X_i b`. No
+intercept or per-system fit is used. The energy metric is
 
 .. math::
 
    R_{E,s} = 100\,
    \frac{\sqrt{\frac{1}{n_s}\sum_i
-   (e_i^{\mathrm{ML}}-e_i^{\mathrm{DFT}})^2}}
+   (e_i^{\mathrm{ML}}-X_i b-e_i^{\mathrm{DFT}})^2}}
    {\operatorname{std}_{\mathrm{pop}}(\{e_i^{\mathrm{DFT}}\})}.
 
-Energy RMSE gives each structure equal weight within its system. Model energies
-are RAW, UNSHIFTED zero-shot predictions: no fitted offset, mean-residual
-subtraction, elemental reference fitting, pseudopotential-offset correction or
-target-domain calibration is applied.
+Energy RMSE gives each structure equal weight within its system. Stored model
+predictions remain raw zero-shot predictions; elemental energy-reference
+alignment is applied during analysis before calculating Energy RelRMSE.
+All 934 finite predictions are required for fitting.
 
 Concatenate and flatten all Cartesian force components within system :math:`s`.
 For the resulting :math:`m_s=3\sum_i N_i` components, the force metric is

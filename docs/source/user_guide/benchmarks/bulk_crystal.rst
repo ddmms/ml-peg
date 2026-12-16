@@ -1106,29 +1106,30 @@ Reference data:
   phonon benchmark database.
 
 
-Elemental TM Vacancy Formation Energies
-=======================================
+Elemental TM Vacancy Formation Enthalpies
+=========================================
 
 Summary
 -------
 
-Performance in predicting vacancy formation energies for 42 fcc or hcp elemental transition metal structures.
+Performance in predicting vacancy formation enthalpies for 42 fcc or hcp elemental transition metal structures.
 
 Metrics
 -------
 
 1. MAE
 
-Mean absolute error (MAE) between predicted and reference (PBE) vacancy formation energies values.
+Mean absolute error (MAE) between predicted and reference (PBE) vacancy formation enthalpy values.
 
-For each elemental transition metal structure, the vacancy formation enthalpy is determined by evaluating the total energy of the cell containing the monovacancy and evaluating the total energy of the undefected cell and comparing these. Note: the undefected cell energy is scaled by a fraction in order to conserve the appropriate number of atoms.
+For each elemental transition metal structure, the vacancy formation enthalpy is determined by evaluating the total energies of the cell containing the monovacancy and the undefected cell, and then comparing these. In order to conserve the number of atoms, the undefected cell energy is scaled by an appropriate fraction.
 
-From the reference paper providing the structures, the elemental transition metals are a subset. Note:
-    * For magnetic structures, the reference spin-polarized calculations only is used.
-    * Unstable element-structure combinations are not included.
+From the reference paper providing the structures, it is important to note that:
+
+* Unstable element-structure combinations are not included in this test.
+* For magnetic structures, only the spin-polarized reference calculations are used in this test.
 
 Benchmark speed
-------------------
+---------------
 
 Fast: tests are likely to take a couple of minutes to run on CPU.
 

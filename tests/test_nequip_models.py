@@ -15,6 +15,7 @@ from ase.build import bulk
 from ase.data import chemical_symbols
 import numpy as np
 import pytest
+import requests
 import yaml
 
 from ml_peg.models import models
@@ -53,6 +54,32 @@ def test_nequip_registry_records_package_elements():
         datasets = REGISTRY[name]["datasets"]
         supported = set().union(*(coverage[key]["supported"] for key in datasets))
         assert supported == OAM_ELEMENTS
+
+
+@pytest.mark.parametrize("statuses", [(500, 200), (503, 503, 503), (404,)])
+def test_nequip_download_retries_server_errors(monkeypatch, tmp_path, statuses):
+    """Transient failures retry, and only successful downloads enter the cache."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(models.time, "sleep", lambda _: None)
+    remaining = list(statuses)
+
+    def get(url, timeout):
+        response = requests.Response()
+        response.status_code = remaining.pop(0)
+        response._content = b"package"
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    url = "https://example.org/model.nequip.zip"
+    if statuses[-1] == 200:
+        path = models._download_nequip_package(url)
+        assert Path(path).read_bytes() == b"package"
+        assert models._download_nequip_package(url) == path
+    else:
+        with pytest.raises(requests.HTTPError):
+            models._download_nequip_package(url)
+        assert not list(tmp_path.rglob("*.nequip.zip"))
+    assert remaining == []
 
 
 def test_compile_caches_by_package_and_thread_count(monkeypatch, tmp_path):

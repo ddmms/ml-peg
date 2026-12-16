@@ -1,4 +1,4 @@
-"""Test pinned AM26 retrieval and public metadata without network or disk writes."""
+"""Test pinned AM26 retrieval and public metadata without network access."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import ast
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
+from zipfile import ZipFile
 
 import pytest
 from requests import HTTPError
-from test_am26_analysis import memory_files as memory_files
 from test_am26_analysis import reference_frames as reference_frames
 from test_am26_analysis import xyz_bytes
 import yaml
@@ -28,9 +28,9 @@ DOC_PATH = ROOT / "docs/source/user_guide/benchmarks/amorphous_materials.rst"
 
 
 @pytest.fixture
-def cached_reference(memory_files, reference_frames, monkeypatch):
+def cached_reference(tmp_path, reference_frames, monkeypatch):
     """Exercise the existing downloader/cache with synthetic response bytes."""
-    root, files = memory_files
+    root = tmp_path
     payload = xyz_bytes(reference_frames)
     monkeypatch.delenv(data.DATA_PATH_ENV, raising=False)
     monkeypatch.setattr(data, "REFERENCE_SHA256", sha256(payload).hexdigest())
@@ -38,7 +38,7 @@ def cached_reference(memory_files, reference_frames, monkeypatch):
     response = Mock(content=payload)
     getter = Mock(return_value=response)
     monkeypatch.setattr(download_utils.requests, "get", getter)
-    return root, files, payload, getter
+    return root, payload, getter
 
 
 def test_production_identity_is_immutable():
@@ -56,27 +56,30 @@ def test_production_identity_is_immutable():
 
 def test_existing_github_helper_caches_and_accepts_correct_checksum(cached_reference):
     """Only the helper's cache receives synthetic bytes; repeat calls reuse it."""
-    root, files, payload, getter = cached_reference
+    root, payload, getter = cached_reference
     path = data.get_reference_path()
     assert path == root / "cache/am26.extxyz"
-    assert files == {path: payload}
+    assert path.read_bytes() == payload
     assert data.get_reference_path() == path
-    getter.assert_called_once_with(f"{data.REFERENCE_URI}/am26.extxyz")
+    getter.assert_called_once_with(
+        f"{data.REFERENCE_URI}/am26.extxyz", timeout=(10, 120)
+    )
     getter.return_value.raise_for_status.assert_called_once()
 
 
 @pytest.mark.parametrize("cached", [False, True])
 def test_wrong_download_or_cache_checksum_is_rejected(cached_reference, cached):
     """Reject bad bytes without deleting, accepting or overwriting the file."""
-    root, files, _, getter = cached_reference
+    root, _, getter = cached_reference
     path = root / "cache/am26.extxyz"
     if cached:
-        files[path] = b"invalid reference"
+        path.parent.mkdir()
+        path.write_bytes(b"invalid reference")
     else:
         getter.return_value.content = b"invalid reference"
     with pytest.raises(ValueError, match="AM26 SHA-256 mismatch.*expected.*found"):
         data.get_reference_path()
-    assert files[path] == b"invalid reference"
+    assert path.read_bytes() == b"invalid reference"
     if cached:
         getter.assert_not_called()
 
@@ -86,25 +89,27 @@ def test_local_reference_is_read_in_place_without_network(
     cached_reference, monkeypatch, selection
 ):
     """Local development reads a supplied file with no cache or source-tree copy."""
-    root, files, payload, getter = cached_reference
+    root, payload, getter = cached_reference
     path = root / "author-checkout/data/am26.extxyz"
-    files[path] = payload
-    before = files.copy()
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
     if selection == "environment":
         monkeypatch.setenv(data.DATA_PATH_ENV, str(path))
         result = data.get_reference_path()
     else:
         result = data.get_reference_path(path)
     assert result == path
-    assert files == before
+    assert path.read_bytes() == payload
+    assert not (root / "cache").exists()
     getter.assert_not_called()
 
 
 def test_explicit_local_argument_takes_precedence(cached_reference, monkeypatch):
     """A supplied Python path overrides an unrelated environment selection."""
-    root, files, payload, getter = cached_reference
+    root, payload, getter = cached_reference
     path = root / "author-checkout/data/am26.extxyz"
-    files[path] = payload
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
     monkeypatch.setenv(data.DATA_PATH_ENV, str(root / "missing.extxyz"))
     assert data.get_reference_path(path) == path
     getter.assert_not_called()
@@ -112,18 +117,19 @@ def test_explicit_local_argument_takes_precedence(cached_reference, monkeypatch)
 
 def test_invalid_local_reference_never_falls_back_to_download(cached_reference):
     """A wrong local checksum is a clear error, never a silent data substitution."""
-    root, files, _, getter = cached_reference
+    root, _, getter = cached_reference
     path = root / "author-checkout/data/am26.extxyz"
-    files[path] = b"wrong local file"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"wrong local file")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         data.get_reference_path(path)
     getter.assert_not_called()
-    assert files[path] == b"wrong local file"
+    assert path.read_bytes() == b"wrong local file"
 
 
 def test_missing_local_reference_never_falls_back_to_download(cached_reference):
     """A missing explicit path remains a local file error."""
-    root, _, _, getter = cached_reference
+    root, _, getter = cached_reference
     with pytest.raises(FileNotFoundError):
         data.get_reference_path(root / "missing.extxyz")
     getter.assert_not_called()
@@ -131,31 +137,30 @@ def test_missing_local_reference_never_falls_back_to_download(cached_reference):
 
 def test_http_error_does_not_create_cache_entry(cached_reference):
     """Use the existing helper's HTTP failure rather than manufacturing success."""
-    _, files, _, getter = cached_reference
+    root, _, getter = cached_reference
     getter.return_value.raise_for_status.side_effect = HTTPError("synthetic 404")
     with pytest.raises(HTTPError, match="synthetic 404"):
         data.get_reference_path()
-    assert not files
+    assert not (root / "cache/am26.extxyz").exists()
 
 
-def test_shared_zip_extraction_still_returns_archive_parent(monkeypatch):
-    """The uncompressed-file fix leaves the existing ZIP branch unchanged."""
-    path = ROOT / ".am26-analysis-memory/cache/example.zip"
-    archive = MagicMock()
-    constructor = Mock(return_value=archive)
-    monkeypatch.setattr(download_utils.zipfile, "ZipFile", constructor)
+def test_shared_zip_extraction_still_returns_archive_parent(tmp_path):
+    """Check the shared helper with a real archive and lock file."""
+    path = tmp_path / "example.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("example.extxyz", "coordinates")
     assert download_utils.extract_zip(path) == path.parent
-    constructor.assert_called_once_with(path, "r")
-    archive.__enter__.return_value.extractall.assert_called_once_with(path.parent)
+    assert (tmp_path / "example.extxyz").read_text() == "coordinates"
 
 
 def test_calculation_consumes_verified_local_file(
     cached_reference, reference_frames, monkeypatch
 ):
     """Use real ASE decoding of synthetic cached data, without any calculator."""
-    root, files, payload, getter = cached_reference
+    root, payload, getter = cached_reference
     path = root / "author-checkout/data/am26.extxyz"
-    files[path] = payload
+    path.parent.mkdir(parents=True)
+    path.write_bytes(payload)
     monkeypatch.setattr(
         calculation, "REFERENCE_COUNTS", dict.fromkeys(analysis.SYSTEM_ORDER, 2)
     )
@@ -164,7 +169,7 @@ def test_calculation_consumes_verified_local_file(
         a.info["label"] for a in reference_frames
     ]
     getter.assert_not_called()
-    assert list(files) == [path]
+    assert list(root.rglob("*.extxyz")) == [path]
 
 
 def test_retrieval_uses_shared_helper_without_s3_or_copy_infrastructure():
@@ -255,7 +260,7 @@ def test_documentation_loads_without_warnings_or_external_tools():
     # the simplified docs page only describes the provenance.
     for expected in (
         "ddof=0",
-        "RAW, UNSHIFTED",
+        "All 934 finite predictions are required",
         "under peer review",
         "licensing and redistribution terms are still being finalised",
         "no dataset licence is asserted",
