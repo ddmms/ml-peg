@@ -27,6 +27,8 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+CALC_VERSION = 1
+
 # Run parameters, timestep and pressure use ASE units.
 TIMESTEP = 2.0 * units.fs
 
@@ -129,6 +131,10 @@ def run_npt(atoms: Atoms, calc: Calculator, output_fname: str | Path) -> None:
     """
     Run NPT molecular dynamics using the isotropic MTK barostat.
 
+    A saved trajectory is resumed only if it holds the same number of atoms as
+    ``atoms``. Otherwise it is overwritten, and any VACFs saved beside it are
+    deleted, as they were sampled from a different trajectory.
+
     Parameters
     ----------
     atoms
@@ -142,9 +148,13 @@ def run_npt(atoms: Atoms, calc: Calculator, output_fname: str | Path) -> None:
         try:
             with Trajectory(output_fname) as traj:
                 state = traj[-1]
+                if len(state) != len(atoms):
+                    raise ValueError(
+                        f"expected {len(atoms)} atoms, but found {len(state)}"
+                    )
+                nsteps = (len(traj) - 1) * LOG_INTERVAL
                 state.info = atoms.info.copy()
                 atoms = state
-                nsteps = (len(traj) - 1) * LOG_INTERVAL
         except Exception as exc:
             warn(
                 f"Cannot resume NPT trajectory {output_fname}, restarting: {exc}",
@@ -153,6 +163,10 @@ def run_npt(atoms: Atoms, calc: Calculator, output_fname: str | Path) -> None:
             nsteps = 0
     else:
         nsteps = 0
+
+    if nsteps == 0:
+        for vacf_path in Path(output_fname).parent.glob("vacf_*.npy"):
+            vacf_path.unlink()
 
     atoms.calc = calc
     temperature = atoms.info["exp_temperature"]
@@ -248,9 +262,41 @@ def compute_vacf(velocities: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.vstack((times, vacf))
 
 
+def load_vacf(vacf_path: Path) -> np.ndarray | None:
+    """
+    Load a saved VACF, if it is readable and has the expected length.
+
+    Parameters
+    ----------
+    vacf_path
+        NumPy file written by ``run_nve``.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        Lag times and VACF, shaped (2, VACF_STEPS + 1), or None if the file is
+        missing, corrupted, or was saved with a different number of steps.
+    """
+    if not vacf_path.is_file():
+        return None
+    try:
+        data = np.load(vacf_path)
+    except (EOFError, OSError, ValueError) as exc:
+        warn(f"Ignoring unreadable VACF file {vacf_path}: {exc}", stacklevel=2)
+        return None
+    if data.shape != (2, VACF_STEPS + 1):
+        warn(
+            f"Ignoring VACF file {vacf_path}: expected shape {(2, VACF_STEPS + 1)}, "
+            f"but found {data.shape}",
+            stacklevel=2,
+        )
+        return None
+    return data
+
+
 @pytest.mark.very_slow
 @pytest.mark.parametrize("mlip", MODELS.items())
-def test_metal_self_diffusion(mlip: tuple[str, Any], system) -> None:
+def test_metal_self_diffusion(mlip: tuple[str, Any], system: int) -> None:
     """
     Run Metal Self Diffusion benchmark.
 
@@ -261,7 +307,7 @@ def test_metal_self_diffusion(mlip: tuple[str, Any], system) -> None:
     system
         Zero-based index into the sorted XYZ files in the metal input archive.
         Each crystal supplies paired ``temperatures`` and ``diffusion_constants``
-        metadata.
+        metadata. Set by the ``--system`` command line option.
     """
     model_name, model = mlip
 
@@ -273,11 +319,15 @@ def test_metal_self_diffusion(mlip: tuple[str, Any], system) -> None:
         / "metal_self_diffusion"
     )
 
-    input_path = sorted(data_path.glob("*.xyz"))[system]
+    input_paths = sorted(data_path.glob("*.xyz"))
+    input_path = input_paths[system]
     crystal = read(input_path, index=0).repeat((REPEAT, REPEAT, REPEAT))
     model_dir = OUT_PATH / model_name
     model_dir.mkdir(exist_ok=True, parents=True)
-    copy2(input_path, model_dir / input_path.name)
+    # Copy every input, not only the selected system, so that analysis knows which
+    # systems are required and does not score a model on the subset that was run
+    for path in input_paths:
+        copy2(path, model_dir / path.name)
 
     for temperature, diffusion in zip(
         crystal.info["temperatures"], crystal.info["diffusion_constants"], strict=True
@@ -320,5 +370,5 @@ def test_metal_self_diffusion(mlip: tuple[str, Any], system) -> None:
         with Trajectory(output_fname) as traj:
             for idx, frame_idx in enumerate(range(first_frame, len(traj))):
                 vacf_path = out_dir / f"vacf_{idx}.npy"
-                if not vacf_path.exists():
+                if load_vacf(vacf_path) is None:
                     run_nve(traj[frame_idx], calc, vacf_path)

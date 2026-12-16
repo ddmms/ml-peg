@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from warnings import warn
 
+from ase.io import Trajectory
 from ase.units import kB
 import numpy as np
 from plotly.colors import qualitative
@@ -24,8 +25,10 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.molecular_dynamics.metal_self_diffusion.calc_metal_self_diffusion import (  # noqa: E501
+    REPEAT,
     VACF_SAMPLES,
     VACF_STEPS,
+    load_vacf,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -59,8 +62,41 @@ INFO = get_struct_info(
         "diffusion_constants": lambda atoms: np.asarray(
             atoms[0].info["diffusion_constants"]
         ).tolist(),
+        "n_atoms": lambda atoms: len(atoms[0]) * REPEAT**3,
     },
 )
+
+
+def has_expected_size(traj_path: Path, n_atoms: int) -> bool:
+    """
+    Check that VACFs were sampled from a trajectory of the current system size.
+
+    Parameters
+    ----------
+    traj_path
+        NPT trajectory that the VACFs saved beside it were sampled from.
+    n_atoms
+        Number of atoms in the repeated input structure.
+
+    Returns
+    -------
+    bool
+        Whether the trajectory is readable and holds ``n_atoms`` atoms.
+    """
+    try:
+        with Trajectory(traj_path) as traj:
+            found = len(traj[0])
+    except Exception as exc:
+        warn(f"Skipping VACFs, cannot read {traj_path}: {exc}", stacklevel=2)
+        return False
+    if found != n_atoms:
+        warn(
+            f"Skipping VACFs, expected {n_atoms} atoms in {traj_path}, "
+            f"but found {found}",
+            stacklevel=2,
+        )
+        return False
+    return True
 
 
 @pytest.fixture(scope="session")
@@ -76,21 +112,21 @@ def vacfs() -> dict:
     results = {"times": None} | {model_name: {} for model_name in MODELS}
 
     for model_name in MODELS:
-        for label, temperatures in zip(
-            INFO["filenames"], INFO["temperatures"], strict=True
+        for label, temperatures, n_atoms in zip(
+            INFO["filenames"], INFO["temperatures"], INFO["n_atoms"], strict=True
         ):
             vacfs = np.full((len(temperatures), VACF_SAMPLES, VACF_STEPS + 1), np.nan)
 
             for t, temp in enumerate(temperatures):
+                run_path = CALC_PATH / model_name / label / f"{temp:g}K"
+                # Not run, or stopped before any VACF was saved
+                if not any(run_path.glob("vacf_*.npy")):
+                    continue
+                if not has_expected_size(run_path / "npt.traj", n_atoms):
+                    continue
                 for s in range(VACF_SAMPLES):
-                    file = (
-                        CALC_PATH / model_name / label / f"{temp:g}K" / f"vacf_{s}.npy"
-                    )
-                    if not file.is_file():
-                        continue
-                    data = np.load(file)
-                    if data.shape != (2, VACF_STEPS + 1):
-                        warn(f"Skipping malformed VACF file: {file}", stacklevel=2)
+                    data = load_vacf(run_path / f"vacf_{s}.npy")
+                    if data is None:
                         continue
                     times, values = data
                     vacfs[t, s] = values

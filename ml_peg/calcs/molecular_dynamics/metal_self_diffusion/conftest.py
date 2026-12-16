@@ -1,11 +1,11 @@
-"""Obtain the input structure index from the --system option."""
+"""Select the input structure to run with the --system option."""
 
 from __future__ import annotations
 
 import pytest
 
 
-def pytest_addoption(parser):
+def pytest_addoption(parser: pytest.Parser) -> None:
     """
     Add the crystal-selection option.
 
@@ -15,24 +15,25 @@ def pytest_addoption(parser):
         Pytest argument parser.
     """
     try:
-        parser.addoption("--system", action="store", default=0, type=int)
+        # Zero-based index into the sorted inputs: Al, Cu, Fe, Ni, Ti
+        parser.addoption(
+            "--system", action="store", default=0, type=int, choices=range(5)
+        )
     except ValueError:
         pass
 
 
-@pytest.fixture
-def system(request):
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """
-    Return the zero-based index into the sorted input structure files.
+    Parametrise over the system requested, so each is logged separately.
+
+    Read as a fixture, the system would not reach the run log, and every system
+    would be recorded as the same calculation.
 
     Parameters
     ----------
-    request
-        Pytest fixture request.
-
-    Returns
-    -------
-    int
-        Requested index into the alphabetically sorted XYZ filenames.
+    metafunc
+        Test being collected.
     """
-    return request.config.getoption("--system")
+    if "system" in metafunc.fixturenames:
+        metafunc.parametrize("system", [metafunc.config.getoption("--system")])

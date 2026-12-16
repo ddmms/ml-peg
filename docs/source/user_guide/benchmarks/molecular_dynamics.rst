@@ -21,7 +21,8 @@ described by Tuckerman [tuckerman2015]_. Sensitivity to the cosine-taper onset
 is checked with 11 tapers starting over 0.45–0.60 ps and all ending at 1.0 ps,
 taking the median diffusion coefficient.
 A spread above 5% of the absolute median triggers a warning and leaves the
-model unscored.
+model unscored. Models missing any VACF, for any element or temperature, are
+also left unscored.
 
 Metrics
 -------
@@ -48,6 +49,8 @@ Benchmark speed
 Very slow: tests are expected to take 10 hours to a day on GPU, depending on the model.
 
 As reference: The ``dpa-4-nano-omat`` and ``grace-2l-omat`` models take about 8 and 18 hours on an RTX6000 GPU for the full benchmark.
+
+Each run covers one element, selected with ``--system`` (0–4).
 
 Data availability
 -----------------
