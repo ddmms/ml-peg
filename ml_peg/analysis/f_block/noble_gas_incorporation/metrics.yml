@@ -1,0 +1,32 @@
+# Bounds are set from the spread of published GGA+U (DFT+U) Xe incorporation energies:
+# octahedral interstitial 8.07-11.11 eV (spread 3.04 eV). These spreads reflect choices of Hubbard U,
+# functional, supercell size and magnetic order, so they measure how far DFT+U itself
+# is from a unique answer. "bad" is the larger spread, 3.04 eV: an MLIP whose MAE
+# reaches it differs from the reference by as much as published DFT+U studies differ
+# from each other, and so carries no more information than taking any literature
+# value. "good" is exact agreement with the reference, 0 eV.
+metrics:
+  ThO2 MAE:
+    good: 0.0
+    bad: 3.04
+    unit: eV
+    tooltip: Mean absolute error of He, Kr and Xe incorporation energies in ThO2 (octahedral interstitial and bound <111> Schottky defect sites)
+    level_of_theory: PBEsol+U
+  UO2 MAE:
+    good: 0.0
+    bad: 3.04
+    unit: eV
+    tooltip: Mean absolute error of He, Kr and Xe incorporation energies in UO2 (octahedral interstitial and bound <111> Schottky defect sites)
+    level_of_theory: PBEsol+U
+  NpO2 MAE:
+    good: 0.0
+    bad: 3.04
+    unit: eV
+    tooltip: Mean absolute error of He, Kr and Xe incorporation energies in NpO2 (octahedral interstitial and bound <111> Schottky defect sites)
+    level_of_theory: PBEsol+U
+  PuO2 MAE:
+    good: 0.0
+    bad: 3.04
+    unit: eV
+    tooltip: Mean absolute error of He, Kr and Xe incorporation energies in PuO2 (octahedral interstitial and bound <111> Schottky defect sites)
+    level_of_theory: PBEsol+U
