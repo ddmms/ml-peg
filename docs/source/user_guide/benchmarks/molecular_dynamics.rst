@@ -36,7 +36,7 @@ The good target is set to :math:`\ln(1.05)`, corresponding to a 5% multiplicativ
 deviation, comparable to typical experimental uncertainties (except Al) and
 the estimated residual finite-size bias. Using experimental viscosities, the
 Yeh–Hummer approximation [yeh2004]_ predicts a roughly 4–5% reduction in diffusion
-for these cells compared to the experimetal infinite bulk viscosities.
+for these cells compared to an infinite system.
 The bad target is set to :math:`\ln(1.25)`, corresponding to a 25% multiplicative
 deviation and a factor-1.25 difference in the diffusion timescale.
 
