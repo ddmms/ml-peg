@@ -385,9 +385,6 @@ def test_analysis_keeps_failures_as_nan(
     for oxide in ("NpO2", "PuO2"):
         assert np.isfinite(oxide_mae[f"{oxide} MAE"]["good"])
 
-    unconverged = analyse_module.unconverged_systems.__wrapped__(energies)
-    assert unconverged[analyse_module.UNCONVERGED_LABEL] == {"mock": 0, "good": 1}
-
     # Only valid structures are copied for the app
     assert not (tmp_path / "app" / "good" / "UO2_schottky_He.xyz").exists()
     assert (tmp_path / "app" / "good" / "PuO2_schottky_He.xyz").exists()

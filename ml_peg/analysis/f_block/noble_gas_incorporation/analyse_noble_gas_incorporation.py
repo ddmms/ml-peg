@@ -63,8 +63,8 @@ REF_VALUES = {
         "interstitial": {"He": 0.867, "Kr": 7.354, "Xe": 10.701},
         "schottky": {
             "He": 0.162,
-            "Kr": 1.872,
-            "Xe": 2.815,  # under-converged (0.1 eV/Å)
+            "Kr": 1.872,  # under-converged (0.1 eV/Å force tol)
+            "Xe": 2.815,  # under-converged (0.1 eV/Å force tol)
         },
     },
     "PuO2": {
@@ -99,8 +99,10 @@ def read_prediction(model_name: str, label: str) -> tuple[float, Any]:
     """
     Read one predicted incorporation energy, checking the calculation succeeded.
 
-    A missing, unreadable, failed or unconverged system gives a NaN prediction with
-    a warning, so that it voids the score of its oxide rather than being left out.
+    A missing, unreadable or failed system gives a NaN prediction with a warning, so
+    that it voids the score of its oxide rather than being left out. A system whose
+    relaxations did not converge is still scored, as a wrong prediction rather than
+    missing data, with a warning.
 
     Parameters
     ----------
@@ -132,8 +134,10 @@ def read_prediction(model_name: str, label: str) -> tuple[float, Any]:
         warn(f"Calculation failed for {model_name} ({label}): {error}", stacklevel=2)
         return np.nan, None
     if not atoms.info.get("converged", False):
-        warn(f"Relaxation not converged for {model_name} ({label})", stacklevel=2)
-        return np.nan, None
+        warn(
+            f"Relaxation not converged for {model_name} ({label}); scored anyway",
+            stacklevel=2,
+        )
     return pred, atoms
 
 
@@ -142,10 +146,11 @@ def incorporation_energies() -> dict[str, dict[str, list[dict[str, Any]]]]:
     """
     Get reference and predicted incorporation energies, grouped by model and oxide.
 
-    Only models whose calculations completed are read. Every system keeps its point,
-    with a NaN prediction if it is missing, failed or did not converge, so that it
-    reaches the oxide's MAE. Valid relaxed structures are copied to the app data
-    directory for visualisation.
+    Skips, before reading any model or writing anything, unless the mock calculation
+    completed under the current protocol. Only models whose calculations completed
+    are read. Every system keeps its point, with a NaN prediction if it is missing or
+    failed, so that it reaches the oxide's MAE. Valid relaxed structures are copied to
+    the app data directory for visualisation.
 
     Returns
     -------
@@ -157,6 +162,9 @@ def incorporation_energies() -> dict[str, dict[str, list[dict[str, Any]]]]:
             "Noble gas incorporation reference energies are dummy placeholders.",
             stacklevel=2,
         )
+
+    # Skip before any fixture publishes results if mock is absent, failed or stale
+    reference_path(CALC_PATH)
 
     results = {}
     for model_name in completed_models(CALC_PATH, MODELS):

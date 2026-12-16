@@ -131,12 +131,6 @@ octahedral interstitial and Schottky defect sites (6 energies).
 Mean absolute error of the He, Kr and Xe incorporation energies in PuO2 at the
 octahedral interstitial and Schottky defect sites (6 energies).
 
-5. Unconverged systems
-
-Number of the 24 systems scored despite a bulk, host or noble gas relaxation not
-converging to 0.01 eV/Å within 1000 steps. This is a diagnostic, weighted 0, so it is
-not included in the score.
-
 Benchmark speed
 ------------------
 
@@ -150,6 +144,32 @@ Reference data:
 
 * Unpublished DFT+U (PBEsol+U) incorporation energies, defined in
   ``analyse_noble_gas_incorporation.py``. Contact willdavie2002@gmail.com for details.
+
+* DFT+U parameters adopted for each actinide dioxide:
+
+  .. list-table::
+      :header-rows: 1
+
+      * - Dioxide
+        - U (eV)
+        - Magnetic state
+        - Spin-orbit coupling
+      * - ThO2
+        - 0.00
+        - Non-magnetic
+        - No
+      * - UO2
+        - 3.50
+        - Transverse 1k AFM
+        - Yes
+      * - NpO2
+        - 4.25
+        - Transverse 3k AFM
+        - Yes
+      * - PuO2
+        - 6.00
+        - Longitudinal 3k AFM
+        - Yes
 
 * Convergence note: slow rotation of the magnetic moments limited force
   convergence for the UO2 Xe interstitial and the UO2 and NpO2 Kr and Xe Schottky cells,

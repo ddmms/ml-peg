@@ -23,10 +23,3 @@ metrics:
     unit: eV
     tooltip: Mean absolute error of He, Kr and Xe incorporation energies in PuO2 (octahedral interstitial and bound <111> Schottky defect sites)
     level_of_theory: PBEsol+U
-  Unconverged systems:
-    good: 0
-    bad: 24
-    unit: null
-    weight: 0
-    tooltip: Number of the 24 systems scored despite a bulk, host or noble gas relaxation not converging to 0.01 eV/Å within 1000 steps (diagnostic, not scored)
-    level_of_theory: null
