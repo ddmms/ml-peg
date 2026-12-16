@@ -693,7 +693,7 @@ class SumCalc:
             d3_calc = NvalchemiD3(
                 device=options.get("device", "cuda"), dtype=dtype, **common
             )
-        elif backend == "torch-dftd":
+        else:
             import torch
             from torch_dftd.torch_dftd3_calculator import TorchDFTD3Calculator
 
@@ -712,8 +712,6 @@ class SumCalc:
                 dtype=getattr(torch, dtype),
                 **common,
             )
-        else:
-            raise ValueError(f"Unknown D3 backend: {backend}")
         calcs.append(d3_calc)
 
         return SumCalculator(calcs)

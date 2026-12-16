@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 D3Backend = Literal["torch-dftd", "nvalchemi"]
 D3_BACKEND_ENV_VAR = "ML_PEG_D3_BACKEND"
@@ -28,4 +28,7 @@ def d3_backend() -> str:
     str
         Requested backend, defaulting to torch-dftd.
     """
-    return os.environ.get(D3_BACKEND_ENV_VAR, "torch-dftd")
+    backend = os.environ.get(D3_BACKEND_ENV_VAR, "torch-dftd")
+    if backend not in get_args(D3Backend):
+        raise ValueError(f"Unknown D3 backend: {backend}")
+    return backend

@@ -12,7 +12,7 @@ from ase.units import Bohr
 import numpy as np
 import pytest
 
-from ml_peg.models import D3_BACKEND_ENV_VAR
+from ml_peg.models import D3_BACKEND_ENV_VAR, d3_backend
 from ml_peg.models.get_models import _load_models_yaml, validate_config
 from ml_peg.models.models import NequIPCalc, SumCalc
 from ml_peg.models.nvalchemi_d3 import NvalchemiD3
@@ -33,6 +33,13 @@ def test_nvalchemi_defaults(monkeypatch):
         factory.assert_called_once_with(
             device="cuda", dtype="float32", damping="bj", xc="pbe", cutoff=40 * Bohr
         )
+
+
+def test_invalid_backend_from_python(monkeypatch):
+    """Reject invalid environment overrides even without the CLI."""
+    monkeypatch.setenv(D3_BACKEND_ENV_VAR, "typo")
+    with pytest.raises(ValueError, match="Unknown D3 backend: typo"):
+        d3_backend()
 
 
 def test_backend_is_not_a_registry_option():
