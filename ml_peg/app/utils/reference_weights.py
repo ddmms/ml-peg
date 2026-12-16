@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 _REFERENCE_DESCRIPTIONS = {
     "Unspecified": "No reference level is recorded for this metric.",
-    "Reference free": "This metric uses no external reference data.",
+    "Reference-free": "This metric uses no external reference data.",
 }
 
 
@@ -59,10 +59,11 @@ def reference_weights(
         selected = selected["included"]
     elif not selected:
         return weights
+    included = {reference_group(group) for group in selected}
     levels = levels or {}
     return {
         metric: (weights or {}).get(metric, 1)
-        if reference_group(levels.get(metric)) in selected
+        if reference_group(levels.get(metric)) in included
         else 0
         for metric in metrics
         if metric not in {"MLIP", "Score", "id", "link"}
@@ -163,7 +164,10 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             const groups = options.map(option => option.value);
             const included = Array.isArray(stored)
                 ? (stored.length ? stored : groups) : (stored?.included ?? groups);
-            const selected = groups.filter(group => included.includes(group));
+            const saved = included.map(value =>
+                value === 'Reference free' ? 'Reference-free' : value
+            );
+            const selected = groups.filter(group => saved.includes(group));
             const title = 'Reference level weights';
             const summary = selected.length === groups.length ? title
                 : title + ' · ' + (selected.join(', ') || 'None');

@@ -184,6 +184,8 @@ def rebuild_table(
                     else {}
                 )
             level = configured.get(metric, {}).get("level_of_theory") or level
+        if isinstance(level, str) and level.strip().casefold() == "reference free":
+            level = "Reference-free"
         metric_levels[metric] = level
     model_configs = table_json.get("model_configs") or {}
 

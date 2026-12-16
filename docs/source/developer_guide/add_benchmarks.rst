@@ -41,7 +41,7 @@ Reference data may also include experimental data, or higher-accuracy theoretica
 e.g. CCSD(T).
 
 Each metric in ``metrics.yml`` must declare its reference method in ``level_of_theory``.
-Use ``Reference free`` for metrics evaluated without external reference data.
+Use ``Reference-free`` for metrics evaluated without external reference data.
 For a new method, follow the :doc:`registration instructions </developer_guide/levels_of_theory>`.
 
 The app compares the reference method against the ``level_of_theory`` set in ``models.yml`` for each

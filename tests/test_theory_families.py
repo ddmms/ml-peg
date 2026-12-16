@@ -10,6 +10,7 @@ from yaml import safe_load
 from ml_peg.analysis import ANALYSIS_ROOT
 from ml_peg.analysis.utils.utils import load_metrics_config
 from ml_peg.app.utils.load import rebuild_table
+from ml_peg.app.utils.reference_weights import reference_weights
 from ml_peg.app.utils.theory import (
     REFERENCE_CATEGORIES,
     THEORY_FAMILIES,
@@ -25,7 +26,7 @@ from ml_peg.app.utils.utils import (
 
 
 @pytest.mark.parametrize(
-    "level", ["Reference free", "reference free", "Reference free "]
+    "level", ["Reference-free", "reference free", "Reference-free "]
 )
 def test_reference_free_warning(level):
     """All accepted spellings of reference-free metrics suppress mismatch icons."""
@@ -33,6 +34,18 @@ def test_reference_free_warning(level):
         [{"MLIP": "A", "id": "A", "M": 2}], {"A": "PBE"}, {"M": level}, {}
     )
     assert not styles
+    assert reference_group(level) == "Reference-free"
+
+
+def test_legacy_reference_selection():
+    """Saved sessions keep their selected metrics after the label change."""
+    levels = {"Stability": "Reference-free", "Error": "PBE"}
+    assert reference_weights(
+        None, levels, levels, {"included": ["Reference free"]}
+    ) == {
+        "Stability": 1,
+        "Error": 0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -182,22 +195,22 @@ def test_invalid_metric_reference(level):
             "physicality/water_cl2_relaxation",
             ("Cl2_stability",),
             None,
-            "Reference free",
-            "Reference free",
+            "Reference-free",
+            "Reference-free",
         ),
         (
             "molecular/BMIMCl_RDF",
             ("Cl-C Bonds Formed",),
-            None,
             "Reference free",
-            "Reference free",
+            "Reference-free",
+            "Reference-free",
         ),
         (
             "nebs/grambow_organics",
             ("Convergence Rate",),
             None,
-            "Reference free",
-            "Reference free",
+            "Reference-free",
+            "Reference-free",
         ),
         (
             "nebs/grambow_organics",

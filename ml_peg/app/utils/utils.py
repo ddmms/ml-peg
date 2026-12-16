@@ -1198,7 +1198,7 @@ def build_level_of_theory_warnings(
     metric_levels = {
         metric: level
         for metric, level in (metric_levels or {}).items()
-        if level and reference_category(level) != "Reference free"
+        if level and reference_category(level) != "Reference-free"
     }
     model_configs = model_configs or {}
 

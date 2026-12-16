@@ -35,12 +35,13 @@ REFERENCE_CATEGORIES = {
     "Mixed references": {"wb97md3 + 1b CCSD(T)", "ωB97M + 1b CCSD(T)+D3"},
     "Other references": set(),
     "Experiment": {"Experimental"},
-    "Reference free": {"Reference free"},
+    "Reference-free": {"Reference-free"},
 }
 
 
 # Match whole labels so PBE+U, RPBE, PBEsol and mixed references stay distinct.
 _REFERENCE_GROUPS = {
+    "Reference-free": ("Reference-free", "Reference free"),
     "PBE": (
         "PBE",
         "PBE+D3",
@@ -121,7 +122,7 @@ def validate_metric_reference(metadata: dict, source: str) -> None:
         return
     level = metadata.get("level_of_theory")
     if not isinstance(level, str) or level.strip().casefold() in {"", "unspecified"}:
-        raise ValueError(f"{source}: specify level_of_theory or use 'Reference free'")
+        raise ValueError(f"{source}: specify level_of_theory or use 'Reference-free'")
     if reference_category(level) is None:
         raise ValueError(
             f"{source}: register {level!r} in REFERENCE_CATEGORIES "
@@ -132,7 +133,7 @@ def validate_metric_reference(metadata: dict, source: str) -> None:
 # Free-text search fallback for older tables with unregistered methods.
 THEORY_FAMILIES: dict[str, tuple[str, ...]] = {
     "Experimental": ("experiment",),
-    "Reference free": ("reference free",),
+    "Reference-free": ("reference-free", "reference free"),
     "Coupled cluster": ("ccsd", "cepa", "lno-cc", "pno-cc"),
     "Perturbation theory": ("mp2",),
     "Quantum Monte Carlo": ("qmc", "dmc", "fciqmc"),
@@ -182,7 +183,7 @@ def theory_families(level: str | None) -> list[str]:
     if category == "Mixed references":
         return ["Coupled cluster", "DFT"]
     if category in {
-        "Reference free",
+        "Reference-free",
         "Coupled cluster",
         "Quantum Monte Carlo",
         "Perturbation theory",

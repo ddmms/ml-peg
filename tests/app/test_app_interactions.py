@@ -541,7 +541,7 @@ def test_reference_free_selection(ready_page):
     page.locator("#reference-summary").click()
     page.locator("#reference-picker").click()
     page.get_by_role("button", name="Deselect All", exact=True).click()
-    page.get_by_role("option", name="Reference free", exact=True).get_by_role(
+    page.get_by_role("option", name="Reference-free", exact=True).get_by_role(
         "checkbox"
     ).press("Space")
     page.keyboard.press("Escape")
@@ -549,4 +549,4 @@ def test_reference_free_selection(ready_page):
         "1 metric across 1 benchmark"
     )
     page.locator("#reference-apply").click()
-    expect(page.locator("#reference-summary")).to_contain_text("Reference free")
+    expect(page.locator("#reference-summary")).to_contain_text("Reference-free")

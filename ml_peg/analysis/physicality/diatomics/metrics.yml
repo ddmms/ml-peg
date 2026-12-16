@@ -4,31 +4,31 @@ metrics:
     bad: 5.0
     unit: null
     tooltip: Mean count of force-direction changes per pair
-    level_of_theory: Reference free
+    level_of_theory: Reference-free
   Energy minima:
     good: 1.0
     bad: 5.0
     unit: null
     tooltip: Average number of energy minima per pair
-    level_of_theory: Reference free
+    level_of_theory: Reference-free
   Energy inflections:
     good: 1.0
     bad: 5.0
     unit: null
     tooltip: Average number of energy inflection points per pair
-    level_of_theory: Reference free
+    level_of_theory: Reference-free
   ρ(E, repulsion):
     good: -1.0
     bad: 1.0
     unit: null
     tooltip: Spearman correlation for energy in repulsive regime
-    level_of_theory: Reference free
+    level_of_theory: Reference-free
   ρ(E, attraction):
     good: 1.0
     bad: -1.0
     unit: null
     tooltip: Spearman correlation for energy in attractive regime
-    level_of_theory: Reference free
+    level_of_theory: Reference-free
   # Metrics of the curves compared to PBE: good is the value of r2SCAN, bad that of a
   # guess ignoring the elements, or of zero forces for the mismatch (see the user guide)
   Energy MAE vs PBE:
@@ -66,4 +66,4 @@ metrics:
     bad: 2.0
     unit: eV/Å
     tooltip: Mean absolute difference between a model's force along the bond and the negative slope of its own energy curve, over the separations from where PBE is 5 eV up the repulsive wall to 6 Å. Median over the homonuclear pairs a model supports. Near zero for conservative forces, unless the energy jumps between sampled separations, e.g. at a cutoff
-    level_of_theory: Reference free
+    level_of_theory: Reference-free
