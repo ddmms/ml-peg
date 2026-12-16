@@ -490,6 +490,14 @@ def pytest_runtest_call(item: Item) -> Generator[None, None, None]:
     except models.UnsupportedSymmetrixModelError as exc:
         skip(f"Symmetrix cannot run {item.name}: {exc}")
 
+    # Resolve the per-model backend after CLI overrides, including registry-only runs.
+    if target := _target(item):
+        from ml_peg.models.get_models import _load_models_yaml
+
+        config = _load_models_yaml().get(target[1], {})
+        if config.get("backend") == "symmetrix":
+            item.user_properties.append(("backend", "symmetrix"))
+
 
 def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     """

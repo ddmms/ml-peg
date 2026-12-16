@@ -1092,6 +1092,7 @@ class _Report:
         self.when = when
         self.skipped = skipped
         self.fspath = fspath
+        self.user_properties = []
 
 
 def test_citation_reporter_records_only_executed_benchmarks(tmp_path: Path) -> None:
@@ -1184,6 +1185,27 @@ def test_citation_reporter_includes_test_suite_in_benchmark_references(
     )
     assert "(source test suite)" in summary
     assert "SOURCE TEST SUITES" not in summary
+
+
+@pytest.mark.parametrize("backend", ["native", "symmetrix"])
+def test_symmetrix_citations(tmp_path: Path, backend: str) -> None:
+    """Only executed Symmetrix cases add papers, once across the whole run."""
+    reporter = CitationReporter(_Config(tmp_path))
+    path = "ml_peg/calcs/aqueous_solutions/bulk_water/calc_bulk_water.py"
+    skipped = _Report("call", True, path)
+    skipped.user_properties.append(("backend", "symmetrix"))
+    reporter.pytest_runtest_logreport(skipped)
+    report = _Report("call", False, path)
+    report.user_properties.append(("backend", backend))
+    reporter.pytest_runtest_logreport(report)
+    reporter.pytest_runtest_logreport(report)
+    lines = []
+    reporter.pytest_terminal_summary(SimpleNamespace(write_line=lines.append))
+    summary = lines[-1]
+    assert ("SYMMETRIX BACKEND" in summary) == (backend == "symmetrix")
+    assert summary.count("10.1021/jacs.4c07099") == int(backend == "symmetrix")
+    # The bulk-water benchmark already cites the foundation model paper.
+    assert summary.count("10.1063/5.0297006") == 1
 
 
 def test_citation_reporter_ignores_non_benchmark_tests(tmp_path: Path) -> None:
