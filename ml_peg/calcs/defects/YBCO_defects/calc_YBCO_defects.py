@@ -86,12 +86,8 @@ def _relax(atoms: Atoms, calc, prefix: Path, relax_cell: bool) -> None:
     ------
     ValueError
         If the energy is not finite, or a cell relaxation changes the volume by more
-        than ``MAX_VOLUME_CHANGE``. Nothing is written in that case, and any output
-        from an earlier run is removed.
+        than ``MAX_VOLUME_CHANGE``. Nothing is written in that case.
     """
-    out_file = Path(f"{prefix}-traj.extxyz")
-    out_file.unlink(missing_ok=True)
-
     atoms.calc = copy(calc)
     target = FrechetCellFilter(atoms) if relax_cell else atoms
     initial_volume = atoms.get_volume()
@@ -114,8 +110,10 @@ def _relax(atoms: Atoms, calc, prefix: Path, relax_cell: bool) -> None:
     if not converged:
         warn(f"{prefix.name} not converged within {MAX_STEPS} steps", stacklevel=2)
 
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    write(out_file, atoms)
+    atoms.info["converged"] = bool(converged)
+
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    write(f"{prefix}-traj.extxyz", atoms)
 
 
 @pytest.mark.medium
@@ -132,6 +130,10 @@ def test_ybco_defects(mlip: tuple[str, Any]) -> None:
     model_name, model = mlip
     calc = model.get_calculator(precision="high")
     out_dir = OUT_PATH / model_name
+
+    # a failed rerun must not leave earlier results to be analysed
+    for old_file in out_dir.rglob("*-traj.extxyz"):
+        old_file.unlink()
 
     data_dir = (
         download_s3_data(

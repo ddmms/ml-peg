@@ -344,10 +344,10 @@ Metrics
 2. RMSD interstitial (relative)
 
    RMSD of the O interstitial energies relative to Oint2, the lowest-energy interstitial
-   in the CP2K PBE reference, :math:`E_f(\text{Oint}_i) - E_f(\text{Oint2})`, in eV. All interstitial formation
-   energies share the same :math:`-\mu_\text{O}` term, which MLPs find hard to
-   reproduce, so this measures the relative stability of the interstitial
-   configurations independently of the oxygen chemical potential.
+   in the CP2K PBE reference, in eV. The host energy and :math:`\mu_\text{O}`, which
+   MLPs find hard to reproduce, cancel, so this is calculated directly as
+   :math:`E(\text{Oint}_i) - E(\text{Oint2})` from the relaxed interstitial cells. It
+   measures the relative stability of the interstitial configurations.
 
 3. RMSD reactions
 
@@ -356,14 +356,20 @@ Metrics
    potentials cancel, this isolates the intrinsic antisite energetics from the
    chemical-potential uncertainty.
 
-The overall Score is the unweighted average of the normalised per-metric scores.
+4. Unconverged relaxations
+
+   Number of the 28 relaxations (host, references and defects) that did not converge
+   within the step budget. Their final structures are still used in the other metrics.
+   Not included in the score.
+
+The overall Score is the unweighted average of the normalised scores of metrics 1-3.
 
 Good and bad thresholds
 -----------------------
 
 The good threshold is 0.1 eV: purpose-trained YBCO potentials reproduce these formation
-energies to about this level, which is also the scale of the DFT finite-size error
-(arXiv:2511.22592), so differences below it are within the reference uncertainty. The bad
+energies to about this level, and differences of this order between defects may be due
+to DFT finite-size error (arXiv:2511.22592). The bad
 threshold is 0.6 eV for all metrics: because defect concentrations depend exponentially
 on the formation energy, an absolute error beyond a few tenths of an eV makes them
 unreliable.

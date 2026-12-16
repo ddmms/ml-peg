@@ -243,8 +243,8 @@ def _reaction_energies(model_name: str) -> dict[str, float]:
 @plot_parity(
     filename=OUT_PATH / "figure_ybco_defects.json",
     title="YBCO defect formation energies",
-    x_label="Predicted formation energy / eV",
-    y_label="CP2K PBE formation energy / eV",
+    x_label="CP2K PBE formation energy / eV",
+    y_label="Predicted formation energy / eV",
     hoverdata={"Class": CLASSES, "Defect": DEFECTS},
 )
 def ybco_defects() -> dict[str, list]:
@@ -339,33 +339,32 @@ def ybco_antisite_errors(ybco_defects) -> dict[str, float]:
 @plot_parity(
     filename=OUT_PATH / "figure_ybco_interstitials.json",
     title=f"YBCO O interstitial energies relative to {INT_REF_SITE}",
-    x_label=f"Predicted E_f - E_f({INT_REF_SITE}) / eV",
-    y_label=f"CP2K PBE E_f - E_f({INT_REF_SITE}) / eV",
+    x_label=f"CP2K PBE E_f - E_f({INT_REF_SITE}) / eV",
+    y_label=f"Predicted E_f - E_f({INT_REF_SITE}) / eV",
     hoverdata={"Defect": INT_SITES},
 )
-def ybco_interstitials(ybco_defects) -> dict[str, list]:
+def ybco_interstitials() -> dict[str, list]:
     """
     Get interstitial formation energies relative to the lowest-energy DFT site.
 
-    All interstitial formation energies share the same -mu_O term, so the relative
-    energies are independent of the oxygen chemical potential.
-
-    Parameters
-    ----------
-    ybco_defects
-        Reference and predicted formation energies.
+    The host energy and mu_O cancel, so these are differences between the energies of
+    the relaxed interstitial cells, and need neither the host nor the O2 reference.
 
     Returns
     -------
     dict[str, list]
         Reference and predicted relative energies, ordered as ``INT_SITES``.
     """
-    ref_idx = DEFECTS.index(INT_REF_SITE)
-    idx = [DEFECTS.index(site) for site in INT_SITES]
-    return {
-        key: [values[i] - values[ref_idx] for i in idx]
-        for key, values in ybco_defects.items()
+    results = {
+        "ref": [REFERENCE_FE[site] - REFERENCE_FE[INT_REF_SITE] for site in INT_SITES]
     }
+    for model_name in MODELS:
+        model_dir = CALC_PATH / model_name
+        e_ref = _energy(model_dir / f"int_{INT_REF_SITE}-traj.extxyz")
+        results[model_name] = [
+            _energy(model_dir / f"int_{site}-traj.extxyz") - e_ref for site in INT_SITES
+        ]
+    return results
 
 
 @pytest.fixture
@@ -393,8 +392,8 @@ def ybco_interstitial_errors(ybco_interstitials) -> dict[str, float]:
 @plot_parity(
     filename=OUT_PATH / "figure_ybco_reactions.json",
     title="YBCO antisite exchange-reaction energies",
-    x_label="Predicted reaction energy / eV",
-    y_label="CP2K PBE reaction energy / eV",
+    x_label="CP2K PBE reaction energy / eV",
+    y_label="Predicted reaction energy / eV",
     hoverdata={"Reaction": REACTION_NAMES},
 )
 def ybco_reactions() -> dict[str, list]:
@@ -435,16 +434,43 @@ def ybco_reaction_errors(ybco_reactions) -> dict[str, float]:
 
 
 @pytest.fixture
+def unconverged_counts() -> dict[str, float]:
+    """
+    Count the relaxations that did not converge, including the host and references.
+
+    Returns
+    -------
+    dict[str, float]
+        Number of unconverged relaxations per model, NaN if not recorded.
+    """
+    results = {}
+    for model_name in MODELS:
+        flags = []
+        for traj in (CALC_PATH / model_name).rglob("*-traj.extxyz"):
+            try:
+                flags.append(read(traj, index="-1").info.get("converged"))
+            except Exception:  # noqa: BLE001
+                continue
+        recorded = [flag for flag in flags if flag is not None]
+        results[model_name] = (
+            float(sum(not flag for flag in recorded)) if recorded else np.nan
+        )
+    return results
+
+
+@pytest.fixture
 @build_table(
     filename=OUT_PATH / "ybco_defects_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
+    weights=DEFAULT_WEIGHTS,
 )
 def metrics(
     ybco_vacancy_errors: dict[str, float],
     ybco_antisite_errors: dict[str, float],
     ybco_interstitial_errors: dict[str, float],
     ybco_reaction_errors: dict[str, float],
+    unconverged_counts: dict[str, float],
 ) -> dict[str, dict]:
     """
     Get all YBCO defect metrics (per-class formation-energy RMSD + reaction RMSD).
@@ -459,6 +485,8 @@ def metrics(
         RMSD of the interstitial energies relative to ``INT_REF_SITE``.
     ybco_reaction_errors
         RMSD for the mu-independent antisite reaction energies.
+    unconverged_counts
+        Number of unconverged relaxations (not scored).
 
     Returns
     -------
@@ -470,6 +498,7 @@ def metrics(
         "RMSD antisite": ybco_antisite_errors,
         "RMSD interstitial (relative)": ybco_interstitial_errors,
         "RMSD reactions": ybco_reaction_errors,
+        "Unconverged relaxations": unconverged_counts,
     }
 
 
