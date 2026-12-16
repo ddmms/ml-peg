@@ -1463,6 +1463,20 @@ def test_model_config_ignores_metadata(tmp_path):
     assert stale_reasons(run, removed) == ["model no longer defined"]
 
 
+def test_symmetrix_backend_is_performance_only(monkeypatch):
+    """Switching inference backend preserves results and records the override."""
+    from ml_peg.models import BACKEND_ENV_VAR
+
+    name = "mace-mp-0b3"
+    monkeypatch.setenv(BACKEND_ENV_VAR, "native")
+    native = model_config(name)
+    monkeypatch.setenv(BACKEND_ENV_VAR, "symmetrix")
+    accelerated = model_config(name)
+    assert accelerated["config"]["backend"] == "symmetrix"
+    assert accelerated["config_sha256"] == native["config_sha256"]
+    assert stale_reasons({"model": name, "model_config": native}) == []
+
+
 def test_model_config_records_settings(tmp_path):
     """
     Test that settings which do not change results are recorded, not hashed.
