@@ -44,6 +44,32 @@ class DiatomicsApp(BaseApp):
         """Register gallery selection, plotting and download callbacks."""
 
         @callback(
+            Output(MODEL_ID, "value"),
+            Output(QUANTITY_ID, "value"),
+            Output(self.table_id, "active_cell"),
+            Input(self.table_id, "active_cell"),
+            prevent_initial_call=True,
+        )
+        def _select_metric(cell: dict | None):
+            """
+            Open the clicked model's energy or force gallery.
+
+            Parameters
+            ----------
+            cell
+                Active cell in the metrics table.
+
+            Returns
+            -------
+            tuple
+                Model, quantity and cleared cell so it can be clicked again.
+            """
+            if not cell or cell.get("column_id") not in self.metrics:
+                raise PreventUpdate
+            quantity = FORCE if cell["column_id"].startswith("Force") else ENERGY
+            return cell["row_id"], quantity, None
+
+        @callback(
             Output(ELEMENT_ID, "options"),
             Output(ELEMENT_ID, "value"),
             Input(MODEL_ID, "value"),
@@ -261,7 +287,8 @@ def get_app() -> DiatomicsApp:
     extra_components = [
         controls,
         Div(
-            "Click a cell to enlarge it. Clear the pair to return to the table.",
+            "Click a metric to select its model and plot. Click a pair to enlarge it. "
+            "Clear the pair to return to the table.",
             style={"margin": "14px 0", "fontSize": "0.9em"},
         ),
         dcc.Loading(

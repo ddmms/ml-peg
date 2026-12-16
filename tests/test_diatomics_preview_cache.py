@@ -5,12 +5,14 @@ from __future__ import annotations
 from base64 import b64decode
 import csv
 import json
+from types import SimpleNamespace
 
 from dash.exceptions import PreventUpdate
 import pandas as pd
 import pytest
 
 from ml_peg.analysis.physicality.diatomics import analyse_diatomics as analysis
+from ml_peg.app.physicality.diatomics import app_diatomics as app
 from ml_peg.app.physicality.diatomics import curve_utils as curves
 from ml_peg.app.physicality.diatomics.download_utils import download_curves
 
@@ -183,6 +185,46 @@ def test_reference_overlay(gallery, quantity, prediction, reference, monkeypatch
         assert list(axis_line.get_ydata()) == list(trace.y) == values
 
 
+def test_metric_selection(monkeypatch):
+    """Metric clicks select the row ID and quantity without hijacking other cells."""
+    callbacks = {}
+    monkeypatch.setattr(
+        app,
+        "callback",
+        lambda *args, **kwargs: lambda fn: callbacks.setdefault(fn.__name__, fn),
+    )
+    page = SimpleNamespace(table_id="test", metrics=analysis.DEFAULT_THRESHOLDS)
+    app.DiatomicsApp.register_callbacks(page)
+    select = callbacks["_select_metric"]
+    for metric in page.metrics:
+        force = metric in {"Force flips", "Force MAE vs PBE", "Force-energy mismatch"}
+        assert select({"row_id": "B", "column_id": metric}) == (
+            "B",
+            curves.FORCE if force else curves.ENERGY,
+            None,
+        )
+    with pytest.raises(PreventUpdate):
+        select({"column_id": "MLIP"})
+
+
+@pytest.mark.parametrize("forces", [[90, None, -50, -30], [80, 80, 80, 80]])
+def test_enlarged_force_range(gallery, forces):
+    """Detail and export fit both curves while the overview retains a common scale."""
+    (gallery / "A/H-H.json").write_text(
+        json.dumps(
+            {"distance": [1, 2, 3, 6], "energy": [1, 2, 3, 0], "force_parallel": forces}
+        )
+    )
+    data = curves.load_curves(gallery, "A", None, "H-H")
+    overview, _ = curves.build_gallery(data, "A", None, curves.FORCE)
+    assert overview.axes[0].get_ylim() == curves.LIMITS[curves.FORCE]
+    export, _ = curves.build_gallery(data, "A", None, curves.FORCE, "H-H")
+    plot = curves.curve_figure(gallery, "A", None, curves.FORCE, "H-H")
+    low, high = plot.layout.yaxis.range
+    assert export.axes[0].get_ylim() == (low, high)
+    assert all(low < value < high for value in [*forces, 12, -2] if value is not None)
+
+
 def test_download_curves(gallery):
     """CSV and JSON label PBE separately and retain its extra sample."""
     args = (gallery, "A", "H", curves.FORCE)
@@ -190,9 +232,21 @@ def test_download_curves(gallery):
         csv.DictReader(download_curves(*args, "H-H", "csv")["content"].splitlines())
     )
     assert [row["model"] for row in rows] == ["A", "A", "PBE", "PBE", "PBE"]
+    assert {row["view"] for row in rows} == {"homonuclear"}
     assert [float(row["distance"]) for row in rows] == [1, 6, 0.8, 2, 6]
     assert [float(row["force_parallel"]) for row in rows] == [3, 1, 12, -2, -1]
-    homo, hetero = json.loads(download_curves(*args, None, "json")["content"])["pairs"]
+    mixed = json.loads(download_curves(*args, None, "json")["content"])
+    assert mixed["view"] == "mixed"
+    homo, hetero = mixed["pairs"]
+    assert homo["view"] == "homonuclear" and hetero["view"] == "heteronuclear"
+    for curve in mixed["pairs"]:
+        selected = json.loads(download_curves(*args, curve["pair"], "json")["content"])
+        assert selected["view"] == curve["view"]
+    rows = csv.DictReader(download_curves(*args, None, "csv")["content"].splitlines())
+    assert {(row["pair"], row["view"]) for row in rows} == {
+        ("H-H", "homonuclear"),
+        ("H-O", "heteronuclear"),
+    }
     assert homo["pbe"]["shifted_energy"] == [4, -4, 0]
     assert homo["pbe"]["force_parallel"] == [12, -2, -1]
     assert "pbe" not in hetero
@@ -234,6 +288,22 @@ def test_missing_reference(tmp_path):
     (folder / "H-H.json").write_text('{"distance":[1,6],"energy":[1,-2]}')
     with pytest.raises(PreventUpdate, match="pbe.json"):
         get(tmp_path, element="H")
+
+
+def test_reference_failure_preserves_gallery(gallery, monkeypatch):
+    """A failed fetch leaves the last published reference and model curves intact."""
+    previous = (gallery / "pbe.json").read_bytes()
+
+    def unavailable():
+        raise OSError("offline")
+
+    monkeypatch.setattr(analysis, "load_reference", unavailable)
+    monkeypatch.setattr(
+        analysis, "persist_diatomics_pair_data", lambda: pytest.fail("wrote models")
+    )
+    with pytest.raises(OSError, match="offline"):
+        analysis.collect_metrics()
+    assert (gallery / "pbe.json").read_bytes() == previous
 
 
 def test_force_does_not_require_energy_zero(gallery):

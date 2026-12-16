@@ -51,8 +51,7 @@ def download_curves(
         Dash download payload.
     """
     curves = load_curves(curve_dir, model_name, element, pair)
-    view = "heteronuclear" if element else "homonuclear"
-    stem = f"{model_name}_diatomics_{pair or element or view}"
+    stem = f"{model_name}_diatomics_{pair or element or 'homonuclear'}"
     stem = "".join(char if char.isalnum() or char in "-_." else "_" for char in stem)
     if fmt in {"png", "svg"}:
         fig, _ = build_gallery(curves, model_name, element, quantity, pair)
@@ -61,6 +60,11 @@ def download_curves(
         return dcc.send_bytes(image, f"{stem}_{quantity}.{fmt}", type=mime)
 
     for curve in curves.values():
+        curve["view"] = (
+            "homonuclear"
+            if curve["element_1"] == curve["element_2"]
+            else "heteronuclear"
+        )
         for series in (curve, curve.get("pbe")):
             if series and any(
                 len(series.get(key, ())) != len(series["distance"])
@@ -69,9 +73,10 @@ def download_curves(
                 raise PreventUpdate("Incomplete curves. Rerun the diatomics analysis.")
 
     if fmt == "json":
+        views = {curve["view"] for curve in curves.values()}
         data = {
             "model": model_name,
-            "view": view,
+            "view": views.pop() if len(views) == 1 else "mixed",
             "selected_element": element,
             "pairs": list(curves.values()),
         }
@@ -101,7 +106,7 @@ def download_curves(
                 continue
             prefix = (
                 source,
-                view,
+                curve["view"],
                 element,
                 name,
                 curve["element_1"],

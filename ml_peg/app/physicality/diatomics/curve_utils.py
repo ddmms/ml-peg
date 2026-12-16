@@ -150,6 +150,35 @@ def _series(curve: dict, quantity: str):
         yield label, distances, values, color
 
 
+def _detail_limits(lines: list, quantity: str) -> tuple[float, float]:
+    """
+    Fit both force curves, including the short-range repulsive wall.
+
+    Parameters
+    ----------
+    lines
+        Drawable model and reference series.
+    quantity
+        Shifted energy or projected force.
+
+    Returns
+    -------
+    tuple[float, float]
+        Shared y limits for the interactive plot and image exports.
+    """
+    if quantity == ENERGY:
+        return LIMITS[ENERGY]
+    forces = np.concatenate(
+        [
+            values[np.isfinite(distances) & np.isfinite(values)]
+            for _, distances, values, _ in lines
+        ]
+    )
+    low, high = forces.min(), forces.max()
+    pad = 0.05 * (high - low or abs(low) or 1)
+    return low - pad, high + pad
+
+
 def build_gallery(
     curves: dict[str, dict],
     model_name: str,
@@ -217,7 +246,10 @@ def build_gallery(
                 label=label,
             )
         ax.axhline(0, color="grey", linewidth=0.5, zorder=0)
-        ax.set(xlim=(0, 6), ylim=LIMITS[quantity])
+        ax.set(
+            xlim=(0, 6),
+            ylim=_detail_limits(lines, quantity) if pair else LIMITS[quantity],
+        )
         if legend_ax is None or len(lines) == 2:
             legend_ax = ax
     if legend_ax is None:
@@ -334,7 +366,8 @@ def curve_figure(
     fig = go.Figure()
     if pair:
         curve = load_curves(curve_dir, model_name, element, pair)[pair]
-        for label, distances, values, color in _series(curve, quantity):
+        lines = list(_series(curve, quantity))
+        for label, distances, values, color in lines:
             fig.add_scatter(
                 x=distances,
                 y=values,
@@ -357,7 +390,7 @@ def curve_figure(
             xaxis_title="Distance (Å)",
             yaxis_title=LABELS[quantity],
             xaxis_range=[0, 6],
-            yaxis_range=LIMITS[quantity],
+            yaxis_range=_detail_limits(lines, quantity),
             legend_orientation="h",
             margin={"t": 60, "b": 40, "l": 65, "r": 25},
         )
