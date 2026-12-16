@@ -411,3 +411,52 @@ def test_conflicting_references():
     }
     with pytest.raises(ValueError, match="Inconsistent reference"):
         utils._prepare_parity_data(results, "density", ["a", "b"])
+
+
+def test_invalid_simulations(tmp_path, monkeypatch):
+    """Skip failed and empty simulations without affecting valid ones."""
+    calc_path = tmp_path / "calc"
+    out_path = tmp_path / "app"
+    models = ["model_a", "model_b"]
+
+    def read(path):
+        info = dict.fromkeys(
+            (prop["reference"] for prop in utils.PROPERTIES.values()), 1.0
+        )
+        info.update(exp_temperature=300.0, exp_pressure=1.0, n_molecules=128)
+        return SimpleNamespace(info=info)
+
+    monkeypatch.setattr(utils, "read", read)
+    monkeypatch.setattr(utils, "write", lambda path, atoms: path.touch())
+
+    for model in models:
+        directory = calc_path / model
+        directory.mkdir(parents=True)
+        for cas in ("a", "b", "c"):
+            for phase in ("liq", "gas"):
+                (directory / f"{cas}-{phase}.xyz").touch()
+                write_test_log(directory / f"{cas}-{phase}.log", phase)
+
+    # Failed simulation with an otherwise valid log
+    (calc_path / "model_a" / "a-liq.failed").touch()
+
+    # Empty log
+    (calc_path / "model_a" / "b-liq.log").write_text("")
+
+    with pytest.warns(UserWarning, match="Skipping"):
+        results = utils.analyse_thermodynamic_properties(
+            models=models,
+            info={},
+            calc_path=calc_path,
+            out_path=out_path,
+            block_size=2,
+            equil_time_ps=0.0,
+        )
+
+    for prop in utils.PROPERTIES:
+        assert results[prop]["model_a"]["label"] == ["c-liq"]
+        assert results[prop]["model_b"]["label"] == [
+            "a-liq",
+            "b-liq",
+            "c-liq",
+        ]
