@@ -1894,10 +1894,29 @@ input[type="number"] {
   color: var(--mlpeg-ink);
 }
 
+.mlpeg-filter-apply {
+  padding: 4px 12px;
+  font-size: 12px;
+  background-color: var(--mlpeg-accent);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mlpeg-filter-apply.is-pending {
+  box-shadow: 0 0 0 3px rgba(34, 139, 230, 0.35);
+}
+
+.mlpeg-filter-apply:hover:not(:disabled) {
+  background-color: var(--mlpeg-accent-strong);
+}
+
 .mlpeg-reference-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   margin-top: 8px;
   font-size: 12px;

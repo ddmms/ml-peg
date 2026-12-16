@@ -951,6 +951,31 @@ def toggle_reference(page, group):
     page.keyboard.press("Escape")
 
 
+def test_reference_apply_pending(ready_page, page_errors):
+    """Flag unapplied changes and clear the flag on undo or Apply."""
+    page = ready_page
+    page.locator("#reference-summary").click()
+    button = page.locator("#reference-apply")
+    expect(button).to_have_text("Apply")
+    assert (
+        button.bounding_box()["x"]
+        < page.locator(".mlpeg-reference-footer span").bounding_box()["x"]
+    )
+    background = button.evaluate("el => getComputedStyle(el).backgroundColor")
+    button.hover()
+    expect(button).not_to_have_css("background-color", background)
+    toggle_reference(page, "PBE")
+    expect(button).to_have_text("Apply •")
+    expect(button).not_to_have_css("box-shadow", "none")
+    toggle_reference(page, "PBE")
+    expect(button).to_have_text("Apply")
+    toggle_reference(page, "PBE")
+    button.click()
+    expect(button).to_have_text("Apply")
+    toggle_reference(page, "PBE")
+    expect(button).to_have_text("Apply •")
+
+
 def test_reference_change_restyles_equal_scores(ready_page, page_errors):
     """B3's two columns have identical scores, so only their styles change."""
     page = ready_page

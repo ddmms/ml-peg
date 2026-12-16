@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from dash import Input, Output, State, clientside_callback
-from dash.dcc import Dropdown
+from dash.dcc import Dropdown, Store
 from dash.html import Button, Details, Div, Label, Span, Summary
 
 from ml_peg.app.utils.theory import (
@@ -151,12 +151,28 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             const title = 'Filter metrics by reference method';
             const summary = selected.length === groups.length ? title
                 : title + ' · ' + (selected.join(', ') || 'None');
-            return [summary, selected];
+            return [summary, selected, selected];
         }""",
         Output("reference-summary", "children"),
         Output("reference-picker", "value"),
+        Output("reference-applied-methods", "data"),
         Input("reference-filter", "data"),
         State("reference-picker", "options"),
+    )
+    # Compare against the restored selection, including legacy session values.
+    clientside_callback(
+        """function(selected, applied) {
+            const pending = new Set(selected || []);
+            const changed = applied && (pending.size !== applied.length ||
+                applied.some(method => !pending.has(method)));
+            return changed
+                ? ["Apply •", "mlpeg-filter-apply is-pending"]
+                : ["Apply", "mlpeg-filter-apply"];
+        }""",
+        Output("reference-apply", "children"),
+        Output("reference-apply", "className"),
+        Input("reference-picker", "value"),
+        Input("reference-applied-methods", "data"),
     )
     return Details(
         [
@@ -167,6 +183,7 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
             ),
             Div(
                 [
+                    Store(id="reference-applied-methods"),
                     Label(
                         "Choose which reference methods count towards benchmark "
                         "scores. Your saved weights stay the same.",
@@ -184,10 +201,14 @@ def build_reference_selector(apps: Mapping[str, BaseApp], label_style: dict) -> 
                     ),
                     Div(
                         [
+                            Button(
+                                "Apply",
+                                id="reference-apply",
+                                className="mlpeg-filter-apply",
+                            ),
                             Span(
                                 "Numbers in brackets show the metric count per method."
                             ),
-                            Button("Apply", id="reference-apply"),
                         ],
                         className="mlpeg-reference-footer",
                     ),
