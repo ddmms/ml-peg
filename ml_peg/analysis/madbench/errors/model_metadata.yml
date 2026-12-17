@@ -287,9 +287,9 @@ uma-s-1p1-omat:
   name: UMA s 1.1, OMat head
   training_data: OC20, ODAC23, OMat24, OMC25, OMol25 multi task, omat head, PBE+U
 uma-s-1p2p1-ft-r2scan:
-  energy_reference_verified: false
   checkpoint: uma-s-1p2p1-ft-r2scan.pt (facebook/UMA)
   energy_corrections: unknown
+  energy_reference_verified: false
   energy_relation:
     alexandria/static: incompatible
     mad/r2scan: same-family
