@@ -36,7 +36,7 @@ metrics:
     good: 0.5
     bad: 2.0
     unit: kcal/mol
-    tooltip: "MAE of base-phosphate interaction energies from folded RNAs (19 points, anionic; MP2/aug-cc-pVDZ)"
+    tooltip: "MAE of base-phosphate interaction energies from folded RNAs (19 points, 13 anionic; MP2/aug-cc-pVDZ)"
     level_of_theory: MP2/aug-cc-pVDZ
   Sugar pucker MAE:
     good: 0.5
