@@ -1119,6 +1119,9 @@ class _SellaSaddleSearch:
                     self.failure = "collapsed"
                     return _NO_SADDLE
         except _HessianBudgetError:
+            # Sella moves to its next geometry before it asks for the Hessian
+            # there, so that is where it stopped, a step past the last one seen.
+            self.end = atoms.get_positions().flatten()
             self.failure = "hessians"
             return _NO_SADDLE
         if not optimiser.converged():

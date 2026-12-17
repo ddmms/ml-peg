@@ -679,6 +679,54 @@ def _search_without_hessians() -> None:
     np.testing.assert_allclose(search.end, start.flatten())
 
 
+def test_a_search_out_of_hessians_ends_where_sella_stopped() -> None:
+    """
+    Real Sella moves to its next geometry before it asks for a Hessian there.
+
+    So a search refused that Hessian stopped at the new geometry, which is the
+    one recorded as where it ended, not the step before.
+    """
+    calc._run_in_fresh_process(_search_out_of_hessians)
+    assert "sella" not in sys.modules
+
+
+def _search_out_of_hessians() -> None:
+    """Search from near a minimum with one Hessian allowed; check where it ends."""
+    # Set outright: this runs in a fresh process, which ends with the test.
+    calc.MAX_HESSIANS = 1
+    potential = _potential()
+    evaluated = []
+    calculate = potential.atoms.calc.calculate
+
+    def recording(atoms=None, *args, **kwargs) -> None:
+        """
+        Note where the model is evaluated, then evaluate it.
+
+        Parameters
+        ----------
+        atoms
+            Structure to evaluate.
+        *args
+            Passed on.
+        **kwargs
+            Passed on.
+        """
+        evaluated.append(atoms.get_positions().copy())
+        calculate(atoms, *args, **kwargs)
+
+    potential.atoms.calc.calculate = recording
+    # Near a minimum Sella's Hessian has no downhill mode, so it asks for a new
+    # one within a few steps.
+    rng = np.random.default_rng(0)
+    start = LJ5_MINIMUM + rng.normal(scale=0.02, size=LJ5_MINIMUM.shape)
+    search = _search(potential)
+
+    assert search.run(_coords(start)) == FAILED
+    assert (search.failure, search.n_hessians) == ("hessians", 1)
+    assert search.n_steps >= 1
+    np.testing.assert_allclose(search.end, evaluated[-1].flatten())
+
+
 def test_failed_guesses_are_kept_with_where_sella_stopped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
