@@ -125,6 +125,77 @@ Reference data:
   curve similarity metrics also following Advincula et al. [2]_, as for
   `Bulk water`_.
 
+
+Ca2+ in water
+=============
+
+Summary
+-------
+
+Performance in reproducing the hydration structure of a Ca\ :sup:`2+` ion in water,
+compared to molecular dynamics with reference MLIPs at the PBE-D3 and r2SCAN levels.
+The system is one Ca\ :sup:`2+` ion and 125 water molecules in a 15.577 Å cubic box.
+
+Metrics
+-------
+
+1. CN error (PBE-D3)
+
+Absolute error in the Ca-O coordination number compared to the PBE-D3 reference.
+
+Each model runs Langevin NVT molecular dynamics at 298 K. The
+first 100 ps are discarded, and the following 500 ps are analysed. Oxygen atoms are
+counted within the first minimum of the Ca-O g(r) of each model and reference,
+smoothed with a Savitzky-Golay filter. 95 % confidence intervals, from sampling noise
+and accounting for correlation between frames, are shown in the table cell tooltips.
+
+2. RDF score (PBE-D3)
+
+Similarity of the Ca-O and Ca-H radial distribution functions to the PBE-D3 reference.
+
+Each RDF is scored as for `Bulk water`_, and the two scores are averaged. A score of
+100 indicates perfect agreement.
+
+3. CN error (r2SCAN)
+
+Same as (1), but compared to the r2SCAN reference. Not scored by default.
+
+4. RDF score (r2SCAN)
+
+Same as (2), but compared to the r2SCAN reference. Not scored by default.
+
+.. note::
+
+    A Δ-CCSD(T) reference will be added.
+
+Benchmark speed
+---------------
+
+Multi-day: 1,200,000 MD steps (600 ps at a 0.5 fs timestep) of a 376-atom system;
+about 3 days per model for ``mace-polar-1-m`` on an NVIDIA H100 GPU.
+
+Data availability
+-----------------
+
+Input structures:
+
+* One Ca\ :sup:`2+` ion and 125 water molecules, the starting structure of the
+  reference trajectories.
+
+Reference data:
+
+* NVT MD trajectories (600 ps) at 298 K, run with a PBE-D3 MACE model and an
+  unpublished r2SCAN MACE model. The PBE-D3 model was trained on the dataset of
+  O'Neill et al. [3]_. The trajectories are analysed in the same way as the model
+  trajectories, giving coordination numbers of 6.00 (PBE-D3) and 6.85 (r2SCAN).
+
+Tool and computational resource disclosure
+------------------------------------------
+
+The benchmark code, tests and this documentation were drafted with Claude
+(Anthropic), then reviewed and revised by the implementer. The implementer takes full
+responsibility for the code and documentation.
+
 .. [1] I. Batatia et al., "A foundation model for atomistic materials chemistry,"
    The Journal of Chemical Physics **163**, 184110 (2025).
    https://doi.org/10.1063/5.0297006
@@ -133,3 +204,9 @@ Reference data:
    A. Michaelides, "How Good Is DFT for Solid-Liquid Interfaces? A Comparison
    With the Random-Phase Approximation for Water on Graphene,"
    arXiv:2610.09685 (2026). https://arxiv.org/abs/2610.09685
+
+.. [3] N. O'Neill, B. X. Shi, W. C. Witt, B. I. Armstrong, A. Niyogi, W. J. Baldwin,
+   P. Raiteri, C. Schran, A. Michaelides, and J. D. Gale, "From Accurate Quantum
+   Chemistry to Converged Thermodynamics for Ion Pairing in Solution," Journal of the
+   American Chemical Society **148**, 49885-49897 (2026).
+   https://doi.org/10.1021/jacs.6c20276

@@ -1,0 +1,34 @@
+# Each metric is calculated against each reference. The PBE-D3 metrics are scored by
+# default; the r2SCAN metrics have zero weight, and can be scored instead by changing
+# the weights or filtering by reference method.
+# RDF thresholds follow the bulk water benchmark: 100 is exact agreement, 80 is 20% normalised curve error.
+# TODO: add the Δ-CCSD(T) metrics once that reference is rebuilt with the new model.
+metrics:
+  CN error (PBE-D3):
+    good: 0.2
+    bad: 0.5
+    unit: null
+    tooltip: "Absolute error in the Ca-O coordination number against the PBE-D3 reference, each counted within the first minimum of its own Ca-O g(r). Reference CN = 6.00 (first minimum 2.93 Å)"
+    level_of_theory: PBE+D3
+    weight: 1
+  RDF score (PBE-D3):
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Similarity of the Ca-O and Ca-H RDFs to the PBE-D3 reference (100 = identical curves, 80 = 20% normalised curve error)"
+    level_of_theory: PBE+D3
+    weight: 1
+  CN error (r2SCAN):
+    good: 0.2
+    bad: 0.5
+    unit: null
+    tooltip: "Absolute error in the Ca-O coordination number against the r2SCAN reference, each counted within the first minimum of its own Ca-O g(r). Reference CN = 6.85 (first minimum 3.39 Å)"
+    level_of_theory: r2SCAN
+    weight: 0
+  RDF score (r2SCAN):
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Similarity of the Ca-O and Ca-H RDFs to the r2SCAN reference (100 = identical curves, 80 = 20% normalised curve error)"
+    level_of_theory: r2SCAN
+    weight: 0
