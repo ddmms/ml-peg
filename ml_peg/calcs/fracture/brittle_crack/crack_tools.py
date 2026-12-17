@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from pathlib import Path
 import shutil
+from warnings import warn
 
 from ase import Atoms
 from ase.units import GPa, J, m
@@ -18,8 +19,8 @@ REFERENCE_DIR = "reference"  # DFT references copied into each model's outputs
 # step limit of the bulk and ordering relaxations (a model that cannot relax in this
 # many steps fails the constants, or leaves that ordering frame unscored)
 MAX_STEPS = 500
-# vacuum between periodic images when a partly periodic cluster is passed to a model
-# as fully periodic (A); larger than twice any current model cutoff
+# vacuum between periodic images when a partly periodic cluster has to be passed to a
+# model as fully periodic (A); larger than twice the cutoff of the models that need it
 VACUUM = 20.0
 TRACE = {
     "ftol": 2e-3,
@@ -91,13 +92,15 @@ def pair_distance_z(atoms: Atoms, i: int, j: int) -> float:
 
 def vacuum_padded(calc, vacuum: float = VACUUM):
     """
-    Wrap a calculator so partly periodic structures are passed as fully periodic.
+    Wrap a calculator so a model that needs full periodicity can run the clusters.
 
     Some models reject structures that are periodic along a subset of axes. The wrapped
-    calculator hands such a structure to the model with all axes periodic and each
-    non-periodic cell vector lengthened to the extent of the atoms plus ``vacuum``,
-    so that periodic images along it do not interact. Other structures pass through
-    unchanged.
+    calculator first hands a partly periodic structure to the model as it is. Only if
+    the model raises is the structure passed with all axes periodic and each
+    non-periodic cell vector lengthened to the extent of the atoms plus ``vacuum``, so
+    that periodic images along it do not interact; the model is then given padded
+    cells from there on, with a warning. A model that accepts partial periodicity,
+    and any fully periodic or non-periodic structure, is evaluated unchanged.
 
     Parameters
     ----------
@@ -113,49 +116,96 @@ def vacuum_padded(calc, vacuum: float = VACUUM):
     """
     from ase.calculators.calculator import Calculator, all_changes
 
+    def padded_copy(atoms: Atoms) -> Atoms:
+        """
+        Return a fully periodic copy with vacuum along the non-periodic axes.
+
+        Parameters
+        ----------
+        atoms
+            Partly periodic structure in an orthorhombic cell.
+
+        Returns
+        -------
+        Atoms
+            The fully periodic copy.
+        """
+        if not np.allclose(atoms.cell, np.diag(np.diag(atoms.cell)), atol=1e-8):
+            raise NotImplementedError("vacuum padding needs an orthorhombic cell")
+        padded = atoms.copy()
+        cell = np.array(padded.cell)
+        for axis in np.flatnonzero(~padded.pbc):
+            cell[axis, axis] = np.ptp(padded.positions[:, axis]) + vacuum
+        padded.set_cell(cell, scale_atoms=False)
+        padded.set_pbc(True)
+        return padded
+
+    def evaluate(atoms: Atoms) -> dict:
+        """
+        Return the model's energy and forces on a structure.
+
+        Parameters
+        ----------
+        atoms
+            Structure to evaluate.
+
+        Returns
+        -------
+        dict
+            Results with ``energy`` and ``forces``.
+        """
+        return {
+            "energy": float(calc.get_potential_energy(atoms)),
+            "forces": np.array(calc.get_forces(atoms)),
+        }
+
     class VacuumPadded(Calculator):
-        """Energy and forces of ``calc`` on the vacuum-padded structure."""
+        """Energy and forces of ``calc``, on a padded structure if it needs one."""
 
         implemented_properties = ["energy", "forces", "stress"]
+        # None until the model has seen a partly periodic structure
+        needs_padding: bool | None = None
 
         def calculate(self, atoms=None, properties=None, system_changes=all_changes):
             """
-            Evaluate the wrapped calculator on the padded copy of ``atoms``.
+            Evaluate the wrapped calculator, padding ``atoms`` only if it must.
 
             Parameters
             ----------
             atoms
                 Structure to evaluate.
             properties
-                Properties requested (energy and forces are always computed; stress
-                only for a fully periodic structure).
+                Properties requested (energy and forces are always computed; no
+                stress for a padded structure).
             system_changes
                 Changes since the last call.
             """
             super().calculate(atoms, properties, system_changes)
-            padded = self.atoms.copy()
-            padded.set_constraint()
-            pbc = padded.pbc
-            if pbc.any() and not pbc.all():
-                if not np.allclose(
-                    padded.cell, np.diag(np.diag(padded.cell)), atol=1e-8
-                ):
-                    raise NotImplementedError(
-                        "vacuum padding needs an orthorhombic cell"
+            structure = self.atoms.copy()
+            structure.set_constraint()
+            partly = bool(structure.pbc.any() and not structure.pbc.all())
+            padded = partly and self.needs_padding is True
+            if padded:
+                self.results = evaluate(padded_copy(structure))
+            elif partly and self.needs_padding is None:
+                try:
+                    self.results = evaluate(structure)
+                    self.needs_padding = False
+                except Exception as exc:
+                    # raises again if the padded structure fails too
+                    self.results = evaluate(padded_copy(structure))
+                    self.needs_padding = padded = True
+                    warn(
+                        f"model rejected a partly periodic structure ({exc}); "
+                        f"using fully periodic cells with {vacuum:g} A of vacuum",
+                        stacklevel=2,
                     )
-                cell = np.array(padded.cell)
-                for axis in np.flatnonzero(~pbc):
-                    cell[axis, axis] = np.ptp(padded.positions[:, axis]) + vacuum
-                padded.set_cell(cell, scale_atoms=False)
-                padded.set_pbc(True)
-            self.results = {
-                "energy": float(calc.get_potential_energy(padded)),
-                "forces": np.array(calc.get_forces(padded)),
-            }
+            else:
+                self.results = evaluate(structure)
             if "stress" in (properties or []):
-                if not self.atoms.pbc.all():
+                if padded:
                     raise NotImplementedError("no stress for a vacuum-padded structure")
-                self.results["stress"] = np.array(calc.get_stress(padded))
+                self.results["stress"] = np.array(calc.get_stress(structure))
 
     return VacuumPadded()
 

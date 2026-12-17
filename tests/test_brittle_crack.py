@@ -1101,12 +1101,52 @@ def test_vacuum_padding_gives_the_partly_periodic_energy_and_forces():
     with pytest.raises(ValueError, match="subset of axes"):
         _FullyPeriodicOnly().get_potential_energy(atoms)
     atoms.calc = ct.vacuum_padded(_FullyPeriodicOnly())
-    assert atoms.get_potential_energy() == pytest.approx(
-        expected.get_potential_energy(), abs=1e-9
-    )
+    with pytest.warns(UserWarning, match="rejected a partly periodic structure"):
+        energy = atoms.get_potential_energy()
+    assert energy == pytest.approx(expected.get_potential_energy(), abs=1e-9)
     assert atoms.get_forces() == pytest.approx(expected.get_forces(), abs=1e-9)
     with pytest.raises(NotImplementedError):
         atoms.get_stress()
+
+
+def test_vacuum_padding_is_not_applied_to_a_model_that_does_not_need_it():
+    """A model that accepts partial periodicity gets the cluster unchanged."""
+    seen = []
+
+    class _Recording(Calculator):
+        """SW that records the periodicity and cell it is given."""
+
+        implemented_properties = ["energy", "forces"]
+
+        def calculate(
+            self, atoms=None, properties=("energy",), system_changes=all_changes
+        ) -> None:
+            """
+            Evaluate SW and record the structure's periodicity and cell.
+
+            Parameters
+            ----------
+            atoms
+                Structure.
+            properties
+                Requested properties.
+            system_changes
+                Changes since the last call.
+            """
+            super().calculate(atoms, properties, system_changes)
+            seen.append((self.atoms.pbc.tolist(), self.atoms.cell.lengths().tolist()))
+            sw = _sw()
+            self.results = {
+                "energy": sw.get_potential_energy(self.atoms),
+                "forces": sw.get_forces(self.atoms),
+            }
+
+    atoms = _partly_periodic_si()
+    atoms.calc = ct.vacuum_padded(_Recording())
+    atoms.get_forces()
+    assert seen
+    assert all(pbc == [False, False, True] for pbc, _ in seen)
+    assert all(cell == pytest.approx(atoms.cell.lengths()) for _, cell in seen)
 
 
 def test_vacuum_padding_leaves_fully_periodic_structures_alone():
