@@ -12,7 +12,7 @@ from typing import Any
 from warnings import warn
 
 from ase import Atoms
-from ase.io import read, write
+from ase.io import Trajectory, read, write
 from matplotlib import colormaps
 from matplotlib.colors import Colormap
 import numpy as np
@@ -24,6 +24,7 @@ from sklearn.metrics import (
 )
 from yaml import safe_load
 
+from ml_peg.app.utils.theory import validate_metric_reference
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
     RESERVED_TABLE_COLUMNS,
@@ -80,6 +81,26 @@ def dump_json(data: Any, filename: Path | str) -> None:
         tmp_path.replace(path)
     finally:
         tmp_path.unlink(missing_ok=True)
+
+
+def check_frame_count(traj: Trajectory, n_frames: int) -> None:
+    """
+    Check that a trajectory has every frame of a finished run.
+
+    Parameters
+    ----------
+    traj
+        Open trajectory.
+    n_frames
+        Number of frames in a finished run, including the starting frame.
+
+    Raises
+    ------
+    ValueError
+        If the trajectory has fewer than ``n_frames`` frames.
+    """
+    if len(traj) < n_frames:
+        raise ValueError(f"incomplete run: {len(traj)} of {n_frames} frames")
 
 
 def build_dispersion_name_map(
@@ -164,7 +185,8 @@ def load_metrics_config(
             unit_value = str(metric_config["unit"]).strip()
         else:
             unit_value = "-"
-        level_of_theory = metric_config.get("level_of_theory")
+        validate_metric_reference(metric_config, f"{config_path} [{metric_name}]")
+        level_of_theory = metric_config["level_of_theory"]
 
         metric_threshold: ThresholdEntry = {
             "good": good_value,
