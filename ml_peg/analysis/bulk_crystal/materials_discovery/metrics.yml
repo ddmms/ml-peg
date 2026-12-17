@@ -12,23 +12,23 @@ metrics:
     bad: 0.6
     unit: null
     tooltip: "F1 score for classifying the relaxed structures as stable (on or below the Materials Project hull), after removing one energy offset per element. Failed relaxations count as unstable"
-    level_of_theory: PBE
+    level_of_theory: PBE(+U)
   DAF:
     good: 6.5
     bad: 1.0
     unit: null
     tooltip: "Discovery acceleration factor: share of the structures predicted stable that are stable, divided by the share of stable structures in the sample (15%). Not scored"
-    level_of_theory: PBE
+    level_of_theory: PBE(+U)
     weight: 0
   Energy above hull MAE:
     good: 10.0
     bad: 50.0
     unit: meV/atom
     tooltip: "Mean absolute error above the Materials Project hull after fitting one offset per element. Each failed relaxation contributes 5 eV/atom to the error before averaging"
-    level_of_theory: PBE
+    level_of_theory: PBE(+U)
   Failed relaxations:
     good: 0.0
     bad: 10.0
     unit: "%"
-    tooltip: "Share of failed relaxations, including energy errors above 5 eV/atom after fitting elemental offsets. Failures count as unstable. Reaching the step limit with a finite result is allowed"
-    level_of_theory: PBE
+    tooltip: "Share of relaxations that raised an error or returned non-finite results. Finite predictions count even at the step limit"
+    level_of_theory: PBE(+U)

@@ -12,6 +12,7 @@ from ase import Atoms
 from ase.build import bulk
 from ase.calculators.calculator import Calculator, all_changes
 from ase.calculators.emt import EMT
+from ase.calculators.singlepoint import SinglePointCalculator
 from ase.io import read, write
 import numpy as np
 import pandas as pd
@@ -82,13 +83,9 @@ def test_remove_element_offsets() -> None:
     model_errors[4:64] = 50.0
     errors = model_errors + fractions @ offsets
     residuals, n_failed = analysis.remove_element_offsets(errors, fractions)
-    assert residuals is not None and n_failed == 63
-    failed = np.isnan(residuals)
-    assert np.flatnonzero(failed).tolist() == [0, 1, 3, *range(4, 64)]
-    # The offsets also fit some of the noise
-    np.testing.assert_allclose(
-        residuals[~failed], model_errors[~failed], rtol=0, atol=0.01
-    )
+    assert residuals is not None and n_failed == 1
+    # The offsets also fit some of the noise. Even 1e25 stays in the score.
+    np.testing.assert_allclose(residuals, model_errors, rtol=0, atol=0.01)
 
     # Too few structures would be fitted exactly
     errors = rng.normal(size=200)
@@ -97,13 +94,17 @@ def test_remove_element_offsets() -> None:
 
 
 def test_offset_fit_boundaries():
-    """Keep the exact error cutoff and ignore elements present only in failed runs."""
-    errors = np.array([3.0] * 11 + [-2.0, 8.0, 8.001, np.nan])
-    fractions = np.eye(2)[[0] * 14 + [1]]
+    """Score finite outliers even when too few structures remain for a refit."""
+    errors = np.array([3.0] * 8 + [-2.0, 8.0, -3.0, 9.0, np.inf])
+    fractions = np.eye(2)[[0] * 12 + [1]]
     residuals, n_failed = analysis.remove_element_offsets(errors, fractions)
-    assert n_failed == 2
-    np.testing.assert_equal(residuals, [0.0] * 11 + [-5.0, 5.0, np.nan, np.nan])
-    assert errors[13] == 8.001
+    assert n_failed == 1
+    np.testing.assert_equal(residuals, [0.0] * 8 + [-5.0, 5.0, -6.0, 6.0, np.nan])
+    assert errors[-1] == np.inf
+    ref = np.array([-0.01, 0.1, 0.1])
+    metrics = analysis.discovery_metrics(ref, ref + residuals[-3:])
+    assert metrics["Stability F1"] == 1
+    assert metrics["Energy above hull MAE"] == pytest.approx(17000 / 3)
 
 
 class MockModel:
@@ -145,9 +146,13 @@ def test_calc_resumes(
     assert all(
         (atoms.info["charge"], atoms.info["spin"]) == (0, 1) for atoms in results
     )
-    energies = [atoms.info["mlip_energy"] for atoms in results]
+    energies = [atoms.get_potential_energy() for atoms in results]
     assert np.isnan(energies).tolist() == [False, True, False]
-    assert results[0].cell.lengths() == pytest.approx([3.584] * 3, abs=1e-3)
+    assert results[0].info["n_steps"] > 0
+    assert results[0].info["fmax"] < calc.FMAX
+    assert np.isfinite(results[0].get_forces()).all()
+    assert np.isfinite(results[0].get_stress()).all()
+    assert results[0].cell.lengths() == pytest.approx([3.589] * 3, abs=1e-3)
 
     relaxed = []
     relax = calc.relax
@@ -166,14 +171,15 @@ def test_calc_resumes(
         patch.setattr(calc, "relax", interrupt)
         with pytest.raises(KeyboardInterrupt):
             calc.test_materials_discovery(("model", MockModel()))
-    (partial,) = out_dir.glob(".structures-*.extxyz")
+    # L-BFGS must not resume a v1 (FIRE) checkpoint.
+    (partial,) = out_dir.glob(".structures-v2-*.extxyz")
     assert (out_dir / "structures.extxyz").read_text() == complete
     first = "".join(complete.splitlines(keepends=True)[:6])
     for text, expected in (
         (complete[: complete.index("Fe ") + 5], ["Fe", "Ag"]),
         (first[:-3], ["Cu4", "Fe", "Ag"]),
         (complete.replace("mat_id=a", "mat_id=z"), ["Cu4", "Fe", "Ag"]),
-        (complete.replace("mlip_energy=", "unexpected="), ["Cu4", "Fe", "Ag"]),
+        (complete.replace(" energy=", " unexpected="), ["Cu4", "Fe", "Ag"]),
     ):
         partial.write_text(text)
         relaxed.clear()
@@ -198,10 +204,10 @@ def test_calc_resumes(
         ("energy", np.inf, 1),
         ("forces", np.nan, 1),
         ("stress", np.nan, 1),
-        ("forces", 1.0, 501),
+        ("forces", 1.0, 2),
     ],
 )
-def test_relax(prop, value, calls):
+def test_relax(prop, value, calls, monkeypatch):
     """Stop on the first invalid step but keep finite results at the step limit."""
 
     class TestCalculator(Calculator):
@@ -222,14 +228,19 @@ def test_relax(prop, value, calls):
                 if prop == "energy" and not np.isfinite(value):
                     self.results["forces"] += 1
 
+    # Constant forces give L-BFGS zero curvature after the first step.
+    monkeypatch.setattr(calc, "MAX_STEPS", 1)
     atoms = bulk("Cu")
-    atoms.calc = TestCalculator()
+    calculator = TestCalculator()
+    atoms.calc = calculator
     if np.isfinite(value):
-        assert calc.relax(atoms) == (float(prop == "energy"), calls == 1)
+        assert calc.relax(atoms) == (calls == 1)
+        assert atoms.get_potential_energy() == float(prop == "energy")
+        assert atoms.info["n_steps"] == calls - 1
     else:
         with pytest.raises(ValueError, match="Non-finite"):
             calc.relax(atoms)
-    assert atoms.calc.n_calls == calls
+    assert calculator.n_calls == calls
 
 
 def test_evaluate_models(tmp_path, monkeypatch):
@@ -249,13 +260,13 @@ def test_evaluate_models(tmp_path, monkeypatch):
         # An offset of 1 eV for Cu, and an error of 0.04 eV/atom in one structure
         n_cu = (atoms.symbols == "Cu").sum()
         error = 0.04 * len(atoms) if idx == 2 else 0
-        atoms.info["mlip_energy"] = -8.0 + n_cu + error
+        atoms.calc = SinglePointCalculator(atoms, energy=-8.0 + n_cu + error)
         outputs.append(atoms)
     wrong = outputs[0].copy()
     wrong.info["dft_energy"] = 0
-    sparse = [atoms.copy() for atoms in outputs]
+    sparse = outputs[:6] + [atoms.copy() for atoms in outputs[6:]]
     for atoms in sparse[6:]:
-        atoms.info["mlip_energy"] = np.nan
+        atoms.calc = SinglePointCalculator(atoms, energy=np.nan)
     runs = {
         "complete": outputs,
         "shuffled": outputs[::-1],
@@ -293,9 +304,17 @@ def test_evaluate_models(tmp_path, monkeypatch):
             atoms.info["mat_id"] for atoms in structures
         ]
 
-    write(tmp_path / "mock/structures.extxyz", structures[:-1])
-    with pytest.raises(pytest.skip.Exception, match="distinct structures"):
-        analysis.evaluate_models()
+    mock = tmp_path / "mock/structures.extxyz"
+    text = mock.read_text()
+    for broken in (text.replace("dft_energy=", "other="), "truncated\n"):
+        mock.write_text(broken)
+        with pytest.raises(pytest.skip.Exception, match="Rerun mock"):
+            analysis.evaluate_models()
+    empty = Atoms(info=structures[-1].info)
+    for incomplete in (structures[:-1], [*structures[:-1], empty]):
+        write(mock, incomplete)
+        with pytest.raises(pytest.skip.Exception, match="distinct structures"):
+            analysis.evaluate_models()
     start_run(tmp_path, "mock", "bulk_crystal/materials_discovery")
     with pytest.raises(pytest.skip.Exception, match="incomplete"):
         analysis.evaluate_models()

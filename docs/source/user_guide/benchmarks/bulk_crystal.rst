@@ -1346,7 +1346,9 @@ Materials discovery (WBM)
 Summary
 -------
 
-Each model relaxes 10,000 hypothetical crystals from WBM. The benchmark asks which of them are stable against the Materials Project convex hull. The relaxation uses FIRE and the Fréchet cell filter with a force threshold of 0.05 eV/Å and a limit of 500 steps, as in Matbench Discovery.
+Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are stable against the Materials Project convex hull. ASE L-BFGS relaxes the atoms and cell together using the Fréchet cell filter. The force threshold is 0.05 eV/Å and the limit is 500 steps.
+
+The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces.
 
 The sample comes from the unique prototypes in Matbench Discovery. It excludes compounds containing ytterbium because the reference calculations used a Yb\ :sup:`2+` pseudopotential, while Yb is trivalent in most compounds (see `pymatgen issue 2968 <https://github.com/materialsproject/pymatgen/issues/2968>`_).
 
@@ -1358,16 +1360,20 @@ The sample preserves the stable fraction of the 203,484 remaining prototypes, wi
 
 Different DFT settings can shift the zero of energy for each element. For example, the fitted offset for Cu in ``mace-omat-0`` was 0.35 eV/atom. These shifts cancel when the same model supplies all competing phases, but they bias comparisons against a fixed PBE(+U) hull.
 
-Fit one offset per element on the benchmark sample itself. Choose the offsets that minimise the mean absolute error per atom against uncorrected PBE(+U) energies. If any absolute errors exceed 5 eV/atom after subtracting the composition-weighted offsets, exclude them and refit once. The fit requires more than ten usable structures per element on average. If too few remain, report the observed failure rate and leave scores requiring a fit undefined.
+Fit one offset per element to minimise the mean absolute error per atom against the uncorrected PBE(+U) energies. If any absolute errors exceed 5 eV/atom after subtracting the offsets, refit once without those crystals. All finite predictions still count towards the scores.
+
+The fit requires more than ten usable structures per element on average. If too few remain for a second fit, keep the first. If even the first fit is impossible, report the failure rate and leave scores requiring offsets undefined.
 
 Add the remaining error to each structure's reference energy above the hull. This keeps the Materials Project hull and MP2020 corrections fixed. Matbench Discovery instead recalculates the corrections for the model-relaxed structures and uses models already on the Materials Project energy scale. Elemental offsets cannot correct differences in bonding between functionals.
 
-Across 81 models with published formation energies on Matbench Discovery, the median absolute change in F1 after fitting offsets was 0.004. The Spearman correlation between rankings was 0.998. For the 10,000 ``mace-omat-0`` relaxations, F1 rose from 0.558 to 0.837. Fitting on four fifths of the sample and predicting the held-out fifth in turn gave 0.836.
+Across 81 models with published formation energies on Matbench Discovery, the median absolute change in F1 after fitting offsets was 0.004. The Spearman correlation between rankings was 0.998. For the 10,000 ``mace-omat-0`` relaxations, F1 rose from 0.556 to 0.836. Fitting on four fifths of the sample and predicting the held-out fifth in turn gave 0.835.
 
 Metrics
 -------
 
-A relaxation fails if the calculator raises an error, returns a non-finite result or leaves an absolute energy error above 5 eV/atom after offset correction. Reaching the step limit with a usable result counts as a prediction.
+A relaxation fails if it raises an error or returns a non-finite result. A finite result at the step limit still counts as a prediction.
+
+Convergence alone does not guarantee a physical structure. With ``mace-omat-0``, 20 crystals met the force threshold after expanding to more than twice their initial volume. In ``wbm-4-23419``, the nearest atoms moved beyond the model's 6 Å cutoff, leaving zero forces.
 
 1. Stability F1
 
@@ -1379,7 +1385,7 @@ A relaxation fails if the calculator raises an error, returns a non-finite resul
 
 3. Energy above hull MAE
 
-   Mean absolute error in meV/atom over all 10,000 structures. Each failure contributes the cutoff error of 5 eV/atom, adding 0.5 meV/atom to the mean. This prevents a model from improving its MAE by failing on difficult structures.
+   Mean absolute error in meV/atom over all 10,000 structures. Each failure contributes 5 eV/atom, adding 0.5 meV/atom to the mean. Finite errors count at their full value.
 
 4. Failed relaxations
 
@@ -1394,7 +1400,7 @@ Classifying every structure as stable gives F1 = 0.26. The lower threshold of 0.
 Benchmark speed
 ---------------
 
-Slow. A test on 200 structures with ``mace-mpa-0`` on an Apple M4 Pro CPU averaged 27 FIRE steps and 1.0 s per structure, or about 3 hours for 10,000 structures. Cells contain 2 to 100 atoms, averaging 7.7. Interrupted runs resume from the last complete relaxation when the inputs, model settings and protocol version match.
+Slow. Relaxing 10,000 crystals with ``mace-omat-0`` took about 20 minutes on Viper using 48 single-threaded CPU workers. Each crystal took 17 L-BFGS steps on average. The benchmark runs serially by default. Interrupted runs resume from the last complete relaxation when the inputs, model settings and protocol version match.
 
 Data availability
 -----------------

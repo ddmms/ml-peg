@@ -25,8 +25,8 @@ MODELS = get_model_names(current_models)
 CALC_PATH = CALCS_ROOT / "bulk_crystal" / "materials_discovery" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "bulk_crystal" / "materials_discovery"
 
-# Energy errors above this (eV/atom) count as failures, as in Matbench Discovery
-MAX_ERROR = 5.0
+# Exclude larger errors from the refit, but score them in full (eV/atom).
+FAILURE_PENALTY = 5.0
 # Models need more than this many times as many relaxed structures as there are elements
 # in them, as the energy offsets of the elements would otherwise fit their errors
 MIN_STRUCTURES_PER_OFFSET = 10
@@ -69,7 +69,7 @@ def load_energies(model_name: str, reference: dict[str, Atoms]) -> np.ndarray | 
                 for key in ("dft_energy", "e_above_hull")
             ):
                 raise ValueError(f"Mismatched benchmark inputs for {mat_id}")
-            energies[mat_id] = atoms.info["mlip_energy"]
+            energies[mat_id] = atoms.get_potential_energy()
         return np.array([energies[mat_id] for mat_id in reference], dtype=float)
     # ASE raises many types of errors for truncated files, and structures are missing in
     # the outputs of earlier inputs
@@ -103,27 +103,29 @@ def remove_element_offsets(
         Corrected errors in eV/atom (NaN for failures) and failure count. If too
         few structures remain to fit offsets, only the failure count is known.
     """
-    # The fit fails for astronomical errors, which some models give
-    errors = np.where(np.abs(errors) < 1e10, errors, np.nan)
+    valid = np.isfinite(errors)
+    errors = np.where(valid, errors, np.nan)
+    n_failed = int((~valid).sum())
+    residuals = None
     # Solve the dual of least absolute deviations. One equality per element
     # instead of per structure. Its shadow prices are the fitted offsets.
     for _ in range(2):
-        valid = np.isfinite(errors)
         design = fractions[valid]
         if len(design) <= MIN_STRUCTURES_PER_OFFSET * design.any(axis=0).sum():
-            return None, len(errors) - len(design)
+            break  # Keep the first fit if too few inliers remain for a refit.
+        # Bound extreme coefficients for the solver only. Score the actual errors.
+        costs = errors[valid].clip(-1e10, 1e10)
         fit = linprog(
-            errors[valid], A_eq=design.T, b_eq=np.zeros(design.shape[1]), bounds=(-1, 1)
+            costs, A_eq=design.T, b_eq=np.zeros(design.shape[1]), bounds=(-1, 1)
         )
         if not fit.success:
             raise RuntimeError(f"Element offset fit failed: {fit.message}")
         residuals = errors - fractions @ fit.eqlin.marginals
-        outliers = np.abs(residuals) > MAX_ERROR
+        outliers = np.abs(residuals) > FAILURE_PENALTY
         if not outliers.any():
             break
-        # Refit once without the outliers. Never reintroduce a failed structure.
-        errors[outliers] = residuals[outliers] = np.nan
-    return residuals, int(np.isnan(residuals).sum())
+        valid &= ~outliers
+    return residuals, n_failed
 
 
 def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
@@ -131,7 +133,7 @@ def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
     Get the stability classification and regression metrics.
 
     Materials on or below the hull are stable. Failed relaxations count as
-    predicted unstable and contribute MAX_ERROR to the MAE.
+    predicted unstable and contribute FAILURE_PENALTY to the MAE.
 
     Parameters
     ----------
@@ -150,7 +152,7 @@ def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
     failed = ~np.isfinite(e_hull_pred)
     metrics = dict.fromkeys(DEFAULT_THRESHOLDS, np.nan)
     metrics["Failed relaxations"] = float(100 * failed.mean())
-    errors = np.where(failed, MAX_ERROR, np.abs(e_hull_pred - e_hull_ref))
+    errors = np.where(failed, FAILURE_PENALTY, np.abs(e_hull_pred - e_hull_ref))
     metrics["Energy above hull MAE"] = float(1000 * errors.mean())
     if failed.all():
         return metrics
@@ -176,20 +178,21 @@ def evaluate_models() -> tuple[dict, dict]:
         Model scores and parity-plot samples, both keyed by model.
     """
     path = reference_path(CALC_PATH) / "structures.extxyz"
-    if not path.is_file():
-        pytest.skip(f"Missing {path}. Run the mock calculation first.")
-    structures = read(path, index=":")
-    mat_ids = [atoms.info["mat_id"] for atoms in structures]
-    reference = dict(zip(mat_ids, structures, strict=True))
-    if len(reference) != N_STRUCTURES or len(structures) != N_STRUCTURES:
+    try:
+        structures = read(path, index=":")
+        mat_ids = [atoms.info["mat_id"] for atoms in structures]
+        reference = dict(zip(mat_ids, structures, strict=True))
+        e_dft = np.array([atoms.info["dft_energy"] for atoms in structures], float)
+        ref = np.array([atoms.info["e_above_hull"] for atoms in structures], float)
+    except Exception as exc:
+        pytest.skip(f"Cannot read {path}: {exc}. Rerun mock.")
+    n_atoms = np.array([len(atoms) for atoms in structures])
+    if not (len(reference) == len(n_atoms) == N_STRUCTURES and n_atoms.all()):
         pytest.skip(
             f"Expected {N_STRUCTURES} distinct structures in {path}. Rerun mock."
         )
-    n_atoms = np.array([len(atoms) for atoms in structures])
-    e_dft = np.array([atoms.info["dft_energy"] for atoms in structures])
-    ref = np.array([atoms.info["e_above_hull"] for atoms in structures])
-    if not np.isfinite([e_dft, ref]).all():
-        pytest.skip(f"Non-finite reference energies in {path}. Rerun mock.")
+    if e_dft.ndim != 1 or ref.ndim != 1 or not np.isfinite([e_dft, ref]).all():
+        pytest.skip(f"Invalid reference energies in {path}. Rerun mock.")
     elements = [sorted(set(atoms.get_chemical_symbols())) for atoms in structures]
     dump_json({"mat_id": mat_ids, "elements": elements}, OUT_PATH / "info.json")
     counts = np.array(
@@ -207,7 +210,7 @@ def evaluate_models() -> tuple[dict, dict]:
             # An underdetermined fit is not a failure of every relaxation.
             scores[model] = {"Failed relaxations": 100 * failed / len(ref)}
             if failed == len(ref):
-                scores[model]["Energy above hull MAE"] = 1000 * MAX_ERROR
+                scores[model]["Energy above hull MAE"] = 1000 * FAILURE_PENALTY
             continue
         pred = ref + errors
         scores[model] = discovery_metrics(ref, pred)

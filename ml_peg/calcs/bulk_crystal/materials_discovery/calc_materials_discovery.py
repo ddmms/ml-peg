@@ -9,9 +9,10 @@ from typing import Any
 from warnings import warn
 
 from ase import Atoms
+from ase.calculators.singlepoint import SinglePointCalculator
 from ase.filters import FrechetCellFilter
 from ase.io import iread, read, write
-from ase.optimize import FIRE
+from ase.optimize import LBFGS
 import numpy as np
 import pytest
 from tqdm import tqdm
@@ -23,9 +24,9 @@ from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
-CALC_VERSION = 1
+CALC_VERSION = 2
 
-# Default relaxation settings of Matbench Discovery
+# Match the force threshold and step limit of Matbench Discovery.
 FMAX = 0.05  # eV/Å
 MAX_STEPS = 500
 
@@ -48,37 +49,46 @@ def get_data_path() -> Path:
     )
 
 
-def relax(atoms: Atoms) -> tuple[float, bool]:
+def relax(atoms: Atoms) -> bool:
     """
     Relax a structure in place with its attached calculator.
 
     Parameters
     ----------
     atoms
-        Structure, relaxed with FIRE and the Fréchet cell filter.
+        Structure, relaxed with L-BFGS and the Fréchet cell filter.
 
     Returns
     -------
-    tuple[float, bool]
-        Final energy (eV) and whether the relaxation converged.
+    bool
+        Whether the relaxation converged. The final results stay attached to the atoms.
 
     Raises
     ------
     ValueError
         If the model gives non-finite energy, forces or stress at any step.
     """
-    optimizer = FIRE(FrechetCellFilter(atoms), logfile=None)
+    optimizer = LBFGS(FrechetCellFilter(atoms), logfile=None)
     for converged in optimizer.irun(fmax=FMAX, steps=MAX_STEPS):
         energy = atoms.get_potential_energy()
+        forces, stress = atoms.get_forces(), atoms.get_stress()
         if not (
             np.isfinite(energy)
-            and np.isfinite(atoms.get_forces()).all()
-            and np.isfinite(atoms.get_stress()).all()
+            and np.isfinite(forces).all()
+            and np.isfinite(stress).all()
         ):
             raise ValueError("Non-finite energy, forces or stress")
         if converged:
             break
-    return float(energy), bool(converged)
+    # ASE tests convergence on both atomic and cell forces.
+    target = optimizer.optimizable
+    atoms.info.update(
+        n_steps=optimizer.nsteps, fmax=target.gradient_norm(target.get_gradient())
+    )
+    atoms.calc = SinglePointCalculator(
+        atoms, energy=energy, forces=forces, stress=stress
+    )
+    return bool(converged)
 
 
 def resume_index(path: Path, structures: list[Atoms]) -> int:
@@ -108,7 +118,8 @@ def resume_index(path: Path, structures: list[Atoms]) -> int:
             expected = structures[len(complete)]
             if (
                 atoms.info["mat_id"] != expected.info["mat_id"]
-                or "mlip_energy" not in atoms.info
+                or atoms.calc is None
+                or "energy" not in atoms.calc.results
                 or "converged" not in atoms.info
             ):
                 break
@@ -160,15 +171,14 @@ def test_materials_discovery(mlip: tuple[str, Any]) -> None:
         atoms.info.update({"charge": 0, "spin": 1})
         atoms.calc = calc
         try:
-            energy, converged = relax(atoms)
+            atoms.info["converged"] = relax(atoms)
         except Exception as exc:
             warn(
                 f"Error relaxing {atoms.info['mat_id']} with {model_name}: {exc}",
                 stacklevel=2,
             )
-            energy, converged = np.nan, False
-        atoms.calc = None
-        atoms.info.update({"mlip_energy": energy, "converged": converged})
+            atoms.calc = SinglePointCalculator(atoms, energy=np.nan)
+            atoms.info["converged"] = False
         write(partial_path, atoms, append=True)
 
     partial_path.replace(write_dir / "structures.extxyz")
