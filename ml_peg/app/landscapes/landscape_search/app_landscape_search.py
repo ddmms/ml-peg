@@ -68,7 +68,7 @@ def get_app() -> LandscapeSearchApp:
         description=(
             "Whether a model finds the Landscape17 landscape for itself. "
             "Each of six molecules is searched from five rMD17 starting "
-            "conformers with basin hopping and eigenvector following, with "
+            "conformers with basin hopping and nudged elastic bands and Sella, with "
             "no reference geometry supplied, and what the search finds is "
             "matched against the 29 DFT minima and 67 transition states. "
             "This asks a harder question than reconverging a known "
