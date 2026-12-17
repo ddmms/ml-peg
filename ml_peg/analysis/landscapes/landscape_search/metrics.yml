@@ -12,7 +12,7 @@ metrics:
     bad: 0.0
     weight: 0.5
     unit: fraction
-    tooltip: "Fraction of the DFT minima found by a landscape built from scratch under the MLIP. Strongly dependent on the search settings, which are the same for every model. A minimum counts only if the model holds it as one: no atom with more than 0.01 eV/Å of force left, and no downhill direction steeper than 0.001 eV/Å² once translation and rotation are projected out."
+    tooltip: "Fraction of the DFT minima found by a landscape built from scratch under the MLIP. Strongly dependent on the search settings, which are the same for every model. A minimum counts only if the model holds it as one, by the stationary points benchmark's rule: no atom with more than 0.01 eV/Å of force left, no downhill direction steeper than 0.001 eV/Å² once translation and rotation are projected out, and some upward curvature steeper than that."
     level_of_theory: ωB97M-V/def2-TZVPD
   # The four matched RMSD rows. Not scored: taken over the matched pairs only, they
   # would flatter a model that finds little and places it well; the two
@@ -59,7 +59,7 @@ metrics:
     bad: 0.0
     weight: 1
     unit: fraction
-    tooltip: "Fraction of 66 of the 67 reference transition states that the search both recovered and found joining the same two minima as in DFT, through any of its copies of the saddle. Taken over every reference rather than the recovered ones, so a model that finds few cannot score well on the few it finds. Both endpoints must be minima the model holds as such, and two different ones: where the reference records a saddle joining a minimum to itself, a rearrangement between symmetry-equivalent copies, the model is counted correct when its saddle joins two distinct copies of that minimum. Azobenzene's ts0_1_0 is left out: a descent from it that keeps its mirror plane stops on two other saddles, ts0_0_0 and ts1_1_0, symmetric bifurcation points short of the minima it is recorded as joining."
+    tooltip: "Fraction of 66 of the 67 reference transition states that the search both recovered and found joining the same two minima as in DFT, through any of its copies of the saddle. Taken over every reference rather than the recovered ones, so a model that finds few cannot score well on the few it finds. Both endpoints must be minima the model holds as such, and two different ones: where the reference records a saddle joining a minimum to itself, a rearrangement between symmetry-equivalent copies, the model is counted correct when its saddle joins two distinct copies of that minimum. Azobenzene's ts0_1_0 is left out: a descent from it that keeps its mirror plane stops on two other saddles, ts0_0_0 and ts1_1_0, symmetric bifurcation points short of the minima it is recorded as joining. Each found saddle credits at most one reference: where two lie within the matching radius of it, it is credited with one."
     level_of_theory: ωB97M-V/def2-TZVPD
   # Extra minima and Extra saddles. good: 0. bad: 0.5, half as many extra
   # structures as the reference holds, a judgement call. Neither is scored: the
@@ -83,6 +83,9 @@ metrics:
     level_of_theory: ωB97M-V/def2-TZVPD
   # Off-reference minima, Distorted minima and Minima near-missed. good: 0, which
   # every DFT minimum satisfies. bad: 0.2, one in five, a judgement call.
+  # Distorted minima is unscored, like Off-reference minima: it is a fraction of
+  # the model's own settled minima, so a model that settles none would score it
+  # perfectly.
   Off-reference minima:
     good: 0.0
     bad: 0.2
@@ -93,9 +96,9 @@ metrics:
   Distorted minima:
     good: 0.0
     bad: 0.2
-    weight: 0.5
+    weight: 0
     unit: fraction
-    tooltip: "Fraction of the model's settled minima with the molecule's bonding but one of its bonds more than 20% away from its mean length over the DFT minima. Invisible to the row above, which compares bonding graphs: a bond crushed to two thirds of its length is still a bond, so the graph is unchanged and the structure reads as the right molecule at an impossible geometry. No DFT minimum has one. The flagged structures are written out beside the model's results."
+    tooltip: "Fraction of the model's settled minima with the molecule's bonding but one of its bonds more than 20% away from its mean length over the DFT minima. Invisible to the row above, which compares bonding graphs: a bond crushed to two thirds of its length is still a bond, so the graph is unchanged and the structure reads as the right molecule at an impossible geometry. No DFT minimum has one. The flagged structures are written out beside the model's results. Unscored: a fraction of the model's own settled minima, so a model that settles none would score it perfectly."
     level_of_theory: ωB97M-V/def2-TZVPD
   Minima near-missed:
     good: 0.0

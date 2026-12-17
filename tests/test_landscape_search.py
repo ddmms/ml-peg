@@ -38,11 +38,11 @@ from ml_peg.analysis.landscapes.landscape_search.analyse_landscape_search import
     _capped_nearest,
     _classify,
     _compare_molecule,
+    _comparisons,
     _distances,
     _first_order,
     _Found,
     _group,
-    _held_minimum,
     _in_reference_labelling,
     _is_distorted,
     _metric_values,
@@ -62,9 +62,11 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     internal_basis,
 )
 from ml_peg.calcs.landscapes.landscape_search import calc_landscape_search
+from ml_peg.calcs.landscapes.stationary_points import calc_stationary_points
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
     _SellaSaddleSearch,
 )
+from ml_peg.calcs.utils.run_log import end_run, start_run
 
 # Paracetamol's phenol fragment, the three atoms MACE-OFF-23-L gets wrong.
 # Real numbers throughout: the DFT minima have C7-O8 at 1.3629-1.3678 Å (mean
@@ -855,6 +857,56 @@ def test_any_copy_of_a_saddle_can_preserve_connectivity(plain_rmsd) -> None:
     assert results["connectivity_preserved"] == 1
 
 
+def test_one_found_saddle_credits_one_connection(plain_rmsd) -> None:
+    """
+    Connectivity is one to one, as recovery is.
+
+    Two reference saddles 0.2 Å apart join the same minima. Each is recovered,
+    by a found saddle on it, but only the first found saddle descends into
+    the right minima, and it is within the matching radius of both. It
+    connects one of them, not both.
+    """
+    second = np.pi / 2 + _turn(0.2)
+    reference = _reference([0.0, np.pi], [np.pi / 2, second], [(0, 1), (0, 1)])
+    minima = [
+        _minimum(0.0, 0, 0),
+        _minimum(np.pi, 0, 1),
+        _minimum(0.0, 1, 0),
+        _minimum(np.pi - 1.2, 1, 1),
+    ]
+    saddles = [_saddle(np.pi / 2, 0, (0, 1)), _saddle(second, 1, (0, 1))]
+    results, _ = _compare_molecule(reference, minima, saddles)
+    assert results["saddles_matched"] == 2
+    assert results["connectivity_preserved"] == 1
+
+
+def test_connections_are_matched_to_credit_as_many_as_possible(plain_rmsd) -> None:
+    """
+    A found saddle near two references is kept for the one only it can credit.
+
+    The first found saddle lies between two reference saddles 0.2 Å apart and
+    can credit either; the second lies beyond the first reference, too far
+    from the second. Both join the right minima. Taking the first for the
+    first reference would leave the second with nothing: two connections, not
+    one.
+    """
+    second = np.pi / 2 + _turn(0.2)
+    reference = _reference([0.0, np.pi], [np.pi / 2, second], [(0, 1), (0, 1)])
+    minima = [
+        _minimum(0.0, 0, 0),
+        _minimum(np.pi, 0, 1),
+        _minimum(0.0, 1, 0),
+        _minimum(np.pi, 1, 1),
+    ]
+    saddles = [
+        _saddle((np.pi / 2 + second) / 2, 0, (0, 1)),
+        _saddle(np.pi / 2 - _turn(0.15), 1, (0, 1)),
+    ]
+    results, _ = _compare_molecule(reference, minima, saddles)
+    assert results["saddles_matched"] == 2
+    assert results["connectivity_preserved"] == 2
+
+
 def test_endpoints_are_read_within_the_saddles_own_search(plain_rmsd) -> None:
     """Node 1 of one search is not node 1 of another."""
     reference = _reference([0.0, np.pi], [np.pi / 2], [(0, 1)])
@@ -1131,7 +1183,10 @@ def _write_found(
     directory: Path,
     start: int,
     max_force: tuple[float, float] = (1e-3, 1e-3),
-    lowest: tuple[float, float] = (0.05, 0.05),
+    curvatures: tuple[tuple[float, ...], tuple[float, ...]] = (
+        (0.05, 0.1, 0.2),
+        (0.05, 0.1, 0.2),
+    ),
     failed: tuple[bool, bool, bool] = (False, False, False),
 ) -> None:
     """
@@ -1147,8 +1202,8 @@ def _write_found(
         Which search.
     max_force
         Largest force left on each minimum, eV/Å.
-    lowest
-        Lowest internal curvature of each minimum, eV/Å².
+    curvatures
+        The three internal curvatures of each minimum, eV/Å².
     failed
         Whether the check step could not evaluate each structure.
     """
@@ -1160,8 +1215,8 @@ def _write_found(
     found = _frag_path(directory, start, calc_landscape_search.FOUND_SUFFIX)
     write(found, frames, format="extxyz")
     hessians = [
-        _hessian([lowest[0], 0.1, 0.2], frames[0]),
-        _hessian([lowest[1], 0.1, 0.2], frames[1]),
+        _hessian(list(curvatures[0]), frames[0]),
+        _hessian(list(curvatures[1]), frames[1]),
         _hessian([-0.2, 0.05, 0.1], frames[2]),
     ]
     np.savez(
@@ -1178,9 +1233,9 @@ def _write_found(
     )
 
 
-def _write_failed(directory: Path, start: int) -> None:
+def _write_failed(directory: Path, start: int, raised: bool) -> None:
     """
-    Write the record of a search that raised.
+    Write the record of a search that raised, or that found nothing.
 
     Parameters
     ----------
@@ -1188,15 +1243,19 @@ def _write_failed(directory: Path, start: int) -> None:
         The model's output directory.
     start
         Which search.
+    raised
+        Whether it raised, rather than finding nothing.
     """
+    error = "RuntimeError: x" if raised else calc_landscape_search.NOTHING_FOUND
+    record = {"molecule": "frag", "start": start, "error": error, "raised": raised}
     _frag_path(directory, start, calc_landscape_search.FAILED_SUFFIX).write_text(
-        json.dumps({"molecule": "frag", "start": start, "error": "RuntimeError: x"})
+        json.dumps(record)
     )
 
 
 def test_complete_searches_are_read(two_searches) -> None:
     """
-    One search found structures, the other raised and found nothing.
+    One search found structures, the other ran and found nothing.
 
     Parameters
     ----------
@@ -1204,9 +1263,8 @@ def test_complete_searches_are_read(two_searches) -> None:
         Reader pointed at an empty model directory.
     """
     _write_found(two_searches.directory, 0)
-    _write_failed(two_searches.directory, 1)
-    with pytest.warns(UserWarning, match="RuntimeError: x"):
-        searches = _read_searches("a_model")
+    _write_failed(two_searches.directory, 1, raised=False)
+    searches = _read_searches("a_model")
     assert set(searches) == {("frag", 0), ("frag", 1)}
     assert [f.stationary for f in searches["frag", 0].minima] == [True, True]
     assert [f.stationary for f in searches["frag", 0].saddles] == [True]
@@ -1215,21 +1273,29 @@ def test_complete_searches_are_read(two_searches) -> None:
     assert searches["frag", 1].saddles == ()
 
 
+UPWARD = (0.05, 0.1, 0.2)
+
+
 @pytest.mark.parametrize(
-    ("max_force", "lowest", "expected"),
+    ("max_force", "curvatures", "expected"),
     [
-        ((2e-2, 1e-3), (0.05, 0.05), [False, True]),
+        ((2e-2, 1e-3), (UPWARD, UPWARD), [False, True]),
         # The second-order saddle topsearch's own minimum check passes.
-        ((1e-3, 5.9e-3), (0.05, -0.214), [True, False]),
-        ((np.nan, 1e-3), (0.05, 0.05), [False, True]),
-        ((1e-3, 1e-3), (np.nan, 0.05), [False, True]),
+        ((1e-3, 5.9e-3), (UPWARD, (-0.214, 0.1, 0.2)), [True, False]),
+        ((np.nan, 1e-3), (UPWARD, UPWARD), [False, True]),
+        ((1e-3, 1e-3), ((np.nan, 0.1, 0.2), UPWARD), [False, True]),
+        # Flat: no curvature anywhere, as the mock model's zero potential has.
+        ((1e-3, 1e-3), ((0.0, 0.0, 0.0), UPWARD), [False, True]),
     ],
 )
-def test_a_minimum_must_be_settled_with_no_downhill_direction(
-    two_searches, max_force, lowest, expected
+def test_a_minimum_must_be_settled_with_no_downhill_direction_and_some_curvature(
+    two_searches, max_force, curvatures, expected
 ) -> None:
     """
-    Force left above the tolerance, or a downhill direction, is no minimum.
+    Force left, a downhill direction, or no curvature at all, is no minimum.
+
+    The stationary points benchmark's rule, so that both benchmarks call the
+    same structures minima.
 
     Parameters
     ----------
@@ -1237,22 +1303,38 @@ def test_a_minimum_must_be_settled_with_no_downhill_direction(
         Reader pointed at an empty model directory.
     max_force
         Largest force left on each minimum, eV/Å.
-    lowest
-        Lowest internal curvature of each minimum, eV/Å².
+    curvatures
+        The internal curvatures of each minimum, eV/Å².
     expected
         Whether each should be held as a minimum.
     """
-    _write_found(two_searches.directory, 0, max_force, lowest)
+    _write_found(two_searches.directory, 0, max_force, curvatures)
     _write_found(two_searches.directory, 1)
     searches = _read_searches("a_model")
     assert [f.stationary for f in searches["frag", 0].minima] == expected
 
 
-def test_structures_the_check_step_could_not_evaluate_are_warned_about(
+def _void(directory: Path, match: str = "NaN") -> None:
+    """
+    Check that the model's searches are rejected, with a warning.
+
+    Parameters
+    ----------
+    directory
+        The model's output directory.
+    match
+        What the warning must say, besides that every metric is NaN.
+    """
+    with pytest.warns(UserWarning, match=match) as warned:
+        assert _read_searches(directory.name) is None
+    assert any("NaN" in str(warning.message) for warning in warned)
+
+
+def test_a_structure_the_check_step_could_not_evaluate_voids_the_model(
     two_searches,
 ) -> None:
     """
-    An error of the machine rather than the model is reason to rerun.
+    An error is no result: scored as not stationary, it would cost the model.
 
     Parameters
     ----------
@@ -1261,21 +1343,47 @@ def test_structures_the_check_step_could_not_evaluate_are_warned_about(
     """
     _write_found(two_searches.directory, 0, failed=(True, False, False))
     _write_found(two_searches.directory, 1)
-    with pytest.warns(UserWarning, match="could not evaluate 1 found"):
-        _read_searches("a_model")
+    _void(two_searches.directory, match="could not evaluate 1 of its structures")
 
 
-def _void(directory: Path) -> None:
+def test_a_search_that_raised_voids_the_model(two_searches) -> None:
     """
-    Check that the model's searches are rejected, with a warning.
+    An error is no result: scored as finding nothing, it would cost the model.
 
     Parameters
     ----------
-    directory
-        The model's output directory.
+    two_searches
+        Reader pointed at an empty model directory.
     """
-    with pytest.warns(UserWarning, match="NaN"):
-        assert _read_searches(directory.name) is None
+    _write_found(two_searches.directory, 0)
+    _write_failed(two_searches.directory, 1, raised=True)
+    _void(two_searches.directory, match="the search raised: RuntimeError: x")
+
+
+@pytest.mark.parametrize("raised", ["missing", None, 0])
+def test_a_failure_record_that_does_not_say_whether_it_raised_voids_the_model(
+    two_searches, raised: object
+) -> None:
+    """
+    A record that cannot tell a search that raised from one that found nothing.
+
+    Only a true or false says, as the calculation reads it: it searches again
+    from any other record.
+
+    Parameters
+    ----------
+    two_searches
+        Reader pointed at an empty model directory.
+    raised
+        What the record holds for it.
+    """
+    _write_found(two_searches.directory, 0)
+    record = {"molecule": "frag", "start": 1, "error": "RuntimeError: x"}
+    if raised != "missing":
+        record["raised"] = raised
+    failed = _frag_path(two_searches.directory, 1, calc_landscape_search.FAILED_SUFFIX)
+    failed.write_text(json.dumps(record))
+    _void(two_searches.directory, match="does not say whether the search raised")
 
 
 def test_a_missing_search_voids_the_model(two_searches) -> None:
@@ -1320,7 +1428,7 @@ def test_a_found_file_outranks_a_stale_failure_record(two_searches) -> None:
     """
     _write_found(two_searches.directory, 0)
     _write_found(two_searches.directory, 1)
-    _write_failed(two_searches.directory, 1)
+    _write_failed(two_searches.directory, 1, raised=True)
     searches = _read_searches("a_model")
     assert len(searches["frag", 1].minima) == 2
 
@@ -1531,7 +1639,6 @@ def test_the_analysis_reads_what_the_check_step_writes(
     monkeypatch.setattr(
         analyse_landscape_search, "MOLECULES", (SimpleNamespace(key=TOY),)
     )
-    monkeypatch.setattr(analyse_landscape_search, "STARTS", 1)
     search = _read_searches(out_dir.name)[TOY, 0]
     assert [f.stationary for f in search.minima] == [True, False]
     assert [f.stationary for f in search.saddles] == [False]
@@ -1680,9 +1787,8 @@ def test_searches_read_from_disk_score_end_to_end(two_searches, plain_rmsd) -> N
         0,
         found_sha256=np.array(hashlib.sha256(path.read_bytes()).hexdigest()),
     )
-    _write_failed(two_searches.directory, 1)
-    with pytest.warns(UserWarning, match="raised"):
-        searches = _read_searches("a_model")
+    _write_failed(two_searches.directory, 1, raised=False)
+    searches = _read_searches("a_model")
     run = searches["frag", 0]
     reference = _reference([0.0, np.pi], [np.pi / 2], [(0, 1)])
     results, _ = _compare_molecule(reference, list(run.minima), list(run.saddles))
@@ -1772,54 +1878,83 @@ def test_every_row_has_its_own_numerator_and_denominator() -> None:
     assert set(values) == set(DEFAULT_THRESHOLDS)
 
 
+@pytest.mark.parametrize("found", ["nothing", "unheld copies of the reference"])
+def test_a_model_that_holds_nothing_scores_nothing_on_any_weighted_row(
+    plain_rmsd, found: str
+) -> None:
+    """
+    Every weighted row is at its *bad* end for a model that holds nothing.
+
+    What a model that predicts a constant leaves: it holds no structure as a
+    minimum or a saddle, wherever its search put them, even on the reference
+    structures themselves. A row at its *good* end would credit it.
+
+    Parameters
+    ----------
+    plain_rmsd
+        Distances without alignment.
+    found
+        What the search came back with.
+    """
+    reference = _reference([0.0, np.pi], [np.pi / 2], [(0, 1)])
+    minima, saddles = [], []
+    if found != "nothing":
+        minima = [_minimum(0.0, 0, 0, False), _minimum(np.pi, 0, 1, False)]
+        saddles = [_saddle(np.pi / 2, 0, (0, 1), False)]
+    results, _ = _compare_molecule(reference, minima, saddles)
+    values = _metric_values({"m": {"frag": results}})
+    for name, weight in DEFAULT_WEIGHTS.items():
+        if not weight:
+            continue
+        good, bad = DEFAULT_THRESHOLDS[name]["good"], DEFAULT_THRESHOLDS[name]["bad"]
+        assert values[name]["m"] == pytest.approx(bad), (name, good)
+
+
 def test_a_fraction_of_nothing_is_zero() -> None:
     """A model that found no minima has none distorted, rather than a NaN score."""
     results = {"m": _molecule_results(n_settled_minima=0, distorted_minima=0)}
     assert _pooled(results, "distorted_minima", "n_settled_minima") == 0.0
 
 
-# --- holding a found minimum as one -------------------------------------------
-
-
-def test_a_settled_minimum_is_held() -> None:
-    """No force left and every internal curvature upward is a minimum."""
-    atoms = _turned(0.0)
-    assert _held_minimum(1e-3, _hessian([0.05, 0.1, 0.2], atoms), atoms)
+# --- pooling over molecules ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("max_force", "curvatures"),
-    [
-        (2e-2, [0.05, 0.1, 0.2]),  # force left above the tolerance
-        (5.9e-3, [-0.214, 0.1, 0.2]),  # a downhill direction, force below it
-        (1e-3, [-1.01 * REACTION_MODE, 0.1, 0.2]),  # just past the floor
-    ],
+    ("status", "scored"),
+    [("completed", True), ("failed", False), ("running", False)],
+    ids=["completed", "failed", "interrupted"],
 )
-def test_a_minimum_with_force_or_a_downhill_direction_is_not_held(
-    max_force, curvatures
+def test_only_a_model_whose_run_completed_is_scored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str, scored: bool
 ) -> None:
     """
-    Either is enough to say the structure is not a minimum.
+    A run that failed or was interrupted leaves partial results, which are not read.
+
+    Its log says so, and it scores NaN until it is rerun.
 
     Parameters
     ----------
-    max_force
-        Largest force left on any atom, eV/Å.
-    curvatures
-        Internal curvatures, eV/Å².
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    status
+        How the model's run ended, as its log records it.
+    scored
+        Whether its searches should be read.
     """
-    atoms = _turned(0.0)
-    assert not _held_minimum(max_force, _hessian(curvatures, atoms), atoms)
+    monkeypatch.setattr(analyse_landscape_search, "CALC_PATH", tmp_path)
+    monkeypatch.setattr(analyse_landscape_search, "_compare", lambda name: {"of": name})
+    (tmp_path / "a_model").mkdir()
+    (tmp_path / "a_model" / f"frag_start0{calc_landscape_search.FOUND_SUFFIX}").touch()
+    logged = start_run(
+        tmp_path, "a_model", "landscapes/landscape_search", case="test_landscape_search"
+    )
+    if status != "running":
+        end_run(*logged, status)
 
-
-def test_rigid_body_motion_does_not_unsettle_a_minimum() -> None:
-    """Curvature along translation and rotation is not a downhill direction."""
-    atoms = _turned(0.0)
-    hessian = _hessian([0.05, 0.1, 0.2], atoms, rigid=-5.0)
-    assert _held_minimum(1e-3, hessian, atoms)
-
-
-# --- pooling over molecules ------------------------------------------------------
+    expected = {"of": "a_model"} if scored else None
+    assert _comparisons(["a_model"]) == {"a_model": expected}
 
 
 def test_a_model_with_no_results_pools_to_nan() -> None:
@@ -1905,7 +2040,7 @@ def test_every_metric_is_registered() -> None:
         "Distorted minima",
     } <= set(DEFAULT_THRESHOLDS)
     assert DEFAULT_WEIGHTS["Extra minima"] == 0
-    assert DEFAULT_WEIGHTS["Distorted minima"] == 0.5
+    assert DEFAULT_WEIGHTS["Distorted minima"] == 0
     assert DEFAULT_WEIGHTS["Extra saddles"] == 0
 
 
@@ -2359,6 +2494,7 @@ def test_the_search_runs_in_a_fresh_process(
         raise AssertionError("the search ran in this process")
 
     calls = []
+    monkeypatch.setattr(calc_landscape_search, "OUT_PATH", tmp_path / "outputs")
     monkeypatch.setattr(calc_landscape_search, "_landscape_search", search)
     monkeypatch.setattr(calc_landscape_search, "_starts_dir", lambda: tmp_path)
     monkeypatch.setattr(
@@ -2500,6 +2636,24 @@ def _stub(
     return seeds
 
 
+def _record_current(out_dir: Path) -> None:
+    """
+    Mark the toy model's folder as holding searches run under this protocol.
+
+    As the search's first run leaves it, so that what a test puts there is
+    resumed rather than refused.
+
+    Parameters
+    ----------
+    out_dir
+        The model's output directory.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / calc_landscape_search.SEARCH_RECORD).write_text(
+        json.dumps(calc_landscape_search._search_record(TOY))
+    )
+
+
 def _failure(out_dir: Path, start: int) -> dict:
     """
     Read a start's failure record.
@@ -2530,28 +2684,29 @@ def test_charge_and_spin_match_the_stationary_points_benchmark() -> None:
 
 def test_both_benchmarks_read_one_landscape17_release(monkeypatch) -> None:
     """
-    Fetch the starts and the reference from one Landscape17 release.
+    Fetch the starts and the reference from one pinned Landscape17 release.
 
-    The stationary points benchmark's, so that both benchmarks judge a model
+    Through the stationary points benchmark's download, which checks each
+    archive against its pinned SHA-256, so that both benchmarks judge a model
     against the same data.
     """
-    from ml_peg.calcs.landscapes.stationary_points import calc_stationary_points
-
     fetched = []
 
-    def fetch(filename: str, github_uri: str) -> Path:
-        fetched.append((filename, github_uri))
-        return Path("unused")
+    def fetch(name: str) -> Path:
+        fetched.append(name)
+        return Path(name)
 
-    monkeypatch.setattr(calc_landscape_search, "download_github_data", fetch)
-    monkeypatch.setattr(calc_stationary_points, "download_github_data", fetch)
-    calc_landscape_search._starts_dir.__wrapped__()
+    monkeypatch.setattr(calc_landscape_search, "_download", fetch)
+    monkeypatch.setattr(calc_stationary_points, "_download", fetch)
+    assert calc_landscape_search._starts_dir.__wrapped__() == Path(
+        calc_landscape_search.STARTS_NAME
+    )
     analyse_landscape_search._data_dir.__wrapped__()
-    release = calc_stationary_points.DATA_URI
     assert fetched == [
-        ("landscape17_starts.zip", release),
-        (f"{calc_stationary_points.DATA_NAME}.zip", release),
+        calc_landscape_search.STARTS_NAME,
+        calc_stationary_points.DATA_NAME,
     ]
+    assert set(fetched) <= set(calc_stationary_points.ARCHIVE_SHA256)
 
 
 def test_saddles_are_converged_by_the_stationary_points_sella_search(
@@ -2580,6 +2735,9 @@ def test_saddles_are_converged_by_the_stationary_points_sella_search(
             """Find no transition states."""
 
     monkeypatch.setattr(calc_landscape_search, "NetworkSampling", _Sampling)
+    # Importing Sella reconfigures JAX for the whole process, so the search
+    # here is built without it, as it is never run.
+    monkeypatch.setattr(calc_stationary_points, "_sella", lambda: None)
     symbols = ["Ar"] * 3
     potential = calc_landscape_search._AseCalculatorPotential(
         symbols, _ToyCalculator(epsilon=LJ_EPSILON)
@@ -2640,7 +2798,7 @@ def test_no_failed_saddle_searches_leave_no_file(
     """
     suffix = calc_landscape_search.FAILED_SEARCHES_SUFFIX
     # An earlier run's, which this run must not leave behind.
-    out_dir.mkdir(parents=True, exist_ok=True)
+    _record_current(out_dir)
     _path(out_dir, 0, suffix).write_text("stale")
     _stub(monkeypatch)
     calc_landscape_search.test_landscape_search((TOY, _toy_model()))
@@ -2662,7 +2820,10 @@ def test_a_raising_search_writes_a_failure_record_and_no_found_file(
         Pytest monkeypatch fixture.
     """
     _stub(monkeypatch, search_error=RuntimeError("the search broke"))
-    with pytest.warns(UserWarning, match="the search broke"):
+    with (
+        pytest.warns(UserWarning, match="the search broke"),
+        pytest.raises(RuntimeError, match="raised on 5 of 5 searches"),
+    ):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
     for start, seed in enumerate(calc_landscape_search.SEED_OFFSETS):
@@ -2671,6 +2832,7 @@ def test_a_raising_search_writes_a_failure_record_and_no_found_file(
             "start": start,
             "seed": seed,
             "error": "RuntimeError: the search broke",
+            "raised": True,
         }
     assert not list(out_dir.glob(f"*{FOUND}"))
 
@@ -2689,10 +2851,11 @@ def test_a_raising_conversion_is_recorded_like_a_raising_search(
         Pytest monkeypatch fixture.
     """
     _stub(monkeypatch, frames_error=KeyError("energy"))
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning), pytest.raises(RuntimeError, match="raised on 5"):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
     assert _failure(out_dir, 0)["error"] == "KeyError: 'energy'"
+    assert _failure(out_dir, 0)["raised"] is True
     assert not list(out_dir.glob(f"*{FOUND}"))
 
 
@@ -2701,6 +2864,9 @@ def test_an_empty_search_is_a_failure(
 ) -> None:
     """
     A search that finds nothing at all ran and failed; it is not a missing run.
+
+    Nor did it raise: finding nothing is the model's result, and the run
+    completes.
 
     Parameters
     ----------
@@ -2714,9 +2880,72 @@ def test_an_empty_search_is_a_failure(
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
     record = _failure(out_dir, 3)
-    assert record["error"] == "the search returned no structures"
+    assert record["error"] == calc_landscape_search.NOTHING_FOUND
+    assert record["raised"] is False
     assert record["seed"] == calc_landscape_search.SEED_OFFSETS[3]
     assert not list(out_dir.glob(f"*{FOUND}"))
+
+
+def test_a_search_that_raises_fails_the_run_once_the_others_are_done(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    The other starts are searched and written, and then the run fails.
+
+    So that the run log records the model as failed, and a rerun searches the
+    start that raised again.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    seeds = _stub(monkeypatch)
+    search = calc_landscape_search._search
+
+    def raise_on_start_2(symbols, start, potential, seed):
+        """
+        Raise for the third start's seed; search the others.
+
+        Parameters
+        ----------
+        symbols
+            Chemical symbols.
+        start
+            Starting coordinates.
+        potential
+            Potential to search on.
+        seed
+            Seed for this run.
+
+        Returns
+        -------
+        tuple
+            What the stubbed search returns.
+        """
+        if seed == calc_landscape_search.SEED_OFFSETS[2]:
+            seeds.append(seed)
+            raise RuntimeError("the search broke")
+        return search(symbols, start, potential, seed)
+
+    monkeypatch.setattr(calc_landscape_search, "_search", raise_on_start_2)
+    with (
+        pytest.warns(UserWarning, match="the search broke"),
+        pytest.raises(RuntimeError, match="raised on 1 of 5 searches"),
+    ):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    assert seeds == list(calc_landscape_search.SEED_OFFSETS)
+    assert [_path(out_dir, start, FOUND).exists() for start in range(5)] == [
+        True,
+        True,
+        False,
+        True,
+        True,
+    ]
+    assert _failure(out_dir, 2)["raised"] is True
 
 
 def test_a_successful_search_writes_its_structures(
@@ -2802,7 +3031,7 @@ def test_success_removes_a_stale_failure_record(
     monkeypatch
         Pytest monkeypatch fixture.
     """
-    out_dir.mkdir(parents=True)
+    _record_current(out_dir)
     stale = _path(out_dir, 2, FAILED)
     stale.write_text('{"error": "from an earlier run"}')
     _stub(monkeypatch)
@@ -2828,7 +3057,7 @@ def test_a_finished_start_is_skipped_and_a_failed_one_retried(
     monkeypatch
         Pytest monkeypatch fixture.
     """
-    out_dir.mkdir(parents=True)
+    _record_current(out_dir)
     finished = _path(out_dir, 0, FOUND)
     finished.write_text("kept as it is")
     _path(out_dir, 1, FAILED).write_text('{"error": "earlier"}')
@@ -2852,7 +3081,8 @@ def test_a_setup_failure_records_no_search_failure(
     A missing or unreadable starts file is a problem with the data or the
     environment, not the model. Recorded as failed searches it would score as
     searches that found nothing; left unrecorded, the model scores NaN until a
-    rerun finds the starts. A finished start is left alone.
+    rerun finds the starts. A finished start is left alone, the next molecule
+    is searched, and then the run fails, so that a rerun tries again.
 
     Parameters
     ----------
@@ -2863,16 +3093,28 @@ def test_a_setup_failure_records_no_search_failure(
     tmp_path
         Pytest temporary directory.
     """
-    (tmp_path / "starts" / f"{TOY}_starts.xyz").unlink()
-    out_dir.mkdir(parents=True)
+    starts = tmp_path / "starts"
+    (starts / f"{TOY}_starts.xyz").rename(starts / "readable_starts.xyz")
+    readable = calc_landscape_search._Molecule("readable", "readable", "readable.xyz")
+    monkeypatch.setattr(
+        calc_landscape_search,
+        "MOLECULES",
+        (*calc_landscape_search.MOLECULES, readable),
+    )
+    _record_current(out_dir)
     _path(out_dir, 4, FOUND).write_text("finished earlier")
     seeds = _stub(monkeypatch)
-    with pytest.warns(UserWarning, match="FileNotFoundError"):
+    with (
+        pytest.warns(UserWarning, match="FileNotFoundError"),
+        pytest.raises(RuntimeError, match=f"starts of {TOY} could not be read"),
+    ):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
-    assert seeds == []
+    assert seeds == list(calc_landscape_search.SEED_OFFSETS)
     assert not any(_path(out_dir, start, FAILED).exists() for start in range(5))
     assert _path(out_dir, 4, FOUND).read_text() == "finished earlier"
+    found = [out_dir / f"readable_start{start}{FOUND}" for start in range(5)]
+    assert all(path.exists() for path in found)
 
 
 def test_an_empty_found_file_does_not_outlive_a_failed_rerun(
@@ -2888,10 +3130,13 @@ def test_an_empty_found_file_does_not_outlive_a_failed_rerun(
     monkeypatch
         Pytest monkeypatch fixture.
     """
-    out_dir.mkdir(parents=True)
+    _record_current(out_dir)
     _path(out_dir, 2, FOUND).write_text("")
     _stub(monkeypatch, search_error=RuntimeError("the search broke"))
-    with pytest.warns(UserWarning, match="the search broke"):
+    with (
+        pytest.warns(UserWarning, match="the search broke"),
+        pytest.raises(RuntimeError, match="raised on"),
+    ):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
     assert not _path(out_dir, 2, FOUND).exists()
@@ -3002,7 +3247,7 @@ def test_a_start_whose_results_were_not_written_voids_the_model_until_rerun(
             raise OSError("disk full")
         real_write(path, frames, **kwargs)
 
-    out_dir.mkdir(parents=True)
+    _record_current(out_dir)
     seeds_left = list(calc_landscape_search.SEED_OFFSETS[3:])
     earlier = {
         "molecule": TOY,
@@ -3015,7 +3260,8 @@ def test_a_start_whose_results_were_not_written_voids_the_model_until_rerun(
     monkeypatch.setattr(calc_landscape_search, "write", crash_on_start_3)
     with pytest.raises(RuntimeError, match="start 3: results not written"):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))
-    calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+    with pytest.raises(RuntimeError, match="2 of 5 searches are not finished"):
+        calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
 
     assert not _path(out_dir, 3, FAILED).exists()
     assert not _path(out_dir, 3, FOUND).exists()
@@ -3035,6 +3281,315 @@ def test_a_start_whose_results_were_not_written_voids_the_model_until_rerun(
     calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
     assert seeds == seeds_left
     assert _read_searches(out_dir.name) is not None
+
+
+def test_a_first_run_records_the_protocol_and_the_model(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Beside the searches, in the form ml-peg's run log records a run.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    _stub(monkeypatch)
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    record = json.loads((out_dir / calc_landscape_search.SEARCH_RECORD).read_text())
+    assert record["benchmark"] == "landscapes/landscape_search"
+    assert record["model"] == TOY
+    assert record["protocol"] == {"version": calc_landscape_search.CALC_VERSION}
+    assert record["model_config"]["name"] == TOY
+
+
+def _write_models_file(path: Path, setting: int) -> Path:
+    """
+    Write a models file defining the toy model.
+
+    Parameters
+    ----------
+    path
+        Where to write it.
+    setting
+        A kwarg of the toy model's, to change its definition by.
+
+    Returns
+    -------
+    pathlib.Path
+        The file.
+    """
+    path.write_text(
+        f"{TOY}:\n  module: ase.calculators.lj\n  class_name: LennardJones\n"
+        f"  kwargs:\n    sigma: {setting}\n"
+    )
+    return path
+
+
+@pytest.mark.parametrize("change", ["protocol", "model"])
+def test_searches_run_under_another_protocol_or_model_are_cleared(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, change: str
+) -> None:
+    """
+    Resumed into, they would be pooled with searches the current one ran.
+
+    Every start is searched again and checked again, under a new record.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    change
+        What differs from the run that left the searches.
+    """
+    models = calc_landscape_search.models
+    monkeypatch.setattr(
+        models, "models_file", _write_models_file(tmp_path / "a.yml", 1)
+    )
+    _record_current(out_dir)
+    if change == "protocol":
+        record = out_dir / calc_landscape_search.SEARCH_RECORD
+        earlier = json.loads(record.read_text())
+        earlier["protocol"]["version"] = calc_landscape_search.CALC_VERSION - 1
+        record.write_text(json.dumps(earlier))
+    else:
+        monkeypatch.setattr(
+            models, "models_file", _write_models_file(tmp_path / "b.yml", 2)
+        )
+    for start in range(5):
+        for suffix in (FOUND, CHECKS, calc_landscape_search.FAILED_SEARCHES_SUFFIX):
+            _path(out_dir, start, suffix).write_text("from the earlier run")
+    _path(out_dir, 0, FAILED).write_text("from the earlier run")
+    seeds = _stub(monkeypatch)
+    with pytest.warns(UserWarning, match=f"{TOY}: cleared 16 files"):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    assert seeds == list(calc_landscape_search.SEED_OFFSETS)
+    assert not list(out_dir.glob(f"*{CHECKS}"))
+    assert not list(out_dir.glob(f"*{FAILED}"))
+    assert all(
+        "from the earlier run" not in _path(out_dir, start, FOUND).read_text()
+        for start in range(5)
+    )
+    assert calc_landscape_search._stale(TOY, out_dir) == []
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "missing",
+        "not JSON",
+        "of another model",
+        "of another benchmark",
+        "without a protocol version",
+        "with a version that is a string",
+        "with a protocol that is not a mapping",
+        "without the model's digest",
+    ],
+)
+def test_searches_without_a_valid_record_stop_the_run(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, record: str
+) -> None:
+    """
+    Nothing vouches for what they were run under: neither resumed nor deleted.
+
+    A record copied from another model's folder would be judged against that
+    model; one missing a field would pass as current for good, as
+    ``stale_reasons`` skips what it cannot compare; and one naming the other
+    benchmark would read as stale and clear them.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    record
+        What the folder's record is.
+    """
+    monkeypatch.setattr(
+        calc_landscape_search.models,
+        "models_file",
+        _write_models_file(tmp_path / "a.yml", 1),
+    )
+    _record_current(out_dir)
+    path = out_dir / calc_landscape_search.SEARCH_RECORD
+    written = json.loads(path.read_text())
+    if record == "of another model":
+        written["model"] = "another"
+    elif record == "of another benchmark":
+        written["benchmark"] = "landscapes/stationary_points"
+    elif record == "without a protocol version":
+        del written["protocol"]["version"]
+    elif record == "with a version that is a string":
+        written["protocol"]["version"] = str(calc_landscape_search.CALC_VERSION)
+    elif record == "with a protocol that is not a mapping":
+        written["protocol"] = str(calc_landscape_search.CALC_VERSION)
+    elif record == "without the model's digest":
+        written["model_config"]["config_sha256"] = None
+    path.write_text("{" if record == "not JSON" else json.dumps(written))
+    if record == "missing":
+        path.unlink()
+    _path(out_dir, 0, FOUND).write_text("from an earlier run")
+    seeds = _stub(monkeypatch)
+    with pytest.raises(RuntimeError, match="without a valid search_record.json"):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    assert seeds == []
+    assert _path(out_dir, 0, FOUND).read_text() == "from an earlier run"
+
+
+def test_a_search_that_found_nothing_is_not_searched_again(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Finding nothing is the model's result, so a rerun leaves it.
+
+    Searched again, only the bad results would get a second chance.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    _record_current(out_dir)
+    nothing = {"error": calc_landscape_search.NOTHING_FOUND, "raised": False}
+    _path(out_dir, 1, FAILED).write_text(json.dumps(nothing))
+    seeds = _stub(monkeypatch)
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    offsets = calc_landscape_search.SEED_OFFSETS
+    assert seeds == [offsets[0], *offsets[2:]]
+    assert _failure(out_dir, 1) == nothing
+
+
+@pytest.mark.parametrize("record", ["missing", "another protocol"])
+def test_the_check_step_refuses_searches_it_cannot_vouch_for(
+    out_dir: Path, record: str
+) -> None:
+    """
+    It never clears searches, which cost hours, so it stops instead.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    record
+        What the folder says about the searches in it.
+    """
+    _write_found_frames(out_dir, 0, _mixed_frames())
+    path = out_dir / calc_landscape_search.SEARCH_RECORD
+    if record == "missing":
+        path.unlink()
+    else:
+        earlier = json.loads(path.read_text())
+        earlier["protocol"]["version"] = calc_landscape_search.CALC_VERSION - 1
+        path.write_text(json.dumps(earlier))
+    advice = "without a valid" if record == "missing" else "not current"
+    with pytest.raises(RuntimeError, match=advice):
+        calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+
+    assert not _path(out_dir, 0, CHECKS).exists()
+    assert _path(out_dir, 0, FOUND).exists()
+
+
+def test_an_empty_found_file_is_not_a_finished_search(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Not even beside a record of finding nothing, which the analysis would not read.
+
+    The rerun removes it, and the record then stands.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    _record_current(out_dir)
+    nothing = {"error": calc_landscape_search.NOTHING_FOUND, "raised": False}
+    _path(out_dir, 1, FAILED).write_text(json.dumps(nothing))
+    _path(out_dir, 1, FOUND).write_text("")
+    assert not calc_landscape_search._finished(out_dir, TOY, 1)
+
+    seeds = _stub(monkeypatch)
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+    offsets = calc_landscape_search.SEED_OFFSETS
+    assert seeds == [offsets[0], *offsets[2:]]
+    assert not _path(out_dir, 1, FOUND).exists()
+    assert calc_landscape_search._finished(out_dir, TOY, 1)
+
+
+def test_the_check_step_fails_until_the_search_is_finished(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Checked over a search that raised, it would complete and never be rerun.
+
+    ml-peg's ``--skip-completed`` reruns each test that did not complete, so a
+    check step that completed would be skipped once the search finished, and
+    the start it searched would stay unchecked.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    _stub(monkeypatch)
+    search = calc_landscape_search._search
+    broken = [True]
+
+    def raise_on_start_2(symbols, start, potential, seed):
+        """
+        Raise for the third start's seed while broken; search otherwise.
+
+        Parameters
+        ----------
+        symbols
+            Chemical symbols.
+        start
+            Starting coordinates.
+        potential
+            Potential to search on.
+        seed
+            Seed for this run.
+
+        Returns
+        -------
+        tuple
+            What the stubbed search returns.
+        """
+        if broken[0] and seed == calc_landscape_search.SEED_OFFSETS[2]:
+            raise RuntimeError("out of memory")
+        return search(symbols, start, potential, seed)
+
+    monkeypatch.setattr(calc_landscape_search, "_search", raise_on_start_2)
+    with pytest.warns(UserWarning), pytest.raises(RuntimeError, match="raised on 1"):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+    with pytest.raises(
+        RuntimeError, match=f"1 of 5 searches are not finished, such as {TOY} start 2"
+    ):
+        calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+
+    broken[0] = False
+    calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+    calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+    assert all(_path(out_dir, start, CHECKS).exists() for start in range(5))
 
 
 def test_a_crash_while_recording_a_failure_leaves_nothing_at_the_final_path(
@@ -3070,6 +3625,8 @@ def test_a_crash_while_recording_a_failure_leaves_nothing_at_the_final_path(
         write_text(path, data[:5])
         raise OSError("disk full")
 
+    # Resumed, so that the first text written is the failure record.
+    _record_current(out_dir)
     _stub(monkeypatch, search_error=RuntimeError("the search broke"))
     monkeypatch.setattr(Path, "write_text", crash)
     with pytest.raises(OSError, match="disk full"), pytest.warns(UserWarning):
@@ -3241,9 +3798,17 @@ def _write_found_frames(out_dir: Path, start: int, frames: list[Atoms]) -> Path:
     pathlib.Path
         The found file.
     """
-    out_dir.mkdir(parents=True, exist_ok=True)
+    _record_current(out_dir)
     found = _path(out_dir, start, FOUND)
     write(found, frames, format="extxyz")
+    # The other starts found nothing, so that the search is finished.
+    for other in range(calc_landscape_search.STARTS):
+        if not _path(out_dir, other, FOUND).exists():
+            _path(out_dir, other, FAILED).write_text(
+                json.dumps(
+                    {"error": calc_landscape_search.NOTHING_FOUND, "raised": False}
+                )
+            )
     return found
 
 
@@ -3440,7 +4005,10 @@ def test_a_structure_the_model_fails_on_is_voided_alone(out_dir: Path) -> None:
         The toy model's output directory.
     """
     _write_found_frames(out_dir, 0, _far_and_near_frames())
-    with pytest.warns(UserWarning, match="the model failed here"):
+    with (
+        pytest.warns(UserWarning, match="the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 2 of 4 found structures"),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
 
     checks = _checks(out_dir, 0)
@@ -3513,7 +4081,10 @@ def test_checks_with_a_failure_are_redone(out_dir: Path) -> None:
         The toy model's output directory.
     """
     _write_found_frames(out_dir, 0, _mixed_frames())
-    with pytest.warns(UserWarning, match="out of memory"):
+    with (
+        pytest.warns(UserWarning, match="out of memory"),
+        pytest.raises(RuntimeError, match="raised on 4 of 4"),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, _broken_model()))
     assert _checks(out_dir, 0)["failed"].all()
 
@@ -3538,12 +4109,18 @@ def test_a_deterministic_failure_costs_only_its_own_structures(
         The toy model's output directory.
     """
     _write_found_frames(out_dir, 0, _far_and_near_frames())
-    with pytest.warns(UserWarning, match="the model failed here"):
+    with (
+        pytest.warns(UserWarning, match="the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 2 of 4"),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
     first = _checks(out_dir, 0)
 
     model = _toy_model()
-    with pytest.warns(UserWarning, match="the model failed here"):
+    with (
+        pytest.warns(UserWarning, match="the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 2 of 4"),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, model))
 
     # One evaluation for each failing structure, which raises at once.
@@ -3564,7 +4141,10 @@ def test_only_the_structures_that_failed_are_retried(out_dir: Path) -> None:
         The toy model's output directory.
     """
     _write_found_frames(out_dir, 0, _far_and_near_frames())
-    with pytest.warns(UserWarning, match="the model failed here"):
+    with (
+        pytest.warns(UserWarning, match="the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 2 of 4"),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
     first = _checks(out_dir, 0)
 
@@ -3630,18 +4210,23 @@ def test_an_unreadable_found_file_is_skipped_with_a_warning(
     """
     _write_found_frames(out_dir, 0, _mixed_frames())
     _path(out_dir, 1, FOUND).write_text(content)
-    with pytest.warns(UserWarning, match="start1"):
+    _write_found_frames(out_dir, 2, _mixed_frames())
+    with (
+        pytest.warns(UserWarning, match="start1"),
+        pytest.raises(RuntimeError, match="1 of 3 found files are corrupt"),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
 
     assert _path(out_dir, 0, CHECKS).exists()
     assert not _path(out_dir, 1, CHECKS).exists()
+    assert _path(out_dir, 2, CHECKS).exists()
 
 
-def test_a_crash_while_saving_checks_leaves_nothing_at_the_final_path(
+def test_a_found_file_the_system_cannot_read_is_skipped(
     out_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    A half-written checks file must never land where the analysis reads it.
+    An I/O error on one file does not end the step before the others.
 
     Parameters
     ----------
@@ -3650,10 +4235,59 @@ def test_a_crash_while_saving_checks_leaves_nothing_at_the_final_path(
     monkeypatch
         Pytest monkeypatch fixture.
     """
+    _write_found_frames(out_dir, 0, _mixed_frames())
+    _write_found_frames(out_dir, 1, _mixed_frames())
+    read_bytes = Path.read_bytes
 
-    def crash(file, **arrays) -> None:
+    def fail_on_start_0(path: Path) -> bytes:
         """
-        Write a few bytes, then fail.
+        Fail to read start 0's found file; read anything else.
+
+        Parameters
+        ----------
+        path
+            File to read.
+
+        Returns
+        -------
+        bytes
+            Its content.
+        """
+        if path.name == f"{TOY}_start0{FOUND}":
+            raise OSError("input/output error")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", fail_on_start_0)
+    with (
+        pytest.warns(UserWarning, match="input/output error"),
+        pytest.raises(RuntimeError, match="1 of 2 found files could not be read"),
+    ):
+        calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
+
+    assert not _path(out_dir, 0, CHECKS).exists()
+    assert _path(out_dir, 1, CHECKS).exists()
+
+
+def test_a_crash_while_saving_checks_leaves_nothing_at_the_final_path(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    A half-written checks file never lands where the analysis reads it.
+
+    The other starts are still checked, and then the run fails.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    savez = np.savez
+
+    def crash_on_start_0(file, **arrays) -> None:
+        """
+        For start 0, write a few bytes, then fail; save the others.
 
         Parameters
         ----------
@@ -3662,15 +4296,24 @@ def test_a_crash_while_saving_checks_leaves_nothing_at_the_final_path(
         **arrays
             Arrays to save.
         """
-        file.write(b"PK")
-        raise OSError("disk full")
+        if Path(file.name).name.startswith(f"{TOY}_start0"):
+            file.write(b"PK")
+            raise OSError("disk full")
+        savez(file, **arrays)
 
     _write_found_frames(out_dir, 0, _mixed_frames())
-    monkeypatch.setattr(calc_landscape_search.np, "savez", crash)
-    with pytest.raises(OSError, match="disk full"):
+    _write_found_frames(out_dir, 1, _mixed_frames())
+    monkeypatch.setattr(calc_landscape_search.np, "savez", crash_on_start_0)
+    with (
+        pytest.warns(UserWarning, match="disk full"),
+        pytest.raises(
+            RuntimeError, match="checks of 1 of 2 found files were not saved"
+        ),
+    ):
         calc_landscape_search.test_check_found_structures((TOY, _toy_model()))
 
     assert not _path(out_dir, 0, CHECKS).exists()
+    assert _path(out_dir, 1, CHECKS).exists()
     assert not list(out_dir.glob("*.partial"))
 
 

@@ -14,15 +14,25 @@ DFT does not have becomes visible.
 
 A start that finishes writes ``<molecule>_start<i>_found.extxyz``, every
 structure it found, and one that fails writes ``<molecule>_start<i>_failed.json``
-saying why. One whose results cannot be written leaves neither and stops the
-run, and the model scores NaN until a rerun writes them. A success removes the
-record of an earlier failure only after its own file is in place, so a run
-killed in between can leave both, and the analysis then takes the found file.
-A second step judges each found structure under the same model, without moving
-it, in ``<molecule>_start<i>_checks.npz``. Beside them,
+saying why: the search found nothing, which is the model's result, or it
+raised, which is no result. One whose results cannot be written leaves neither
+and stops the run, and the model scores NaN until a rerun writes them. A
+success removes the record of an earlier failure only after its own file is in
+place, so a run killed in between can leave both, and the analysis then takes
+the found file. A second step judges each found structure under the same
+model, without moving it, in ``<molecule>_start<i>_checks.npz``. Beside them,
 ``<molecule>_start<i>_failed_saddle_searches.extxyz`` keeps every saddle guess
 that came to nothing, and where Sella left it, for inspection; the analysis
 does not read it.
+
+A search or a check that raised fails its test once every other start has been
+done, so that ml-peg's run log records the model as failed, the analysis leaves
+it out, and a rerun tries again; so does a check step run over searches that
+are not all finished. A rerun resumes: it searches only the starts that have
+neither a found file nor a record of finding nothing, and checks only what is
+unchecked or failed. It resumes only searches run under the same protocol and
+model definition, which ``search_record.json`` beside them records; others are
+cleared first, and searches without a valid record stop the run.
 
 Notes
 -----
@@ -80,13 +90,16 @@ import numpy as np
 import pytest
 from tqdm.auto import tqdm
 
+from ml_peg import models
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
-    DATA_URI,
+    _download,
+    _fail_if_raised,
     _model_hessian,
     _run_in_fresh_process,
     _SellaSaddleSearch,
 )
-from ml_peg.calcs.utils.utils import chdir, download_github_data
+from ml_peg.calcs.utils.run_log import benchmark_id, model_config, stale_reasons
+from ml_peg.calcs.utils.utils import chdir
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -126,12 +139,22 @@ CHECKS_SUFFIX = "_checks.npz"
 # The saddle guesses a start's search could not converge, and where Sella left
 # them. Written before the found file, which stays the mark of a finished start.
 FAILED_SEARCHES_SUFFIX = "_failed_saddle_searches.extxyz"
+UNIT_SUFFIXES = (FOUND_SUFFIX, FAILED_SUFFIX, CHECKS_SUFFIX, FAILED_SEARCHES_SUFFIX)
+# Why a start that ran and raised nothing failed: the model's own result.
+NOTHING_FOUND = "the search returned no structures"
+# Why a model's searches are not current when there are none yet.
+NOT_SEARCHED = "nothing has been searched"
+# The protocol and model definition a model's searches were run under, beside
+# them, as ml-peg's run log records a run. The run log itself cannot say: by
+# the time a test starts, its entry is already the new run's.
+SEARCH_RECORD = "search_record.json"
 # The file creation mask, which outputs are written under. Read once, here:
 # reading it means setting it, for every thread of the process, and back.
 _UMASK = os.umask(0)
 os.umask(_UMASK)
-# The starting conformers ship in the same release as the reference, at DATA_URI.
-STARTS_FILENAME = "landscape17_starts.zip"
+# The starting conformers ship in the same release as the reference, and are
+# pinned with it (the stationary points benchmark's ARCHIVE_SHA256).
+STARTS_NAME = "landscape17_starts"
 
 CHARGE = 0
 SPIN = 1
@@ -225,17 +248,14 @@ MOLECULES: tuple[_Molecule, ...] = (
 @cache
 def _starts_dir() -> Path:
     """
-    Fetch and extract the starting conformers.
+    Fetch and extract the starting conformers, checking the archive is pinned.
 
     Returns
     -------
     pathlib.Path
         Directory holding one file of frames per molecule.
     """
-    return (
-        download_github_data(filename=STARTS_FILENAME, github_uri=DATA_URI)
-        / "landscape17_starts"
-    )
+    return _download(STARTS_NAME)
 
 
 class _AseCalculatorPotential(Potential):
@@ -532,15 +552,15 @@ def _atomic(destination: Path) -> Iterator[Path]:
         partial.unlink(missing_ok=True)
 
 
-def _needs_search(out_dir: Path, molecule: str, start: int) -> bool:
+def _finished(out_dir: Path, molecule: str, start: int) -> bool:
     """
-    Check whether a start is still to be searched, clearing an empty found file.
+    Check whether a start's search is done, with a result the analysis scores.
 
-    A start is done once its found file exists and has something in it. An
-    empty one is what a write cut short left behind before writes were atomic,
-    and it is removed here: the analysis lets a found file outrank a failure
-    record, so left beside the record of a rerun that failed, it would void the
-    model for good.
+    It is done once its found file has something in it, or, with no found
+    file, its failure record says it ran and found nothing, which is the
+    model's own result. An empty found file is not done, whatever lies beside
+    it: the analysis would read it before any record. A search that raised is
+    not done, nor is one whose record cannot say.
 
     Parameters
     ----------
@@ -554,15 +574,45 @@ def _needs_search(out_dir: Path, molecule: str, start: int) -> bool:
     Returns
     -------
     bool
-        Whether the start has no found file, or had only an empty one.
+        Whether the start is done.
     """
     found = _unit_path(out_dir, molecule, start, FOUND_SUFFIX)
-    if not found.exists():
-        return True
-    if found.stat().st_size > 0:
+    if found.exists():
+        return found.stat().st_size > 0
+    try:
+        failure = _unit_path(out_dir, molecule, start, FAILED_SUFFIX).read_text()
+        return json.loads(failure)["raised"] is False
+    except Exception:
         return False
-    found.unlink()
-    return True
+
+
+def _needs_search(out_dir: Path, molecule: str, start: int) -> bool:
+    """
+    Check whether a start is still to be searched, clearing an empty found file.
+
+    An empty found file is what a write cut short left behind before writes
+    were atomic, and it is removed here: the analysis lets a found file outrank
+    a failure record, so left beside the record of a rerun that failed, it
+    would void the model for good.
+
+    Parameters
+    ----------
+    out_dir
+        The model's output directory.
+    molecule
+        Molecule key.
+    start
+        Start index.
+
+    Returns
+    -------
+    bool
+        Whether the start is not ``_finished``.
+    """
+    found = _unit_path(out_dir, molecule, start, FOUND_SUFFIX)
+    if found.exists() and found.stat().st_size == 0:
+        found.unlink()
+    return not _finished(out_dir, molecule, start)
 
 
 def _describe(exc: Exception) -> str:
@@ -583,14 +633,15 @@ def _describe(exc: Exception) -> str:
 
 
 def _record_failure(
-    out_dir: Path, molecule: str, start: int, seed: int, error: str
+    out_dir: Path, molecule: str, start: int, seed: int, error: str, raised: bool
 ) -> None:
     """
     Warn that a start failed, and record it in ``<molecule>_start<i>_failed.json``.
 
     The record is what tells a start that ran and failed apart from one that
-    never ran: the analysis counts the first as a search that found nothing,
-    while a start with no file at all voids the model's metrics.
+    never ran, and says which way it failed. The analysis counts a search that
+    found nothing as one, and voids the model's metrics for a search that
+    raised, as for a start with no file at all.
 
     Parameters
     ----------
@@ -604,9 +655,17 @@ def _record_failure(
         Seed the start was given.
     error
         What went wrong.
+    raised
+        Whether the search raised, rather than finding nothing.
     """
     warn(f"{out_dir.name} {molecule} start {start} failed: {error}", stacklevel=3)
-    record = {"molecule": molecule, "start": start, "seed": seed, "error": error}
+    record = {
+        "molecule": molecule,
+        "start": start,
+        "seed": seed,
+        "error": error,
+        "raised": raised,
+    }
     with _atomic(_unit_path(out_dir, molecule, start, FAILED_SUFFIX)) as partial:
         partial.write_text(json.dumps(record), encoding="utf8")
 
@@ -649,7 +708,7 @@ def _search_start(
     conformer: Atoms,
     symbols: list[str],
     potential: Potential,
-) -> None:
+) -> bool:
     """
     Search from one start, and write what it found or why it failed.
 
@@ -675,6 +734,11 @@ def _search_start(
     potential
         Potential to search on.
 
+    Returns
+    -------
+    bool
+        Whether the search raised.
+
     Raises
     ------
     RuntimeError
@@ -691,8 +755,8 @@ def _search_start(
         for atoms in failed_searches:
             atoms.info["molecule"] = molecule
     except Exception as exc:
-        _record_failure(out_dir, molecule, start, seed, _describe(exc))
-        return
+        _record_failure(out_dir, molecule, start, seed, _describe(exc), raised=True)
+        return True
     try:
         failed = _unit_path(out_dir, molecule, start, FAILED_SEARCHES_SUFFIX)
         if failed_searches:
@@ -706,14 +770,13 @@ def _search_start(
             with _atomic(found) as partial:
                 write(partial, frames, format="extxyz")
     except Exception as exc:
-        # Like starts that cannot be read, this says nothing about the model:
-        # recorded as failed, the start would score as a search that found
-        # nothing. Left missing, with nothing of it beside, the model scores
-        # NaN until a rerun searches it again. An earlier run's failure record
-        # would score it the same way, so it goes too. The run stops, as when a
-        # failure cannot be recorded: the next start would most likely meet the
-        # same full disk, after hours of searching. The message carries the
-        # cause, which does not survive the trip back from a fresh process.
+        # Like starts that cannot be read, this says nothing about the model, so
+        # nothing is recorded as if the search had failed. Left missing, with
+        # nothing of it beside -- an earlier run's failure record goes too --
+        # the model scores NaN until a rerun searches it again. The run stops,
+        # as when a failure cannot be recorded: the next start would most likely
+        # meet the same full disk, after hours of searching. The message carries
+        # the cause, which does not survive the trip back from a fresh process.
         for suffix in (FAILED_SUFFIX, FAILED_SEARCHES_SUFFIX):
             _unit_path(out_dir, molecule, start, suffix).unlink(missing_ok=True)
         raise RuntimeError(
@@ -721,10 +784,170 @@ def _search_start(
             f"left missing to be searched again: {_describe(exc)}"
         ) from exc
     if not frames:
-        error = "the search returned no structures"
-        _record_failure(out_dir, molecule, start, seed, error)
-        return
+        _record_failure(out_dir, molecule, start, seed, NOTHING_FOUND, raised=False)
+        return False
     _unit_path(out_dir, molecule, start, FAILED_SUFFIX).unlink(missing_ok=True)
+    return False
+
+
+def _search_record(model_name: str) -> dict[str, Any]:
+    """
+    Describe what a model's searches depend on, as ml-peg's run log would.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model.
+
+    Returns
+    -------
+    dict[str, Any]
+        The benchmark, the model, the protocol version and the model's
+        definition, in the fields ``stale_reasons`` reads.
+    """
+    return {
+        "benchmark": benchmark_id(Path(__file__)),
+        "model": model_name,
+        "protocol": {"version": CALC_VERSION},
+        "model_config": model_config(model_name),
+    }
+
+
+def _valid_record(model_name: str, out_dir: Path) -> dict[str, Any] | None:
+    """
+    Read a model's search record, if it is a whole one, of this model.
+
+    ``stale_reasons`` skips any comparison whose field is missing, so a record
+    without one would pass as current for good. A record of another model or
+    benchmark, as one copied with its folder would be, is not this one's.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model.
+    out_dir
+        The model's output directory.
+
+    Returns
+    -------
+    dict[str, Any] | None
+        The record; None if there is none, or it cannot be read, is not shaped
+        as one, names another model or benchmark, lacks an integer protocol
+        version, or lacks the model definition's digest while the model has
+        one.
+    """
+    try:
+        record = json.loads((out_dir / SEARCH_RECORD).read_text())
+    except (OSError, ValueError):
+        return None
+    if not (
+        isinstance(record, dict)
+        and isinstance(record.get("protocol"), dict)
+        and isinstance(record.get("model_config"), dict)
+    ):
+        return None
+    current = _search_record(model_name)
+    version = record["protocol"].get("version")
+    if not (
+        record.get("benchmark") == current["benchmark"]
+        and record.get("model") == model_name
+        # A string would compare unequal to the integer, and clear them.
+        and isinstance(version, int)
+        and not isinstance(version, bool)
+    ):
+        return None
+    digest = record["model_config"].get("config_sha256")
+    if digest is None and current["model_config"]["config_sha256"] is not None:
+        return None
+    return record
+
+
+def _stale(model_name: str, out_dir: Path) -> list[str]:
+    """
+    Say what has changed since a model's searches were run.
+
+    Parameters
+    ----------
+    model_name
+        Name of the model.
+    out_dir
+        The model's output directory.
+
+    Returns
+    -------
+    list[str]
+        Each change to the protocol or the model's definition, empty if there
+        is none; ``NOT_SEARCHED`` alone if nothing has been searched.
+
+    Raises
+    ------
+    RuntimeError
+        If the directory holds searches without a valid record: they are
+        neither resumed nor deleted.
+    """
+    record = _valid_record(model_name, out_dir)
+    if record is not None:
+        # Judged against the models file in use, not the one the record names.
+        return stale_reasons(record, models.models_file)
+    if _unit_files(out_dir):
+        raise RuntimeError(
+            f"{out_dir} holds searches without a valid {SEARCH_RECORD} (missing, "
+            "unreadable, incomplete, or of another model or benchmark), so they "
+            "are neither resumed nor deleted: delete them to search again."
+        )
+    return [NOT_SEARCHED]
+
+
+def _unit_files(out_dir: Path) -> list[Path]:
+    """
+    List every file the searches and checks of a model wrote.
+
+    Parameters
+    ----------
+    out_dir
+        The model's output directory.
+
+    Returns
+    -------
+    list[pathlib.Path]
+        Found files, failure records, checks and failed saddle searches.
+    """
+    return sorted(
+        path for suffix in UNIT_SUFFIXES for path in out_dir.glob(f"*{suffix}")
+    )
+
+
+def _resume_or_clear(model_name: str, out_dir: Path) -> None:
+    """
+    Keep a model's searches to resume, if this protocol and model ran them.
+
+    Searches run under another are cleared, with their checks, so that a
+    rerun never pools them with its own. Searches without a valid record stop
+    the run (``_stale``).
+
+    Parameters
+    ----------
+    model_name
+        Name of the model.
+    out_dir
+        The model's output directory.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    reasons = _stale(model_name, out_dir)
+    if not reasons:
+        return
+    outputs = _unit_files(out_dir)
+    if outputs:
+        warn(
+            f"{model_name}: cleared {len(outputs)} files of searches run under "
+            f"another protocol or model: {'; '.join(reasons)}",
+            stacklevel=2,
+        )
+        for path in outputs:
+            path.unlink()
+    record = json.dumps(_search_record(model_name), default=str)
+    with _atomic(out_dir / SEARCH_RECORD) as partial:
+        partial.write_text(record, encoding="utf8")
 
 
 @pytest.mark.multi_day
@@ -741,13 +964,15 @@ def test_landscape_search(mlip: tuple[str, Any]) -> None:
 
     The searches run in a process of their own, which builds the model's
     calculator again, so that Sella is never imported into this one (see
-    ``_run_in_fresh_process``).
+    ``_run_in_fresh_process``). Searches left by a run under another protocol
+    or model are cleared here first.
 
     Parameters
     ----------
     mlip
         Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
     """
+    _resume_or_clear(mlip[0], OUT_PATH / mlip[0])
     _run_in_fresh_process(_landscape_search, *mlip, _starts_dir())
 
 
@@ -763,10 +988,17 @@ def _landscape_search(model_name: str, model: Any, starts_dir: Path) -> None:
         Model from the registry, whose calculator is built here.
     starts_dir
         Directory holding the starting conformers (see ``_starts_dir``).
+
+    Raises
+    ------
+    RuntimeError
+        Once every other start is done, if any start could not be read, and
+        through ``_fail_if_raised`` if any search raised.
     """
     calc = model.get_calculator(precision="high")
     out_dir = OUT_PATH / model_name
-    out_dir.mkdir(parents=True, exist_ok=True)
+    unread: list[str] = []
+    searched = raised = 0
 
     for molecule in MOLECULES:
         # One file per start, not one per molecule. The searches are
@@ -774,20 +1006,21 @@ def _landscape_search(model_name: str, model: Any, starts_dir: Path) -> None:
         # they are kept apart here and merged in the analysis. A start that
         # fails leaves a record saying so, rather than silently fewer rows; one
         # whose results cannot be written stops the run instead. A start whose
-        # structures are already written is done; a failed one, an unwritten
-        # one, or one that left an empty file, is tried again.
+        # structures are written, or that found nothing, is done; one that
+        # raised, an unwritten one, or one that left an empty file, is tried
+        # again.
         try:
             symbols, potential, starts = _starts(molecule, starts_dir, calc)
         except Exception as exc:
             # The starts could not be read: the data or the environment, not
-            # the model. Recorded as failed searches, they would score as
-            # searches that found nothing; left missing, the model scores NaN
-            # until a rerun finds them.
+            # the model, and no search ran, so none is recorded. Left missing,
+            # the model scores NaN until a rerun finds them.
             warn(
                 f"{model_name} {molecule.key}: starts not read, no search run: "
                 f"{_describe(exc)}",
                 stacklevel=2,
             )
+            unread.append(molecule.key)
             continue
 
         for start, (conformer, seed) in enumerate(
@@ -800,9 +1033,16 @@ def _landscape_search(model_name: str, model: Any, starts_dir: Path) -> None:
         ):
             if not _needs_search(out_dir, molecule.key, start):
                 continue
-            _search_start(
+            searched += 1
+            raised += _search_start(
                 out_dir, molecule.key, start, seed, conformer, symbols, potential
             )
+    if unread:
+        raise RuntimeError(
+            f"{model_name}: the starts of {', '.join(unread)} could not be read, "
+            "so were not searched; a rerun searches them."
+        )
+    _fail_if_raised(model_name, raised, searched, "searches")
 
 
 def _check(calc: Calculator, atoms: Atoms) -> tuple[float, np.ndarray]:
@@ -903,7 +1143,7 @@ def _stored_checks(checks: Path, digest: str) -> dict[str, np.ndarray] | None:
     try:
         with np.load(checks) as data:
             stored = {key: data[key] for key in data.files}
-        same = str(stored["found_sha256"]) == digest
+        same = str(stored["found_sha256"]) == digest and "failed" in stored
     except Exception:
         return None
     return stored if same else None
@@ -925,7 +1165,12 @@ def test_check_found_structures(mlip: tuple[str, Any]) -> None:
     The results go to ``<molecule>_start<i>_checks.npz`` beside each found
     file, with the SHA-256 of the found file they were made from. A start is
     redone when that no longer matches; when it matches, only the structures
-    that failed are tried again.
+    that failed are tried again. A structure the model raises on, a file that
+    cannot be read or whose checks cannot be saved, or a search that is not
+    finished, fails the test once every other file is checked, so that the
+    step is rerun with the search. Searches run under another protocol or
+    model, or without a valid record of what they ran under, are not checked
+    at all.
 
     Marked multi-day with the search it judges, since the analysis voids a
     model without its checks, so that one flag runs the benchmark end to end.
@@ -940,41 +1185,98 @@ def test_check_found_structures(mlip: tuple[str, Any]) -> None:
         Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
     """
     model_name, model = mlip
-    calc = model.get_calculator(precision="high")
     out_dir = OUT_PATH / model_name
+    reasons = _stale(model_name, out_dir)
+    if reasons:
+        raise RuntimeError(
+            f"{model_name}'s searches are not current ({'; '.join(reasons)}): "
+            "run the search, which clears stale ones, then this step."
+        )
+    calc = model.get_calculator(precision="high")
+    found_files = sorted(out_dir.glob(f"*{FOUND_SUFFIX}"))
+    unreadable: list[str] = []
+    corrupt: list[str] = []
+    unsaved: list[str] = []
+    structures = failed = 0
 
     for found in tqdm(
-        sorted(out_dir.glob(f"*{FOUND_SUFFIX}")),
+        found_files,
         desc=f"{model_name} checks",
         unit="start",
         disable=not sys.stderr.isatty(),
     ):
         checks = found.with_name(found.name.removesuffix(FOUND_SUFFIX) + CHECKS_SUFFIX)
         where = f"{model_name} {found.name}"
-        # Hashed and parsed from the same bytes, so the fingerprint is of
-        # exactly what was checked.
-        content = found.read_bytes()
-        digest = hashlib.sha256(content).hexdigest()
-        # A failure may be transient -- a GPU out of memory, say -- so checks
-        # with one are not final: the structures that failed are tried again.
-        stored = _stored_checks(checks, digest)
-        if stored is not None and not stored["failed"].any():
+        try:
+            # Hashed and parsed from the same bytes, so the fingerprint is of
+            # exactly what was checked.
+            content = found.read_bytes()
+        except OSError as exc:
+            # Perhaps passing, as a network filesystem's can be: kept.
+            warn(f"{where}: not read, not checked: {_describe(exc)}", stacklevel=2)
+            unreadable.append(found.name)
             continue
         try:
+            digest = hashlib.sha256(content).hexdigest()
+            # A failure may be transient -- a GPU out of memory, say -- so
+            # checks with one are not final: the structures that failed are
+            # tried again.
+            stored = _stored_checks(checks, digest)
+            if stored is not None and not stored["failed"].any():
+                continue
             frames = read(StringIO(content.decode()), index=":", format="extxyz")
             if not frames:
                 raise ValueError("it holds no structures")
             labels = [atoms.info["label"] for atoms in frames]
             kinds = [atoms.info["kind"] for atoms in frames]
         except Exception as exc:
-            warn(f"{where}: unreadable, not checked: {_describe(exc)}", stacklevel=2)
+            warn(f"{where}: corrupt, not checked: {_describe(exc)}", stacklevel=2)
+            corrupt.append(found.name)
             continue
         arrays = _checks(calc, frames, labels, where, stored)
-        with _atomic(checks) as partial, partial.open("wb") as handle:
-            np.savez(
-                handle,
-                labels=np.array(labels, dtype=str),
-                kinds=np.array(kinds, dtype=str),
-                found_sha256=np.array(digest),
-                **arrays,
-            )
+        structures += len(frames)
+        failed += int(np.count_nonzero(arrays["failed"]))
+        try:
+            with _atomic(checks) as partial, partial.open("wb") as handle:
+                np.savez(
+                    handle,
+                    labels=np.array(labels, dtype=str),
+                    kinds=np.array(kinds, dtype=str),
+                    found_sha256=np.array(digest),
+                    **arrays,
+                )
+        except Exception as exc:
+            warn(f"{where}: checks not written: {_describe(exc)}", stacklevel=2)
+            unsaved.append(found.name)
+
+    units = [(m.key, start) for m in MOLECULES for start in range(STARTS)]
+    unfinished = [unit for unit in units if not _finished(out_dir, *unit)]
+    problems = []
+    if unreadable:
+        problems.append(
+            f"{len(unreadable)} of {len(found_files)} found files could not be "
+            f"read, such as {unreadable[0]}; a rerun checks them"
+        )
+    if corrupt:
+        problems.append(
+            f"{len(corrupt)} of {len(found_files)} found files are corrupt, such "
+            f"as {corrupt[0]}; delete them, then rerun the search and this step"
+        )
+    if unsaved:
+        problems.append(
+            f"the checks of {len(unsaved)} of {len(found_files)} found files were "
+            f"not saved, such as {unsaved[0]}; a rerun checks them"
+        )
+    if unfinished:
+        (key, start), count = unfinished[0], len(unfinished)
+        problems.append(
+            f"{count} of {len(units)} searches are not finished, such as {key} "
+            f"start {start}; rerun the search, then this step"
+        )
+    if failed:
+        problems.append(
+            f"raised on {failed} of {structures} found structures; their checks "
+            "say which, and a rerun tries them again"
+        )
+    if problems:
+        raise RuntimeError(f"{model_name}: {'; '.join(problems)}.")

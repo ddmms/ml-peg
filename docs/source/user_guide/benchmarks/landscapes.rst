@@ -330,8 +330,9 @@ Metrics
 
 A found structure counts only if the model holds it as what the search says it
 is, judged on the model's Hessian with translation and rotation projected out.
-A minimum must have no atom with more than 0.01 eV/Å of force left and no
-curvature below -0.001 eV/Å². A transition state must be a first-order saddle:
+A minimum is judged by the stationary points benchmark's rule: no atom with
+more than 0.01 eV/Å of force left, no curvature below -0.001 eV/Å², and some
+curvature above 0.001 eV/Å². A transition state must be a first-order saddle:
 its lowest curvature is below -0.001 eV/Å², and any second negative curvature
 is at most a tenth of it -- the rule Landscape17 itself was built with, under
 which two negative modes are one saddle when one dominates. The search itself
@@ -382,7 +383,11 @@ others count in none of items 1 to 4, 7 and 8.
    of the search: a saddle whose steepest descents end in the same structure
    joins nothing. Where the reference records a saddle joining a minimum to
    itself, a rearrangement between symmetry-equivalent copies, the model is
-   credited when its saddle joins two distinct copies of that minimum.
+   credited when its saddle joins two distinct copies of that minimum. Like
+   recovery, it is one to one: each found saddle connects at most one
+   reference. Eight pairs of reference saddles join the same minima less than
+   0.6 Å apart, so one found saddle can lie within the matching radius of
+   both, and it is credited with one of them.
 
    Azobenzene's ts0_1_0 is left out. It is the saddle where one nitrogen
    inverts through a linear C-N=N, recorded as joining minima 0 and 1. It and
@@ -423,7 +428,8 @@ others count in none of items 1 to 4, 7 and 8.
    length is still a bond, so the structure reads as the right molecule at an
    impossible geometry. The flagged structures are written out beside the
    model's results. Like the off-reference fraction, it is a fraction of the
-   minima the model holds.
+   minima the model holds, and so, like it, is not scored: a model that holds
+   no minima would score it perfectly.
 
 7. RMSD to the nearest found structure
 
@@ -453,19 +459,19 @@ Scoring
 -------
 
 The score weights saddles recovered, connectivity and the two nearest-structure
-distances by 1, and minima recovered and distorted minima by 0.5; the remaining
-columns are shown but not scored. Distorted minima weigh less than the coverage
-rows because they measure what a model got wrong among what it found, and a
-model that finds little has little to get wrong: at equal weight, a model whose
-searches all crashed would outscore one that ran and found a fair share of the
-landscape. A model whose outputs are incomplete -- a search missing, one the
-protocol does not run, a file that cannot be read, or found structures the
-check step has not judged -- scores NaN on every metric, rather than being
-scored on the searches that happen to exist. A search that raised counts as one
-that found nothing; one whose results could not be written stops the run and is
-left missing, so the model scores NaN until a rerun writes it. A found
-structure the model could not evaluate in the check step counts as one it does
-not hold, with a warning, and is evaluated again the next time the step runs.
+distances by 1, and minima recovered by 0.5; the remaining columns are shown
+but not scored. A model that finds nothing scores 0 on every scored column.
+
+Models whose run failed or was interrupted are not read: ml-peg's run log
+records it, and their results are partial. A model whose outputs are incomplete
+-- a search missing, one the protocol does not run, a file that cannot be read,
+or found structures the check step has not judged -- scores NaN on every
+metric, rather than being scored on the searches that happen to exist. So does
+a model with a search that raised, or with a found structure it could not
+evaluate in the check step: an error is no result, and every metric pools every
+search. A search that ran and found nothing is the model's result, and counts
+as one. A search whose results could not be written stops the run and is left
+missing, so the model scores NaN until a rerun writes it.
 
 The thresholds:
 
@@ -521,18 +527,28 @@ The settings are fixed in ``calc_landscape_search.py``:
   descent to 1e-3 eV/Å.
 * After the search, a check step evaluates every found structure with the same
   model, without moving it: the largest force on any atom, and a
-  central-difference Hessian (1e-3 Å steps). A structure the model could not
-  evaluate is evaluated again the next time the step runs, as is any whose
-  found file has changed since.
+  central-difference Hessian (1e-3 Å steps). A structure the model raises on,
+  a found file that cannot be read or whose checks cannot be saved, or a
+  search that is not finished fails the step once the rest are checked, so
+  that the step is rerun with the search. A structure that raised is
+  evaluated again the next time the step runs, as is any whose found file
+  has changed since.
 * Every saddle guess that came to nothing is written, with where Sella left it
   and why, beside the structures found; the analysis does not read it.
 * Every structure is a neutral singlet, and no dispersion correction is added
   to any model.
 
-A search that raises is recorded as failed rather than stopping the run, and is
-retried the next time the calculation runs. Every output is written whole or
-not at all, so a run that is stopped part-way can be restarted, and repeats only
-the searches that had not finished.
+A search that raises is recorded, the remaining searches run, and then the
+calculation fails, so that ml-peg's run log records the model as failed; the
+next run retries it. So do starts that cannot be read. Every output is written
+whole or not at all, so a run that is stopped part-way can be restarted, and
+repeats only the searches that had not finished: a search that found nothing
+is finished, one that raised is not. A run resumes only searches run under the
+same protocol version and model definition, which it records beside them in
+``search_record.json``. Searches run under any other are cleared first, with
+their checks. Searches without a valid record -- missing, incomplete, or of
+another model -- stop the run rather than be resumed or deleted. The check step
+stops on either, and never clears.
 
 Benchmark speed
 ---------------
@@ -553,8 +569,10 @@ Input structures:
 
 * Starting conformers: twenty frames per molecule, evenly spaced through each
   rMD17 trajectory and reordered to Landscape17's atom ordering; the first five
-  are used. Christensen, A. S. & von Lilienfeld, O. A. On the role of gradients
-  for machine learning of molecular energies and forces. Mach. Learn.: Sci.
+  are used. They are in the same release as the reference, and their archive
+  is checked against a pinned SHA-256 before use, as the reference's are.
+  Christensen, A. S. & von Lilienfeld, O. A. On the role of gradients for
+  machine learning of molecular energies and forces. Mach. Learn.: Sci.
   Technol. 1, 045018 (2020). https://doi.org/10.1088/2632-2153/abba6f
 
 Reference data:

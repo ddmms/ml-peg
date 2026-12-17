@@ -9,8 +9,9 @@ means a metric can be redefined without repeating it.
 Notes
 -----
 A structure counts only if the model holds it as what the search says it is:
-a minimum with no force left and no downhill direction, or a saddle with one
-dominant downhill direction. The calculation's check step records both, since
+a minimum by the stationary points benchmark's rule (no force left, no
+downhill direction, and some upward curvature), or a saddle with one dominant
+downhill direction. The calculation's check step records what both need, since
 topsearch accepts the minima its saddle searches descend into without checking
 either, and ends its saddle searches on the force alone.
 
@@ -34,11 +35,15 @@ Coverage and accuracy are reported separately throughout. A model that finds
 two of twenty-nine minima and places both perfectly is not a good model, and
 one number that mixes the two would say it was.
 
-A model whose search outputs are incomplete -- a search missing, one the
-protocol does not run, a file that cannot be read, or found structures the
-check step has not judged -- scores NaN on every metric, rather than being
-scored on the searches that happen to exist. A search that raised counts as
-one that found nothing.
+Only models whose runs completed are read, as ml-peg's run log records them:
+a failed or interrupted run leaves partial results. A model whose search
+outputs are incomplete -- a search missing, one the protocol does not run, a
+file that cannot be read, or found structures the check step has not judged
+-- scores NaN on every metric, rather than being scored on the searches that
+happen to exist. So does a model with a search that raised, or a structure the
+check step could not evaluate: an error is no result, and every metric pools
+every search. A search that ran and found nothing is the model's result, and
+counts as one.
 """
 
 from __future__ import annotations
@@ -61,13 +66,16 @@ from networkx.algorithms import isomorphism
 import numpy as np
 import pytest
 from scipy.optimize import linear_sum_assignment
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import maximum_bipartite_matching
 
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
-    REACTION_MODE,
-    internal_basis,
+    internal_curvatures,
     is_first_order,
+    is_minimum,
 )
 from ml_peg.analysis.utils.decorators import build_table, plot_violin
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import (
     load_metrics_config,
     write_struct_info,
@@ -84,7 +92,6 @@ from ml_peg.calcs.landscapes.landscape_search.calc_landscape_search import (
     _unit_path,
 )
 from ml_peg.calcs.landscapes.stationary_points.calc_stationary_points import (
-    SETTLED_FORCE,
     _data_dir,
 )
 from ml_peg.models import current_models
@@ -487,31 +494,6 @@ def _classify(
     return GOOD
 
 
-def _curvatures(hessian: np.ndarray, atoms: Atoms) -> np.ndarray | None:
-    """
-    Get a structure's curvatures with translation and rotation projected out.
-
-    Parameters
-    ----------
-    hessian
-        The model's Hessian at the structure, in eV/Å², as the check step
-        saved it.
-    atoms
-        The structure.
-
-    Returns
-    -------
-    numpy.ndarray | None
-        Internal curvatures in eV/Å², ascending; None if the Hessian is not
-        finite, as when the model could not evaluate the structure.
-    """
-    hessian = np.asarray(hessian, dtype=float)
-    if not np.all(np.isfinite(hessian)):
-        return None
-    basis = internal_basis(atoms)
-    return np.linalg.eigvalsh(basis.T @ (0.5 * (hessian + hessian.T)) @ basis)
-
-
 def _first_order(hessian: np.ndarray, atoms: Atoms) -> bool:
     """
     Say whether the model's curvature makes a found saddle a first-order one.
@@ -526,43 +508,11 @@ def _first_order(hessian: np.ndarray, atoms: Atoms) -> bool:
     Returns
     -------
     bool
-        True if the lowest internal curvature is below ``-REACTION_MODE`` and
-        any second negative one is at most ``SECOND_MODE_RATIO`` of it.
+        True if ``is_first_order`` holds for its internal curvatures; False
+        if the Hessian is not finite, as when the model could not evaluate it.
     """
-    curvatures = _curvatures(hessian, atoms)
+    curvatures = internal_curvatures(hessian, atoms)
     return curvatures is not None and is_first_order(curvatures)
-
-
-def _held_minimum(max_force: float, hessian: np.ndarray, atoms: Atoms) -> bool:
-    """
-    Say whether the model holds a found minimum as a minimum.
-
-    topsearch's own check is not used: it keeps translation and rotation in
-    and ignores the six lowest eigenvalues, so away from an exact stationary
-    point a real downhill direction can hide among them, and it passes a
-    second-order saddle with forces below the tolerance.
-
-    Parameters
-    ----------
-    max_force
-        Largest force left on any atom, in eV/Å.
-    hessian
-        The model's Hessian at the structure, in eV/Å².
-    atoms
-        The structure.
-
-    Returns
-    -------
-    bool
-        True if no atom has more than ``SETTLED_FORCE`` left and no internal
-        curvature is below ``-REACTION_MODE``.
-    """
-    curvatures = _curvatures(hessian, atoms)
-    return bool(
-        max_force <= SETTLED_FORCE
-        and curvatures is not None
-        and curvatures[0] >= -REACTION_MODE
-    )
 
 
 def _distances(
@@ -964,16 +914,10 @@ class _Search:
         Its minima, in file order.
     saddles
         Its transition states, in file order.
-    error
-        Why it failed, for a search that raised; None otherwise.
-    unevaluated
-        How many of its structures the check step could not evaluate.
     """
 
     minima: tuple[_Found, ...]
     saddles: tuple[_Found, ...]
-    error: str | None = None
-    unevaluated: int = 0
 
 
 def _read_search(found_path: Path, checks_path: Path, start: int) -> _Search:
@@ -998,7 +942,8 @@ def _read_search(found_path: Path, checks_path: Path, start: int) -> _Search:
     ------
     ValueError
         If the file holds no structures, the checks are of another version of
-        it, or a structure is not labelled as the calculation labels them.
+        it or could not evaluate one of its structures, or a structure is not
+        labelled as the calculation labels them.
     """
     content = found_path.read_bytes()
     digest = hashlib.sha256(content).hexdigest()
@@ -1012,13 +957,19 @@ def _read_search(found_path: Path, checks_path: Path, start: int) -> _Search:
             raise ValueError(f"{checks_path.name} checks another version of it")
         if [str(label) for label in checks["labels"]] != labels:
             raise ValueError(f"{checks_path.name} checks other structures")
+        # An error is no result: scored as not stationary, it would cost the model.
+        if unevaluated := int(np.count_nonzero(checks["failed"])):
+            raise ValueError(
+                f"the check step could not evaluate {unevaluated} of its structures"
+            )
         for index, atoms in enumerate(frames):
             kind = atoms.info["kind"]
             hessian = checks[f"hessian_{labels[index]}"]
             if kind == "minimum":
                 if not re.fullmatch(r"min\d+", labels[index]):
                     raise ValueError(f"minimum labelled {labels[index]!r}")
-                held = _held_minimum(checks["max_force"][index], hessian, atoms)
+                curvatures = internal_curvatures(hessian, atoms)
+                held = is_minimum(float(checks["max_force"][index]), curvatures)
                 minima.append(_Found(atoms, start, held))
             elif kind == "transition_state":
                 if len(_endpoints(atoms)) != 2:
@@ -1028,18 +979,16 @@ def _read_search(found_path: Path, checks_path: Path, start: int) -> _Search:
                 raise ValueError(
                     f"{found_path.name} holds a structure of kind {kind!r}"
                 )
-        unevaluated = int(np.count_nonzero(checks["failed"]))
-    return _Search(tuple(minima), tuple(saddles), unevaluated=unevaluated)
+    return _Search(tuple(minima), tuple(saddles))
 
 
 def _read_searches(model_name: str) -> dict[tuple[str, int], _Search] | None:
     """
     Read every search one model ran, if they are exactly the protocol's.
 
-    Searches that raised, and structures the check step could not evaluate,
-    are warned about: both are scored -- as a search that found nothing, and
-    as a structure that is not a stationary point -- and an error of the
-    machine rather than the model is reason to run the calculation again.
+    A search that raised, or a structure the check step could not evaluate,
+    is an error rather than a result, and every metric pools every search, so
+    either voids the model until a rerun.
 
     Parameters
     ----------
@@ -1050,7 +999,8 @@ def _read_searches(model_name: str) -> dict[tuple[str, int], _Search] | None:
     -------
     dict[tuple[str, int], _Search] | None
         Each search by molecule and start; None, with a warning, if a search is
-        missing, one is not in the protocol, or a file cannot be read.
+        missing, one is not in the protocol, a file cannot be read, a search
+        raised, or the check step could not evaluate a structure.
     """
     directory = CALC_PATH / model_name
     units = [(molecule.key, start) for molecule in MOLECULES for start in range(STARTS)]
@@ -1082,33 +1032,24 @@ def _read_searches(model_name: str) -> dict[tuple[str, int], _Search] | None:
         path = found[unit] if found[unit].exists() else failed[unit]
         try:
             if path == failed[unit]:
-                error = str(json.loads(path.read_text())["error"])
-                searches[unit] = _Search((), (), error=error)
+                record = json.loads(path.read_text())
+                # Read as the calculation reads it, which retries any other value.
+                if not isinstance(record.get("raised"), bool):
+                    raise ValueError("it does not say whether the search raised")
+                # An error is no result: scored as finding nothing, it would
+                # cost the model.
+                if record["raised"]:
+                    raise ValueError(f"the search raised: {record['error']}")
+                searches[unit] = _Search((), ())
             else:
                 checks = _unit_path(directory, *unit, CHECKS_SUFFIX)
                 searches[unit] = _read_search(path, checks, unit[1])
         except Exception as exc:
             warn(
-                f"Could not read {path} with its checks: {exc}; every metric of "
-                f"{model_name} is NaN",
+                f"{model_name}: {path.name}: {exc}; every metric is NaN until a rerun",
                 stacklevel=2,
             )
             return None
-    raised = [(unit, s.error) for unit, s in searches.items() if s.error is not None]
-    if raised:
-        (key, start), error = raised[0]
-        warn(
-            f"{model_name}: {len(raised)} of {len(units)} searches raised and are "
-            f"scored as finding nothing, such as {key} start {start}: {error}",
-            stacklevel=2,
-        )
-    unevaluated = sum(s.unevaluated for s in searches.values())
-    if unevaluated:
-        warn(
-            f"{model_name}: the check step could not evaluate {unevaluated} found "
-            "structures, which are scored as not stationary",
-            stacklevel=2,
-        )
     return searches
 
 
@@ -1358,6 +1299,31 @@ def _join(
     )
 
 
+def _one_to_one(eligible: list[list[bool]]) -> int:
+    """
+    Count the most references that can each be credited through its own group.
+
+    One to one, as recovery is: a found saddle within the matching radius of
+    two reference saddles that join the same minima, as eight pairs in the
+    reference do, connects one of them, not both.
+
+    Parameters
+    ----------
+    eligible
+        Whether each group can credit each reference, reference by group.
+
+    Returns
+    -------
+    int
+        The size of a maximum matching of references to groups.
+    """
+    matrix = np.array(eligible, dtype=bool)
+    if not matrix.size:
+        return 0
+    matched = maximum_bipartite_matching(csr_matrix(matrix), perm_type="column")
+    return int(np.count_nonzero(matched >= 0))
+
+
 def _compare_molecule(
     reference: _Reference, minima: list[_Found], saddles: list[_Found]
 ) -> tuple[dict, list[Atoms]]:
@@ -1393,24 +1359,27 @@ def _compare_molecule(
     minima_kinds = [_group_status(minima_status, group) for group in minima_groups]
     saddle_kinds = [_group_status(saddle_status, group) for group in saddle_groups]
 
-    # A recovered reference saddle is credited through any copy within the
-    # matching radius of it, whichever group the copy fell in: two copies of one
-    # saddle can sit further apart than the saddles' grouping radius. The copies
-    # that are not GOOD sit at infinity in the distances, so they never qualify.
-    # Each copy's endpoints are read in the network of the search that found it.
-    # A saddle the reference cannot connect is left out, here and underneath.
+    # A recovered reference saddle can be credited through a group with any
+    # copy within the matching radius of it that joins its minima: two copies
+    # of one saddle can sit further apart than the saddles' grouping radius,
+    # and either may be the one that descended correctly. The copies that are
+    # not GOOD sit at infinity in the distances, so they never qualify. Each
+    # copy's endpoints are read in the network of the search that found it. A
+    # saddle the reference cannot connect is left out, here and underneath.
     endpoint = {(f.start, _node(f.atoms)): index for index, f in enumerate(minima)}
     near = minima_copies < MATCH_RADIUS
-    preserved = sum(
-        1
-        for ref in saddle_match
-        if ref not in reference.unconnectable
-        and any(
-            saddle_copies[ref, copy] < MATCH_RADIUS
-            and _join(saddles[copy], reference.joins[ref], endpoint, near)
-            for copy in range(len(saddles))
-        )
-    )
+    connectable = [ref for ref in saddle_match if ref not in reference.unconnectable]
+    eligible = [
+        [
+            any(
+                saddle_copies[ref, copy] < MATCH_RADIUS
+                and _join(saddles[copy], reference.joins[ref], endpoint, near)
+                for copy in group
+            )
+            for group in saddle_groups
+        ]
+        for ref in connectable
+    ]
 
     minima_nearest = _nearest(minima_distances)
     saddle_nearest = _nearest(saddle_distances)
@@ -1436,7 +1405,7 @@ def _compare_molecule(
         "minima_nearest": minima_nearest,
         "saddle_nearest": saddle_nearest,
         "minima_near_missed": _near_missed(minima_nearest),
-        "connectivity_preserved": preserved,
+        "connectivity_preserved": _one_to_one(eligible),
         "off_reference_minima": minima_kinds.count(OFF_REFERENCE),
         "distorted_minima": minima_kinds.count(DISTORTED),
         "extra_minima": _extra(minima_kinds, minima_distances),
@@ -1458,7 +1427,7 @@ def _compare(model_name: str) -> dict | None:
     -------
     dict | None
         Per-molecule results, as ``_compare_molecule`` returns them; None if
-        the model's searches are incomplete.
+        the model's searches are incomplete or hold an error.
     """
     searches = _read_searches(model_name)
     if searches is None:
@@ -1560,6 +1529,29 @@ def _capped_mean_nearest(comparison: dict | None, key: str) -> float:
     return float(np.mean(distances)) if distances else np.nan
 
 
+def _comparisons(model_names: list[str]) -> dict[str, dict | None]:
+    """
+    Match the landscape of every model whose run completed against the reference.
+
+    Parameters
+    ----------
+    model_names
+        Models to compare.
+
+    Returns
+    -------
+    dict[str, dict | None]
+        Per-model, per-molecule comparison; None for a model whose run failed
+        or was interrupted, as its log records it, or whose searches are
+        incomplete or hold an error.
+    """
+    completed = set(completed_models(CALC_PATH, model_names))
+    return {
+        model_name: _compare(model_name) if model_name in completed else None
+        for model_name in model_names
+    }
+
+
 @pytest.fixture
 def comparison() -> dict[str, dict | None]:
     """
@@ -1568,10 +1560,9 @@ def comparison() -> dict[str, dict | None]:
     Returns
     -------
     dict[str, dict | None]
-        Per-model, per-molecule comparison; None for a model whose searches
-        are incomplete.
+        As ``_comparisons`` gives it, for every model.
     """
-    return {model_name: _compare(model_name) for model_name in MODELS}
+    return _comparisons(list(MODELS))
 
 
 def _per_structure(comparison: dict[str, dict | None], key: str) -> dict[str, list]:

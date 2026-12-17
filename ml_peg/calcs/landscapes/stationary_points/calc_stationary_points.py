@@ -101,6 +101,10 @@ HESSIAN_NAME = "landscape17_hessians_v3_omol_level"
 ARCHIVE_SHA256 = {
     DATA_NAME: "b26deefcb0c066ed55852b11395a7032d85227da70e4a9ea4af13e44b6a8dbe4",
     HESSIAN_NAME: "51281d20dbfbb3d5fbd700c61f1827b64ad846a969719cf38fdcb62a6238642d",
+    # The landscape search's starting conformers.
+    "landscape17_starts": (
+        "06551a231b536193ccb082c28833408003a5ecdf4a4bdf26a29bef1febd15e4e"
+    ),
 }
 
 # Every Landscape17 molecule is a neutral closed-shell singlet.
