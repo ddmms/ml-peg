@@ -132,6 +132,7 @@ Documentation = "https://ddmms.github.io/ml-peg/"
 
 [dependency-groups]
 nvalchemi = ["nvalchemi-toolkit-ops[torch]>=0.3.0,<=0.6.0"]
+nvalchemi-neb = ["nvalchemi-toolkit==0.3.0", "nvalchemi-toolkit-ops[torch]==0.6.0"]
 # The WTE plugin is only available from GitHub, so use a uv group rather than
 # a pip extra whose source override would be ignored.
 thermal-conductivity = [
@@ -276,6 +277,7 @@ override-dependencies = [
 
 # aimnet and so3lr are groups, not extras (see [dependency-groups]).
 conflicts = [
+    [{ group = "nvalchemi-neb" }, { extra = "upet" }],
     # SO3LR requires its pinned JAX-MD fork and JAX <0.11.
     [
         { group = "so3lr" },
