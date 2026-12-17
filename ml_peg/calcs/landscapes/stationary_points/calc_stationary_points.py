@@ -240,6 +240,32 @@ def _stationary_points(data_dir: Path, molecule: _Molecule) -> list[Atoms]:
     return frames
 
 
+def _finite(values: object, what: str) -> np.ndarray:
+    """
+    Get a model's output as floats, raising if any is NaN or infinite.
+
+    A model that returns one is broken there, as one that raises is, and it is
+    recorded the same way: as an error, which is no result and fails the run,
+    so that it is rerun.
+
+    Parameters
+    ----------
+    values
+        The energy, forces or Hessian.
+    what
+        Which, for the error.
+
+    Returns
+    -------
+    numpy.ndarray
+        The values, as floats.
+    """
+    values = np.asarray(values, dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError(f"the model gave a non-finite value in its {what}")
+    return values
+
+
 def _evaluate(calc, frames: list[Atoms], description: str) -> tuple[list[Atoms], int]:
     """
     Run single points over a set of frames, recording failures as NaN.
@@ -278,13 +304,14 @@ def _evaluate(calc, frames: list[Atoms], description: str) -> tuple[list[Atoms],
         label = atoms.info["label"]
         failed = False
         try:
-            out_atoms.info["mlip_energy_ev"] = float(predicted.get_potential_energy())
+            energy = _finite(predicted.get_potential_energy(), "energy")
+            out_atoms.info["mlip_energy_ev"] = float(energy)
         except Exception as exc:
             warn(f"{description}: energy failed on {label}: {exc}", stacklevel=2)
             out_atoms.info["mlip_energy_ev"] = np.nan
             failed = True
         try:
-            forces = np.asarray(predicted.get_forces(), dtype=float)
+            forces = _finite(predicted.get_forces(), "forces")
         except Exception as exc:
             warn(f"{description}: forces failed on {label}: {exc}", stacklevel=2)
             forces = np.full((len(atoms), 3), np.nan)
@@ -923,7 +950,10 @@ class _SellaSaddleSearch:
        from the model's finite-difference Hessian, until no atom has more than
        ``ts_conv_crit`` of force left. It stops at ``ts_steps`` steps
        ("steps"), as soon as two atoms collapse ("collapsed"), or when it would
-       take more than ``MAX_HESSIANS`` Hessians ("hessians").
+       take more than ``MAX_HESSIANS`` Hessians ("hessians"). Where Sella
+       reports convergence, the model's own forces must meet the criterion too
+       ("force"): Sella's are projected onto its internal coordinates, which
+       leave out any net force or torque on the molecule.
     3. Takes the model's Hessian where Sella stopped and keeps the point only
        if ``is_first_order`` accepts its curvatures ("not_first_order").
     4. Descends along the lowest mode with topsearch's own steepest descent, as
@@ -1126,6 +1156,12 @@ class _SellaSaddleSearch:
             return _NO_SADDLE
         if not optimiser.converged():
             self.failure = "steps"
+            return _NO_SADDLE
+        # Sella's forces leave out any net force or torque, which a model that
+        # predicts forces directly need not keep at zero.
+        force = np.linalg.norm(atoms.get_forces(), axis=1).max()
+        if not force < self.ts_conv_crit:
+            self.failure = "force"
             return _NO_SADDLE
 
         position = atoms.get_positions().flatten()
@@ -1605,7 +1641,7 @@ def test_hessians(mlip: tuple[str, Any]) -> None:
                 reference = _reference_hessian(
                     hessian_dir / molecule.key / label, atoms
                 )
-                predicted = _model_hessian(calc, symbols, positions)
+                predicted = _finite(_model_hessian(calc, symbols, positions), "Hessian")
             except Exception as exc:
                 warn(
                     f"{model_name} {molecule.key} hessians: failed on {label}: {exc}",

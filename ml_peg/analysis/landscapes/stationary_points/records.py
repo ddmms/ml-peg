@@ -4,9 +4,10 @@ Read one model's stationary point outputs by structure id.
 ``read_by_id`` reads a model's records of one kind, and ``complete_records``
 returns them in the reference's order only if they are exactly the reference's
 structures, each present once, no others, and each carrying the fields its
-metrics read. Otherwise each returns None, with a warning, so that a model's
-incomplete outputs are never scored on the subset that happens to exist, and a
-gap cannot shift one structure's value onto another.
+metrics read, none of them infinite. Otherwise each returns None, with a
+warning, so that a model's incomplete outputs are never scored on the subset
+that happens to exist, and a gap cannot shift one structure's value onto
+another.
 
 The reference is itself a set of outputs, the mock's, so ``check_reference_counts``
 checks it against Landscape17's per-molecule counts first.
@@ -139,7 +140,9 @@ def complete_records(
         One record per expected id; None, with a warning, if any is missing, a
         record is not in the reference, which would mean the reference itself
         is incomplete, or a record lacks a required field, as one written by
-        an older protocol can.
+        an older protocol can, or holds an infinite value in one. NaN is how a
+        failure is recorded, and is kept; an infinite value would make the
+        shared RMSE raise, stopping the analysis for every model.
     """
     if found is None:
         return None
@@ -164,7 +167,37 @@ def complete_records(
                 stacklevel=2,
             )
             return None
+        infinite = [
+            f for f in required if _infinite(atoms.info.get(f, atoms.arrays.get(f)))
+        ]
+        if infinite:
+            warn(
+                f"{description}: {key} has an infinite {', '.join(infinite)}; "
+                "the metrics built on these records are NaN",
+                stacklevel=2,
+            )
+            return None
     return tuple(found[key] for key in expected)
+
+
+def _infinite(value: object) -> bool:
+    """
+    Get whether a field holds an infinite number.
+
+    Parameters
+    ----------
+    value
+        The field: a number, an array, or text.
+
+    Returns
+    -------
+    bool
+        True if any element is infinite; False for text.
+    """
+    try:
+        return bool(np.isinf(value).any())
+    except TypeError:
+        return False
 
 
 def raised(records: Sequence[Atoms], stages: Collection[str]) -> bool:
