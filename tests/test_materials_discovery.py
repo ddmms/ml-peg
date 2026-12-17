@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import io
 from pathlib import Path
+from types import SimpleNamespace
 import zipfile
 
 from ase import Atoms
@@ -19,10 +20,21 @@ import pytest
 from ml_peg.analysis.bulk_crystal.materials_discovery import (
     analyse_materials_discovery as analysis,
 )
+from ml_peg.app.bulk_crystal.materials_discovery import app_materials_discovery as app
 from ml_peg.calcs.bulk_crystal.materials_discovery import (
     calc_materials_discovery as calc,
 )
 from ml_peg.calcs.bulk_crystal.materials_discovery import prepare_inputs
+from ml_peg.calcs.utils.run_log import start_run
+
+
+@pytest.mark.parametrize("module", [calc, analysis])
+def test_discovery_suite(module):
+    """The calculation and its analysis must both run in the discovery suite."""
+    assert any(
+        mark.name == "test_suite" and "matbench-discovery" in mark.args
+        for mark in module.test_materials_discovery.pytestmark
+    )
 
 
 def test_discovery_metrics() -> None:
@@ -31,13 +43,18 @@ def test_discovery_metrics() -> None:
     e_hull_pred = np.array([0.0, 0.01, -0.01, 0.1, 0.2, np.nan, 0.3, 0.4])
     # 3 stable: 1 true positive, 1 false negative, 1 failed; and 1 false positive
     metrics = analysis.discovery_metrics(e_hull_ref, e_hull_pred)
-    assert metrics.keys() == analysis.DEFAULT_THRESHOLDS.keys()
+    assert analysis.DEFAULT_WEIGHTS == {
+        "Stability F1": 1,
+        "DAF": 0,
+        "Energy above hull MAE": 1,
+        "Failed relaxations": 1,
+    }
     precision, recall = 1 / 2, 1 / 3
     assert metrics == pytest.approx(
         {
             "Stability F1": 2 * precision * recall / (precision + recall),
             "DAF": precision / (3 / 8),
-            "Energy above hull MAE": 1000 * 0.05 / 7,
+            "Energy above hull MAE": 1000 * (0.05 + 5) / 8,
             "Failed relaxations": 100 / 8,
         }
     )
@@ -49,6 +66,7 @@ def test_discovery_metrics() -> None:
 
     metrics = analysis.discovery_metrics(e_hull_ref, np.full(8, np.nan))
     assert metrics.pop("Failed relaxations") == 100
+    assert metrics.pop("Energy above hull MAE") == 5000
     assert np.isnan(list(metrics.values())).all()
 
 
@@ -63,16 +81,29 @@ def test_remove_element_offsets() -> None:
     # All of one sign, so that they shift the first fit but not the second
     model_errors[4:64] = 50.0
     errors = model_errors + fractions @ offsets
-    residuals = analysis.remove_element_offsets(errors, fractions)
+    residuals, n_failed = analysis.remove_element_offsets(errors, fractions)
+    assert residuals is not None and n_failed == 63
     failed = np.isnan(residuals)
     assert np.flatnonzero(failed).tolist() == [0, 1, 3, *range(4, 64)]
     # The offsets also fit some of the noise
-    np.testing.assert_allclose(residuals[~failed], model_errors[~failed], atol=0.01)
+    np.testing.assert_allclose(
+        residuals[~failed], model_errors[~failed], rtol=0, atol=0.01
+    )
 
     # Too few structures would be fitted exactly
     errors = rng.normal(size=200)
     errors[30:] = np.nan
-    assert np.isnan(analysis.remove_element_offsets(errors, fractions)).all()
+    assert analysis.remove_element_offsets(errors, fractions) == (None, 170)
+
+
+def test_offset_fit_boundaries():
+    """Keep the exact error cutoff and ignore elements present only in failed runs."""
+    errors = np.array([3.0] * 11 + [-2.0, 8.0, 8.001, np.nan])
+    fractions = np.eye(2)[[0] * 14 + [1]]
+    residuals, n_failed = analysis.remove_element_offsets(errors, fractions)
+    assert n_failed == 2
+    np.testing.assert_equal(residuals, [0.0] * 11 + [-5.0, 5.0, np.nan, np.nan])
+    assert errors[13] == 8.001
 
 
 class MockModel:
@@ -123,14 +154,26 @@ def test_calc_resumes(
     monkeypatch.setattr(
         calc, "relax", lambda atoms: relaxed.append(str(atoms.symbols)) or relax(atoms)
     )
+
     # Interrupted while writing the second structure or the last number of the first, or
     # with other inputs since
-    partial = out_dir / "structures.partial.extxyz"
+    def interrupt(atoms):
+        if atoms.symbols[0] == "Cu":
+            return relax(atoms)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(calc, "relax", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            calc.test_materials_discovery(("model", MockModel()))
+    (partial,) = out_dir.glob(".structures-*.extxyz")
+    assert (out_dir / "structures.extxyz").read_text() == complete
     first = "".join(complete.splitlines(keepends=True)[:6])
     for text, expected in (
         (complete[: complete.index("Fe ") + 5], ["Fe", "Ag"]),
         (first[:-3], ["Cu4", "Fe", "Ag"]),
         (complete.replace("mat_id=a", "mat_id=z"), ["Cu4", "Fe", "Ag"]),
+        (complete.replace("mlip_energy=", "unexpected="), ["Cu4", "Fe", "Ag"]),
     ):
         partial.write_text(text)
         relaxed.clear()
@@ -138,62 +181,58 @@ def test_calc_resumes(
         assert relaxed == expected
         assert (out_dir / "structures.extxyz").read_text() == complete
 
-
-class MockCalculator(Calculator):
-    """Calculator returning zeros, except for one property."""
-
-    implemented_properties = ("energy", "forces", "stress")
-
-    def __init__(self, prop: str, value: float) -> None:
-        """
-        Set up the calculator.
-
-        Parameters
-        ----------
-        prop
-            Property that is not zero.
-        value
-            Value of the property.
-        """
-        super().__init__()
-        self.prop, self.value = prop, value
-        self.n_calls = 0
-
-    def calculate(self, atoms=None, properties=None, system_changes=all_changes):
-        """Set zero results, with one property changed."""
-        super().calculate(atoms, properties, system_changes)
-        self.n_calls += 1
-        self.results = {
-            "energy": 0.0,
-            "forces": np.zeros((len(atoms), 3)),
-            "stress": np.zeros(6),
-        }
-        self.results[self.prop] = self.results[self.prop] + self.value
+    # A new reference with the same IDs must not reuse old relaxations.
+    partial.write_text(first)
+    structures[0].info["e_above_hull"] = 0.123
+    write(tmp_path / "structures.extxyz", structures)
+    relaxed.clear()
+    calc.test_materials_discovery(("model", MockModel()))
+    assert relaxed == ["Cu4", "Fe", "Ag"]
+    assert read(out_dir / "structures.extxyz", index=0).info["e_above_hull"] == 0.123
 
 
 @pytest.mark.parametrize(
-    ("prop", "value", "finite", "converged", "n_calls"),
+    ("prop", "value", "calls"),
     [
-        ("energy", 1.0, True, True, 1),
-        ("energy", np.inf, False, True, 1),
-        ("forces", np.nan, False, False, 1),
-        ("stress", np.nan, False, False, 1),
-        # Never converges, so it stops after the last step
-        ("forces", 1.0, True, False, 501),
+        ("energy", 1.0, 1),
+        ("energy", np.inf, 1),
+        ("forces", np.nan, 1),
+        ("stress", np.nan, 1),
+        ("forces", 1.0, 501),
     ],
 )
-def test_relax(
-    prop: str, value: float, finite: bool, converged: bool, n_calls: int
-) -> None:
-    """Test that relaxations stop at non-finite forces and after 500 steps."""
-    atoms = bulk("Cu", "fcc", a=3.8, cubic=True)
-    atoms.calc = MockCalculator(prop, value)
-    energy, has_converged = calc.relax(atoms)
-    assert (np.isfinite(energy), has_converged) == (finite, converged)
-    assert atoms.calc.n_calls == n_calls
+def test_relax(prop, value, calls):
+    """Stop on the first invalid step but keep finite results at the step limit."""
+
+    class TestCalculator(Calculator):
+        implemented_properties = ("energy", "forces", "stress")
+        n_calls = 0
+
+        def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+            super().calculate(atoms, properties, system_changes)
+            self.n_calls += 1
+            self.results = {
+                "energy": 0.0,
+                "forces": np.zeros((len(atoms), 3)),
+                "stress": np.zeros(6),
+            }
+            if self.n_calls == 1 or np.isfinite(value):
+                self.results[prop] += value
+                # A nonfinite first energy would otherwise recover on the next step.
+                if prop == "energy" and not np.isfinite(value):
+                    self.results["forces"] += 1
+
+    atoms = bulk("Cu")
+    atoms.calc = TestCalculator()
+    if np.isfinite(value):
+        assert calc.relax(atoms) == (float(prop == "energy"), calls == 1)
+    else:
+        with pytest.raises(ValueError, match="Non-finite"):
+            calc.relax(atoms)
+    assert atoms.calc.n_calls == calls
 
 
-def test_hull_distances(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_evaluate_models(tmp_path, monkeypatch):
     """Test the hull distances of complete, unusable and missing outputs."""
     rng = np.random.default_rng(0)
     cells = [bulk("Cu"), bulk("NaCl", "rocksalt", a=5.6), bulk("Cu", cubic=True)]
@@ -201,53 +240,117 @@ def test_hull_distances(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     for idx in range(60):
         atoms = cells[idx % 3].copy()
         e_hull = rng.uniform(-0.1, 0.3)
-        atoms.info = {"mat_id": f"{idx}", "dft_energy": -8.0, "e_above_hull": e_hull}
+        atoms.info = {
+            "mat_id": f"wbm-{idx}",
+            "dft_energy": -8.0,
+            "e_above_hull": e_hull,
+        }
         structures.append(atoms.copy())
         # An offset of 1 eV for Cu, and an error of 0.04 eV/atom in one structure
         n_cu = (atoms.symbols == "Cu").sum()
         error = 0.04 * len(atoms) if idx == 2 else 0
         atoms.info["mlip_energy"] = -8.0 + n_cu + error
         outputs.append(atoms)
-    for name, images in {
-        "mock": structures,
+    wrong = outputs[0].copy()
+    wrong.info["dft_energy"] = 0
+    sparse = [atoms.copy() for atoms in outputs]
+    for atoms in sparse[6:]:
+        atoms.info["mlip_energy"] = np.nan
+    runs = {
         "complete": outputs,
         "shuffled": outputs[::-1],
         "truncated": outputs,
         "earlier_inputs": outputs[1:],
-    }.items():
+        "mismatched": [wrong, *outputs[1:]],
+        "duplicate": [*outputs, outputs[0]],
+        "interrupted": outputs,
+        "sparse": sparse,
+    }
+    for name, images in {"mock": structures, **runs}.items():
         (tmp_path / name).mkdir()
         write(tmp_path / name / "structures.extxyz", images)
     path = tmp_path / "truncated" / "structures.extxyz"
     path.write_text(path.read_text()[:-20])
+    start_run(tmp_path, "interrupted", "bulk_crystal/materials_discovery")
     monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
-    monkeypatch.setattr(
-        analysis,
-        "MODELS",
-        ["complete", "shuffled", "truncated", "earlier_inputs", "not_run"],
-    )
+    monkeypatch.setattr(analysis, "OUT_PATH", tmp_path / "data")
+    monkeypatch.setattr(analysis, "N_STRUCTURES", len(structures))
+    monkeypatch.setattr(analysis, "MODELS", [*runs, "not_run"])
 
     with pytest.warns(UserWarning, match="Skipping incomplete outputs") as warnings:
-        results = analysis.hull_distances.__wrapped__()
-    assert len(warnings) == 2
-    assert results.keys() == {"complete", "shuffled"}
-    expected = np.zeros(60)
-    expected[2] = 0.04
-    for e_hull_ref, e_hull_pred in results.values():
-        np.testing.assert_allclose(
-            e_hull_ref, [atoms.info["e_above_hull"] for atoms in structures], atol=1e-7
-        )
-        np.testing.assert_allclose(e_hull_pred - e_hull_ref, expected, atol=1e-7)
+        scores, plots = analysis.evaluate_models()
+    assert len(warnings) == 4
+    assert scores.pop("sparse") == {"Failed relaxations": 90}
+    assert plots.keys() == scores.keys() == {"complete", "shuffled"}
+    assert scores["complete"] == scores["shuffled"]
+    ref = np.array([atoms.info["e_above_hull"] for atoms in structures]) * 1000
+    expected = ref.copy()
+    expected[2] += 40
+    for plot in plots.values():
+        np.testing.assert_equal(plot["ref"], ref)
+        np.testing.assert_allclose(plot["pred"], expected, rtol=0, atol=1e-11)
+        assert plot["point_meta"]["mat_id"] == [
+            atoms.info["mat_id"] for atoms in structures
+        ]
+
+    write(tmp_path / "mock/structures.extxyz", structures[:-1])
+    with pytest.raises(pytest.skip.Exception, match="distinct structures"):
+        analysis.evaluate_models()
+    start_run(tmp_path, "mock", "bulk_crystal/materials_discovery")
+    with pytest.raises(pytest.skip.Exception, match="incomplete"):
+        analysis.evaluate_models()
+
+
+def test_discovery_plot(tmp_path, monkeypatch):
+    """Read the combined plot once and send each metric to the clicked model."""
+    monkeypatch.setattr(app, "DATA_PATH", tmp_path)
+    path = tmp_path / "figure_e_hull_density.json"
+    path.touch()
+    models = ["first", "second", "stale"]
+    reads = []
+
+    def read_json(filename):
+        reads.append(filename)
+        return {
+            "data": [{"name": name} for name in [None, *models]],
+            "layout": {"meta": {"models": models}},
+        }
+
+    monkeypatch.setattr(app, "read_json", read_json)
+    captured = {}
+    monkeypatch.setattr(
+        app, "plot_from_table_cell", lambda **kwargs: captured.update(kwargs)
+    )
+    rows = [
+        {"id": model, "Stability F1": score}
+        for model, score in zip(models, [0.8, 0, "NaN"], strict=True)
+    ]
+    page = SimpleNamespace(
+        table_id="test", metrics=analysis.DEFAULT_THRESHOLDS, original_data=rows
+    )
+    app.MaterialsDiscoveryApp.register_callbacks(page)
+    assert reads == [path]
+    assert captured["cell_to_plot"].keys() == {"first", "second"}
+    for model in captured["cell_to_plot"]:
+        plots = captured["cell_to_plot"][model]
+        assert plots.keys() == page.metrics.keys()
+        assert plots["Failed relaxations"].figure["data"] == [
+            {"name": name, "visible": True, "showlegend": False}
+            for name in [None, model]
+        ]
 
 
 def test_build_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test the columns used and the sampling of the input structures."""
     monkeypatch.setattr(prepare_inputs, "N_STRUCTURES", 10)
-    n_total = 50
-    # 2 in 5 of the 40 unique prototypes are stable, and 30 of them have no Yb
+    n_total = 42
+    # Excluding two stable DFT suspects changes the stable fraction from 10/22 to 8/20.
     summary = pd.DataFrame(
         {
             "material_id": [f"wbm-{idx}" for idx in range(n_total)[::-1]],
-            "formula": ["Yb1 O1" if idx < 20 else "Y1 B1" for idx in range(n_total)],
+            "formula": [
+                "Yb1 O1" if 10 <= idx < 20 else "Y1 B1" for idx in range(n_total)
+            ],
             "unique_prototype": [idx >= 10 for idx in range(n_total)],
             "uncorrected_energy_from_cse": np.arange(n_total) / 10,
             "uncorrected_energy": 100.0,
@@ -257,6 +360,12 @@ def test_build_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             "e_above_hull_wbm": 100.0,
         }
     )
+    audit = pd.Series(
+        ["A_spin_quench_sp", "B_dft_suspect_relax_path"]
+        + ["C_mlip_relax_failure", "D_mixed_sign"] * 10,
+        index=summary["material_id"].iloc[20:],
+        name="bucket",
+    )
     atoms_file = io.BytesIO()
     with zipfile.ZipFile(atoms_file, "w") as zip_file:
         for mat_id in summary["material_id"]:
@@ -264,8 +373,9 @@ def test_build_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             write(extxyz, bulk("Cu"), format="extxyz")
             zip_file.writestr(f"{mat_id}.extxyz", extxyz.getvalue())
     files = {
-        prepare_inputs.SUMMARY_FILE: gzip.compress(summary.to_csv().encode()),
-        prepare_inputs.INITIAL_ATOMS_FILE: atoms_file.getvalue(),
+        prepare_inputs.SUMMARY_URL: gzip.compress(summary.to_csv(index=False).encode()),
+        prepare_inputs.AUDIT_URL: gzip.compress(audit.to_csv().encode()),
+        prepare_inputs.INITIAL_ATOMS_URL: atoms_file.getvalue(),
     }
     monkeypatch.setattr(prepare_inputs, "download", files.__getitem__)
 
@@ -275,12 +385,18 @@ def test_build_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     infos = pd.DataFrame([atoms.info for atoms in structures]).set_index("mat_id")
     rows = summary.set_index("material_id").loc[infos.index]
     assert len(infos) == 10
+    assert set(audit.loc[infos.index]) == {"C_mlip_relax_failure", "D_mixed_sign"}
     assert rows["unique_prototype"].all()
     assert (rows["formula"] == "Y1 B1").all()
     assert rows.index.is_unique
     assert rows["uncorrected_energy_from_cse"].is_monotonic_increasing
     assert (infos["e_above_hull"] <= 0).sum() == 4
-    np.testing.assert_allclose(infos["dft_energy"], rows["uncorrected_energy_from_cse"])
-    np.testing.assert_allclose(
-        infos["e_above_hull"], rows[prepare_inputs.E_HULL_COLUMN]
+    summary.loc[22, prepare_inputs.E_HULL_COLUMN] = np.nan
+    with pytest.raises(ValueError, match="finite reference energies"):
+        prepare_inputs.select_entries(summary.set_index("material_id"), audit)
+    np.testing.assert_equal(
+        infos["dft_energy"].values, rows["uncorrected_energy_from_cse"].values
+    )
+    np.testing.assert_equal(
+        infos["e_above_hull"].values, rows[prepare_inputs.E_HULL_COLUMN].values
     )

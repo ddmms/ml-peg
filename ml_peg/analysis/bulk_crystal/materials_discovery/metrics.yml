@@ -1,5 +1,5 @@
 # Stability F1: 15% of the sample is stable, so classifying all as stable gives 0.26;
-# bad is set clearly above it. DAF: good is close to the maximum of 6.7, reached by
+# bad is set clearly above it. DAF: good is close to the maximum of 6.57, reached by
 # a perfect classifier, and bad is random selection. It ranks models almost like the
 # F1 score, so it is not scored. Energy above hull MAE: good is below the DFT median
 # energy above the hull of known inorganic crystals (15 meV/atom); bad approaches its
@@ -24,11 +24,11 @@ metrics:
     good: 10.0
     bad: 50.0
     unit: meV/atom
-    tooltip: "Mean absolute error in the energy above the Materials Project hull of the relaxed structures, after removing one energy offset per element and excluding failed relaxations"
+    tooltip: "Mean absolute error above the Materials Project hull after fitting one offset per element. Each failed relaxation contributes 5 eV/atom to the error before averaging"
     level_of_theory: PBE
   Failed relaxations:
     good: 0.0
     bad: 10.0
     unit: "%"
-    tooltip: "Share of structures whose relaxation failed, including energy errors above 5 eV/atom after removing the energy offsets. Failures count as unstable and are left out of the MAE"
+    tooltip: "Share of failed relaxations, including energy errors above 5 eV/atom after fitting elemental offsets. Failures count as unstable. Reaching the step limit with a finite result is allowed"
     level_of_theory: PBE

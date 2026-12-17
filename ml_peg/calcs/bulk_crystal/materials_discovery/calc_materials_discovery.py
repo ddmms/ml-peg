@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
+from hashlib import file_digest
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -16,12 +16,14 @@ import numpy as np
 import pytest
 from tqdm import tqdm
 
+from ml_peg.calcs.utils.run_log import model_config
 from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
+CALC_VERSION = 1
 
 # Default relaxation settings of Matbench Discovery
 FMAX = 0.05  # eV/Å
@@ -58,21 +60,30 @@ def relax(atoms: Atoms) -> tuple[float, bool]:
     Returns
     -------
     tuple[float, bool]
-        Energy of the relaxed structure (eV), ``nan`` if the model gave a non-finite
-        energy, force or stress, and whether the relaxation converged.
+        Final energy (eV) and whether the relaxation converged.
+
+    Raises
+    ------
+    ValueError
+        If the model gives non-finite energy, forces or stress at any step.
     """
     optimizer = FIRE(FrechetCellFilter(atoms), logfile=None)
-    for converged in optimizer.irun(fmax=FMAX, steps=MAX_STEPS):  # noqa: B007
-        # Stop here instead of running all remaining steps on nan positions
-        if not np.isfinite(np.append(atoms.get_forces(), atoms.get_stress())).all():
-            return np.nan, False
-    energy = atoms.get_potential_energy()
-    return (float(energy) if np.isfinite(energy) else np.nan), bool(converged)
+    for converged in optimizer.irun(fmax=FMAX, steps=MAX_STEPS):
+        energy = atoms.get_potential_energy()
+        if not (
+            np.isfinite(energy)
+            and np.isfinite(atoms.get_forces()).all()
+            and np.isfinite(atoms.get_stress()).all()
+        ):
+            raise ValueError("Non-finite energy, forces or stress")
+        if converged:
+            break
+    return float(energy), bool(converged)
 
 
-def load_relaxed(path: Path, structures: list[Atoms]) -> list[Atoms]:
+def resume_index(path: Path, structures: list[Atoms]) -> int:
     """
-    Load the structures relaxed by an interrupted run.
+    Keep the complete prefix of an interrupted run.
 
     Parameters
     ----------
@@ -83,21 +94,32 @@ def load_relaxed(path: Path, structures: list[Atoms]) -> list[Atoms]:
 
     Returns
     -------
-    list[Atoms]
-        Relaxed structures, without one that was only partly written. Empty if they
-        are not the first of ``structures``, which have then changed since.
+    int
+        Index of the first structure still to relax.
     """
-    relaxed = []
-    if path.exists():
-        # Without a partly written last line, which might still be valid
-        text = path.read_text()
-        text = text[: text.rfind("\n") + 1]
-        # ASE raises many types of errors for a partly written structure
-        with suppress(Exception):
-            for atoms in iread(StringIO(text), index=":", format="extxyz"):
-                relaxed.append(atoms)
-    mat_ids = [atoms.info["mat_id"] for atoms in structures[: len(relaxed)]]
-    return relaxed if [atoms.info["mat_id"] for atoms in relaxed] == mat_ids else []
+    if not path.is_file():
+        return 0
+    # Even a truncated coordinate can parse as a number. Drop any unfinished line.
+    text = path.read_text()
+    stream = StringIO(text[: text.rfind("\n") + 1])
+    complete = []
+    try:
+        for atoms in iread(stream, index=":", format="extxyz"):
+            expected = structures[len(complete)]
+            if (
+                atoms.info["mat_id"] != expected.info["mat_id"]
+                or "mlip_energy" not in atoms.info
+                or "converged" not in atoms.info
+            ):
+                break
+            complete.append(atoms)
+    except Exception as exc:
+        warn(f"Discarding incomplete checkpoint tail in {path}: {exc}", stacklevel=2)
+    # A second interruption during recovery must not destroy the original checkpoint.
+    recovered = path.with_suffix(".recovering.extxyz")
+    write(recovered, complete)
+    recovered.replace(path)
+    return len(complete)
 
 
 @pytest.mark.slow
@@ -114,20 +136,25 @@ def test_materials_discovery(mlip: tuple[str, Any]) -> None:
     """
     model_name, model = mlip
     calc = model.get_calculator(precision="high")
-    structures = read(get_data_path() / "structures.extxyz", index=":")
+    inputs = get_data_path() / "structures.extxyz"
+    structures = read(inputs, index=":")
 
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
 
-    # Saved after every relaxation, so that an interrupted run resumes where it stopped
-    partial_path = write_dir / "structures.partial.extxyz"
-    relaxed = load_relaxed(partial_path, structures)
-    write(partial_path, relaxed)
+    # Hide checkpoints from the run log and never reuse a different protocol or input.
+    with inputs.open("rb") as file:
+        digest = file_digest(file, "sha256")
+    digest.update(str(model_config(model_name)["config_sha256"]).encode())
+    partial_path = (
+        write_dir / f".structures-v{CALC_VERSION}-{digest.hexdigest()[:16]}.extxyz"
+    )
+    start = resume_index(partial_path, structures)
 
     for atoms in tqdm(
-        structures[len(relaxed) :],
+        structures[start:],
         desc=model_name,
-        initial=len(relaxed),
+        initial=start,
         total=len(structures),
     ):
         atoms.info.update({"charge": 0, "spin": 1})

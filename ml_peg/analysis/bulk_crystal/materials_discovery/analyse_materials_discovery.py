@@ -6,16 +6,18 @@ from pathlib import Path
 from warnings import warn
 
 from ase import Atoms
-from ase.io import read
+from ase.io import iread, read
 import numpy as np
 import pytest
-from sklearn.linear_model import QuantileRegressor
+from scipy.optimize import linprog
 from sklearn.metrics import f1_score, precision_score
 
 from ml_peg.analysis.utils.decorators import build_table, plot_density_scatter
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
+from ml_peg.analysis.utils.utils import dump_json, load_metrics_config
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.calcs.bulk_crystal.materials_discovery.prepare_inputs import N_STRUCTURES
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -35,24 +37,7 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 )
 
 
-def load_reference() -> list[Atoms]:
-    """
-    Get the unrelaxed structures and PBE reference from the mock calculation outputs.
-
-    The mock outputs hold every structure, independently of the outputs of the models.
-
-    Returns
-    -------
-    list[Atoms]
-        Structures, with ``mat_id``, ``dft_energy`` and ``e_above_hull`` in ``info``.
-    """
-    path = CALC_PATH / "mock" / "structures.extxyz"
-    if not path.exists():
-        pytest.skip(f"Mock calculation outputs not found: {path}")
-    return read(path, index=":")
-
-
-def load_energies(model_name: str, mat_ids: list[str]) -> np.ndarray | None:
+def load_energies(model_name: str, reference: dict[str, Atoms]) -> np.ndarray | None:
     """
     Get the energies of the structures relaxed by a model.
 
@@ -60,8 +45,8 @@ def load_energies(model_name: str, mat_ids: list[str]) -> np.ndarray | None:
     ----------
     model_name
         Name of the model.
-    mat_ids
-        Structures to get the energies of.
+    reference
+        Benchmark inputs by WBM ID, in sample order.
 
     Returns
     -------
@@ -70,14 +55,22 @@ def load_energies(model_name: str, mat_ids: list[str]) -> np.ndarray | None:
         ``None`` if the model was not run or its outputs are not readable or complete.
     """
     path = CALC_PATH / model_name / "structures.extxyz"
-    if not path.exists():
+    if not path.is_file():
         return None
     try:
-        energies = {
-            atoms.info["mat_id"]: atoms.info["mlip_energy"]
-            for atoms in read(path, index=":")
-        }
-        return np.array([energies[mat_id] for mat_id in mat_ids])
+        energies = {}
+        for atoms in iread(path, index=":"):
+            mat_id = atoms.info["mat_id"]
+            if mat_id in energies:
+                raise ValueError(f"Duplicate structure {mat_id}")
+            ref = reference[mat_id]
+            if not np.array_equal(atoms.numbers, ref.numbers) or any(
+                atoms.info[key] != ref.info[key]
+                for key in ("dft_energy", "e_above_hull")
+            ):
+                raise ValueError(f"Mismatched benchmark inputs for {mat_id}")
+            energies[mat_id] = atoms.info["mlip_energy"]
+        return np.array([energies[mat_id] for mat_id in reference], dtype=float)
     # ASE raises many types of errors for truncated files, and structures are missing in
     # the outputs of earlier inputs
     except Exception as exc:
@@ -85,7 +78,9 @@ def load_energies(model_name: str, mat_ids: list[str]) -> np.ndarray | None:
         return None
 
 
-def remove_element_offsets(errors: np.ndarray, fractions: np.ndarray) -> np.ndarray:
+def remove_element_offsets(
+    errors: np.ndarray, fractions: np.ndarray
+) -> tuple[np.ndarray | None, int]:
     """
     Remove the energy offset of each element from the energy errors of a model.
 
@@ -104,24 +99,31 @@ def remove_element_offsets(errors: np.ndarray, fractions: np.ndarray) -> np.ndar
 
     Returns
     -------
-    np.ndarray
-        Errors without the offsets (eV/atom), ``nan`` where the relaxation failed or
-        the error is above ``MAX_ERROR``. All ``nan`` if there are too few structures
-        left to fit the offsets.
+    tuple[np.ndarray | None, int]
+        Corrected errors in eV/atom (NaN for failures) and failure count. If too
+        few structures remain to fit offsets, only the failure count is known.
     """
     # The fit fails for astronomical errors, which some models give
     errors = np.where(np.abs(errors) < 1e10, errors, np.nan)
-    regressor = QuantileRegressor(quantile=0.5, alpha=0, fit_intercept=False)
-    # The second fit leaves out the structures with errors above MAX_ERROR in the first
+    # Solve the dual of least absolute deviations. One equality per element
+    # instead of per structure. Its shadow prices are the fitted offsets.
     for _ in range(2):
-        fitted = np.isfinite(errors)
-        n_elements = fractions[fitted].any(axis=0).sum()
-        if fitted.sum() <= MIN_STRUCTURES_PER_OFFSET * n_elements:
-            return np.full_like(errors, np.nan)
-        regressor.fit(fractions[fitted], errors[fitted])
-        residuals = errors - regressor.predict(fractions)
-        errors[np.abs(residuals) > MAX_ERROR] = np.nan
-    return errors - regressor.predict(fractions)
+        valid = np.isfinite(errors)
+        design = fractions[valid]
+        if len(design) <= MIN_STRUCTURES_PER_OFFSET * design.any(axis=0).sum():
+            return None, len(errors) - len(design)
+        fit = linprog(
+            errors[valid], A_eq=design.T, b_eq=np.zeros(design.shape[1]), bounds=(-1, 1)
+        )
+        if not fit.success:
+            raise RuntimeError(f"Element offset fit failed: {fit.message}")
+        residuals = errors - fractions @ fit.eqlin.marginals
+        outliers = np.abs(residuals) > MAX_ERROR
+        if not outliers.any():
+            break
+        # Refit once without the outliers. Never reintroduce a failed structure.
+        errors[outliers] = residuals[outliers] = np.nan
+    return residuals, int(np.isnan(residuals).sum())
 
 
 def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
@@ -129,7 +131,7 @@ def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
     Get the stability classification and regression metrics.
 
     Materials on or below the hull are stable. Failed relaxations count as
-    predicted unstable and are left out of the MAE.
+    predicted unstable and contribute MAX_ERROR to the MAE.
 
     Parameters
     ----------
@@ -143,137 +145,135 @@ def discovery_metrics(e_hull_ref: np.ndarray, e_hull_pred: np.ndarray) -> dict:
     dict
         F1 score and discovery acceleration factor (DAF) of the stable class, MAE
         of the energy above the hull (meV/atom) and share of failed relaxations (%).
-        All but the last are ``nan`` if every relaxation failed.
+        F1 and DAF are undefined without a usable offset fit.
     """
-    failed = np.isnan(e_hull_pred)
+    failed = ~np.isfinite(e_hull_pred)
     metrics = dict.fromkeys(DEFAULT_THRESHOLDS, np.nan)
     metrics["Failed relaxations"] = float(100 * failed.mean())
+    errors = np.where(failed, MAX_ERROR, np.abs(e_hull_pred - e_hull_ref))
+    metrics["Energy above hull MAE"] = float(1000 * errors.mean())
     if failed.all():
         return metrics
     stable_ref = e_hull_ref <= 0
-    stable_pred = e_hull_pred <= 0
+    stable_pred = ~failed & (e_hull_pred <= 0)
     precision = precision_score(stable_ref, stable_pred, zero_division=np.nan)
     metrics["Stability F1"] = float(f1_score(stable_ref, stable_pred, zero_division=0))
-    metrics["DAF"] = float(precision / stable_ref.mean())
-    metrics["Energy above hull MAE"] = float(
-        1000 * np.nanmean(np.abs(e_hull_pred - e_hull_ref))
+    metrics["DAF"] = (
+        float(precision / stable_ref.mean()) if stable_ref.any() else np.nan
     )
     return metrics
 
 
-@pytest.fixture(scope="module")
-def hull_distances() -> dict[str, tuple[np.ndarray, np.ndarray]]:
+def evaluate_models() -> tuple[dict, dict]:
     """
-    Get the reference and predicted energies above the hull of all models run.
+    Shift each PBE hull distance by the model's energy error per atom.
 
-    The prediction shifts the PBE energy above the hull by the error of the model
-    energy of the relaxed structure, so the hull and the energy corrections of the
-    reference apply to both.
+    This keeps the MP hull and energy corrections fixed for every model.
 
     Returns
     -------
-    dict[str, tuple[np.ndarray, np.ndarray]]
-        Reference and predicted energies above the hull (eV/atom) of each model, with
-        ``nan`` where the relaxation failed.
+    tuple[dict, dict]
+        Model scores and parity-plot samples, both keyed by model.
     """
-    structures = load_reference()
+    path = reference_path(CALC_PATH) / "structures.extxyz"
+    if not path.is_file():
+        pytest.skip(f"Missing {path}. Run the mock calculation first.")
+    structures = read(path, index=":")
     mat_ids = [atoms.info["mat_id"] for atoms in structures]
+    reference = dict(zip(mat_ids, structures, strict=True))
+    if len(reference) != N_STRUCTURES or len(structures) != N_STRUCTURES:
+        pytest.skip(
+            f"Expected {N_STRUCTURES} distinct structures in {path}. Rerun mock."
+        )
     n_atoms = np.array([len(atoms) for atoms in structures])
     e_dft = np.array([atoms.info["dft_energy"] for atoms in structures])
-    e_hull_ref = np.array([atoms.info["e_above_hull"] for atoms in structures])
+    ref = np.array([atoms.info["e_above_hull"] for atoms in structures])
+    if not np.isfinite([e_dft, ref]).all():
+        pytest.skip(f"Non-finite reference energies in {path}. Rerun mock.")
+    elements = [sorted(set(atoms.get_chemical_symbols())) for atoms in structures]
+    dump_json({"mat_id": mat_ids, "elements": elements}, OUT_PATH / "info.json")
     counts = np.array(
         [np.bincount(atoms.numbers, minlength=119) for atoms in structures]
     )
     fractions = counts[:, counts.any(axis=0)] / n_atoms[:, None]
 
-    results = {}
-    for model in MODELS:
-        if (e_model := load_energies(model, mat_ids)) is None:
+    scores, plots = {}, {}
+    for model in completed_models(CALC_PATH, MODELS):
+        energies = load_energies(model, reference)
+        if energies is None:
             continue
-        errors = remove_element_offsets((e_model - e_dft) / n_atoms, fractions)
-        results[model] = e_hull_ref, e_hull_ref + errors
-    return results
+        errors, failed = remove_element_offsets((energies - e_dft) / n_atoms, fractions)
+        if errors is None:
+            # An underdetermined fit is not a failure of every relaxation.
+            scores[model] = {"Failed relaxations": 100 * failed / len(ref)}
+            if failed == len(ref):
+                scores[model]["Energy above hull MAE"] = 1000 * MAX_ERROR
+            continue
+        pred = ref + errors
+        scores[model] = discovery_metrics(ref, pred)
+        plots[model] = {
+            "ref": 1000 * ref,
+            "pred": 1000 * pred,
+            "point_meta": {"mat_id": mat_ids},
+            "meta": {"failed": failed},
+        }
+    return scores, plots
 
 
-@pytest.fixture
 @build_table(
     filename=OUT_PATH / "materials_discovery_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
     weights=DEFAULT_WEIGHTS,
 )
-def metrics(
-    hull_distances: dict[str, tuple[np.ndarray, np.ndarray]],
-) -> dict[str, dict]:
+def metrics(scores: dict) -> dict[str, dict]:
     """
-    Get all materials-discovery metrics.
+    Group model scores by metric for the dashboard.
 
     Parameters
     ----------
-    hull_distances
-        Reference and predicted energies above the hull of each model.
+    scores
+        Available metrics by model.
 
     Returns
     -------
     dict[str, dict]
-        Metric values of each model, by metric name.
+        Per-model values for each metric.
     """
-    model_metrics = {
-        model: discovery_metrics(*values) for model, values in hull_distances.items()
-    }
     return {
-        name: {model: values[name] for model, values in model_metrics.items()}
+        name: {model: values.get(name) for model, values in scores.items()}
         for name in DEFAULT_THRESHOLDS
     }
 
 
-@pytest.fixture
 @plot_density_scatter(
     filename=OUT_PATH / "figure_e_hull_density.json",
     title="Energy above the hull",
     x_label="PBE energy above hull (meV/atom)",
     y_label="Predicted energy above hull (meV/atom)",
+    point_metadata={"mat_id": "WBM ID"},
+    annotation_metadata={"failed": "Failed relaxations"},
 )
-def e_hull_density(
-    hull_distances: dict[str, tuple[np.ndarray, np.ndarray]],
-) -> dict[str, dict]:
+def e_hull_density(plots: dict) -> dict:
     """
-    Get the density-scatter inputs for the energy above the hull.
+    Write one parity trace per model with fitted offsets.
 
     Parameters
     ----------
-    hull_distances
-        Reference and predicted energies above the hull of each model.
+    plots
+        Hull distances in meV/atom, WBM IDs and failure counts.
 
     Returns
     -------
-    dict[str, dict]
-        Reference and predicted values (meV/atom) of each model. The plot drops
-        failed relaxations.
+    dict
+        Per-model data for the density plot.
     """
-    return {
-        model: {"ref": 1000 * ref, "pred": 1000 * pred}
-        for model, (ref, pred) in hull_distances.items()
-    }
+    return plots
 
 
-def test_materials_discovery(
-    metrics: dict[str, dict], e_hull_density: dict[str, dict]
-) -> None:
-    """
-    Run the materials-discovery analysis.
-
-    Parameters
-    ----------
-    metrics
-        All metric names and values for all models.
-    e_hull_density
-        Density scatter of the energy above the hull (side effect only).
-    """
-    get_struct_info(
-        calc_path=CALC_PATH,
-        glob_pattern="structures.extxyz",
-        info_keys=["mat_id"],
-        write_structs=False,
-        out_path=OUT_PATH,
-    )
+@pytest.mark.test_suite("matbench-discovery")
+def test_materials_discovery() -> None:
+    """Score each model and write its parity plot."""
+    scores, plots = evaluate_models()
+    metrics(scores)
+    e_hull_density(plots)
