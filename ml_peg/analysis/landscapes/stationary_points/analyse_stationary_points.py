@@ -290,7 +290,8 @@ def _records(model_name: str, pattern: str) -> tuple[Atoms, ...] | None:
     -------
     tuple[ase.atoms.Atoms, ...] | None
         One record per reference structure; None if the model's run did not
-        complete, a record is missing or lacks a field, or a file cannot be read.
+        complete, a record is missing, lacks a field or holds an infinite value
+        in one, or a file cannot be read.
     """
     if model_name not in _completed():
         return None

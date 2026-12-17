@@ -150,12 +150,12 @@ converged, Saddles converged and Reaction modes present say how many such
 structures there are.
 
 Models whose run failed or was interrupted are not read: they score NaN, and
-the app reports why. A model whose outputs of one
-kind are incomplete -- a structure missing, a file that cannot be read, or a
-record without a field its metrics read -- scores NaN on every metric built on
-them, rather than being scored on the structures it has. The reference itself,
-the mock model's outputs, is read only once the mock's run completed at the
-current protocol, and must hold as many structures of each molecule as
+the app reports why. A model whose outputs of one kind are incomplete -- a
+structure missing, a file that cannot be read, or a record that lacks a field
+its metrics read or holds an infinite value in one -- scores NaN on every metric
+built on them, rather than being scored on the structures it has. The reference
+itself, the mock model's outputs, is read only once the mock's run completed at
+the current protocol, and must hold as many structures of each molecule as
 Landscape17 v3 (29 minima and 67 transition states in all), or the analysis
 stops; otherwise a model with the same gap as the reference would be scored on
 the rest.
@@ -235,12 +235,14 @@ The settings are fixed in ``calc_stationary_points.py``:
   a coordinate bound and reports convergence whatever force is left on it.
 * Transition states are refined by Sella (first order, internal coordinates)
   within 150 steps, until no atom has more than 1e-2 eV/Å of force left,
-  starting from the model's Hessian (central differences, 1e-3 Å steps). The
-  result counts only if the model's Hessian there makes it a first-order
-  saddle: with translations and rotations projected out, its lowest curvature
-  is below −1e-3 eV/Å², and any second negative one is at most a tenth of it.
-  A search is stopped if it brings two atoms within 0.7 Å of each other, or
-  would need more than 20 Hessians.
+  starting from the model's Hessian (central differences, 1e-3 Å steps). Sella
+  measures the forces projected onto its internal coordinates, which leave out
+  any net force or torque on the molecule, so the model's own forces must meet
+  the criterion too. The result counts only if the model's Hessian there makes
+  it a first-order saddle: with translations and rotations projected out, its
+  lowest curvature is below −1e-3 eV/Å², and any second negative one is at most
+  a tenth of it. A search is stopped if it brings two atoms within 0.7 Å of
+  each other, or would need more than 20 Hessians.
 * From each saddle, topsearch's steepest descent pushes off along the reaction
   mode both ways and minimises with the same L-BFGS-B to 1e-3 eV/Å, within a
   budget of 200 iterations that more than half of the descents use up. Its
@@ -259,16 +261,18 @@ The settings are fixed in ``calc_stationary_points.py``:
   it, such as mace-mp-0a (PBE), is compared as it is.
 
 A model error on a structure is warned about and recorded where it happened,
-and the run carries on with the rest. Once everything else is written, the run
-fails, so that ml-peg's run log records it: the analysis leaves the model out
-until it is rerun, and ``--skip-completed`` reruns it. An error is no result,
-so outputs read without a log still score NaN on the metrics it feeds: in a
-relaxation, Minima converged and the minima RMSDs; in a saddle search, Saddles
-converged, the saddle RMSDs and Connectivity preserved; in the descents from a
-saddle found, or their endpoints, Connectivity preserved alone, the saddle
-kept; in a single point, the energy or force metric that failed; in a Hessian,
-every Hessian metric. A relaxation or search that runs out of steps is the
-model's result, not an error, and still counts against it.
+and the run carries on with the rest. A NaN or infinite energy, force or
+Hessian from the model at a DFT geometry counts as an error too. Once
+everything else is written, the run fails, so that ml-peg's run log records it:
+the analysis leaves the model out until it is rerun, and ``--skip-completed``
+reruns it. An error is no result, so outputs read without a log still score NaN
+on the metrics it feeds: in a relaxation, Minima converged and the minima
+RMSDs; in a saddle search, Saddles converged, the saddle RMSDs and Connectivity
+preserved; in the descents from a saddle found, or their endpoints,
+Connectivity preserved alone, the saddle kept; in a single point, the energy or
+force metric that failed; in a Hessian, every Hessian metric. A relaxation or
+search that runs out of steps is the model's result, not an error, and still
+counts against it.
 
 Benchmark speed
 ---------------

@@ -621,6 +621,39 @@ def test_a_record_without_a_field_its_metrics_read_voids_the_records() -> None:
     assert complete_records({"a_min00": complete}, ["a_min00"], "model", ("drift",))
 
 
+def test_an_infinite_value_its_metrics_read_voids_the_records(tmp_path: Path) -> None:
+    """
+    One infinite force component leaves that model's records missing, not raising.
+
+    The shared RMSE raises on an infinite value, which would stop the analysis
+    for every model. NaN stays allowed: it is how a failure is recorded.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    points = []
+    for label, broken in (("min00", False), ("min01", True)):
+        atoms = Atoms("H2", positions=[[0, 0, 0], [0, 0, 0.74]])
+        atoms.info.update(molecule="a", label=label, mlip_energy_ev=-1.0)
+        forces = np.zeros((2, 3))
+        forces[0, 0] = np.inf if broken else np.nan
+        atoms.arrays["mlip_forces"] = forces
+        points.append(atoms)
+    write(tmp_path / "a_points.extxyz", points)
+    found = read_by_id(tmp_path, "*_points.extxyz")
+    required = ("mlip_energy_ev", "mlip_forces")
+
+    with pytest.warns(UserWarning, match="a_min01 has an infinite mlip_forces"):
+        assert (
+            complete_records(found, ["a_min00", "a_min01"], "model", required) is None
+        )
+    assert complete_records(
+        {"a_min00": found["a_min00"]}, ["a_min00"], "model", required
+    )
+
+
 def test_a_required_array_counts_as_present() -> None:
     """Forces are stored per atom, as an array rather than in the info."""
     atoms = Atoms("H")

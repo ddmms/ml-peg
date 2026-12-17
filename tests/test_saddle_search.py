@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 import hashlib
 import os
 from pathlib import Path
@@ -524,6 +524,8 @@ def test_sella_starts_from_the_models_own_hessian(
         ),
         # Converged, but on a minimum.
         (LJ5_SADDLE, [LJ5_MINIMUM], True, False, "not_first_order", 1),
+        # Converged, as Sella sees it, where the model still pushes on the atoms.
+        (LJ5_SADDLE, [1.02 * LJ5_SADDLE], True, False, "force", 1),
         # A Hessian on every step, until the budget of 3 here is spent.
         (LJ5_SADDLE, [LJ5_SADDLE], False, True, "hessians", 3),
     ],
@@ -725,6 +727,70 @@ def _search_out_of_hessians() -> None:
     assert (search.failure, search.n_hessians) == ("hessians", 1)
     assert search.n_steps >= 1
     np.testing.assert_allclose(search.end, evaluated[-1].flatten())
+
+
+def test_a_saddle_the_model_still_pushes_on_is_refused() -> None:
+    """
+    Real Sella converges on its own forces, so the model's are checked as well.
+
+    Sella projects the forces onto its internal coordinates, which leaves out
+    any net force or torque on the molecule. With every atom pulled alike by
+    twice the force criterion, as a model that predicts forces directly can,
+    it converges on the pentamer's saddle with every atom still pulled, and the
+    search must not accept that.
+    """
+    calc._run_in_fresh_process(_search_while_pulled)
+    assert "sella" not in sys.modules
+
+
+def _search_while_pulled() -> None:
+    """Search with every atom pulled by twice the force criterion; check the end."""
+    pulled = _Pulled(2 * calc.TS_CONV_CRIT, on=range(len(SYMBOLS)))
+    potential = calc._AseCalculatorPotential(SYMBOLS, pulled)
+    rng = np.random.default_rng(0)
+    start = LJ5_SADDLE + rng.normal(scale=0.02, size=LJ5_SADDLE.shape)
+    search = _search(potential)
+
+    result = search.run(_coords(start))
+    assert search.failure == "force"
+    assert result == FAILED
+    # Sella stopped of its own accord, on the saddle of the pentamer alone.
+    assert search.n_steps < calc.TS_STEPS
+    end = Atoms(SYMBOLS, search.end.reshape(-1, 3))
+    end.calc = LennardJones(sigma=1.0, epsilon=1.0, rc=10.0)
+    assert np.linalg.norm(end.get_forces(), axis=1).max() < calc.TS_CONV_CRIT
+
+
+class _NonFinite(LennardJones):
+    """
+    The pentamer's calculator, giving an infinite value for some properties.
+
+    One force component, or the energy, as a model might at a geometry it
+    cannot handle.
+
+    Parameters
+    ----------
+    broken
+        The properties it gives an infinite value for.
+    """
+
+    def __init__(self, broken: tuple[str, ...] = ("energy", "forces")) -> None:
+        """Set what to break."""
+        super().__init__(sigma=1.0, epsilon=1.0, rc=10.0)
+        self.broken = broken
+
+    def get_property(
+        self, name: str, atoms: Atoms | None = None, allow_calculation: bool = True
+    ) -> object:
+        """Get a property, as ASE does, infinite if this one is broken."""
+        value = super().get_property(name, atoms, allow_calculation)
+        if name not in self.broken:
+            return value
+        if name == "forces":
+            value = np.array(value, dtype=float)
+            value[0, 0] = np.inf
+            return value
+        return np.inf
 
 
 def test_failed_guesses_are_kept_with_where_sella_stopped(
@@ -1196,19 +1262,22 @@ def _linear_argon_trimer() -> np.ndarray:
 
 class _Pulled(LennardJones):
     """
-    The pentamer's calculator, plus a constant force on its first atom along x.
+    The pentamer's calculator, plus a constant force along x on some atoms.
 
     Parameters
     ----------
     pull
-        The force, in eV/A: past the bipyramid's hold on the atom, it has no
-        minimum short of the coordinate bound.
+        The force on each, in eV/A: on the first atom alone, past the
+        bipyramid's hold on it, it has no minimum short of the coordinate bound.
+    on
+        The atoms pulled. Every atom pulled alike is a net force on the
+        molecule, which a model that predicts forces directly can leave.
     """
 
-    def __init__(self, pull: float) -> None:
+    def __init__(self, pull: float, on: Iterable[int] = (0,)) -> None:
         """Set the pull."""
         super().__init__(sigma=1.0, epsilon=1.0, rc=10.0)
-        self.pull = pull
+        self.pull, self.on = pull, list(on)
 
     def calculate(
         self,
@@ -1218,10 +1287,10 @@ class _Pulled(LennardJones):
     ) -> None:
         """Calculate as Lennard-Jones does, then add the pull."""
         super().calculate(atoms, properties, system_changes)
-        self.results["energy"] -= self.pull * self.atoms.positions[0, 0]
+        self.results["energy"] -= self.pull * self.atoms.positions[self.on, 0].sum()
         self.results["free_energy"] = self.results["energy"]
         forces = self.results["forces"].copy()
-        forces[0, 0] += self.pull
+        forces[self.on, 0] += self.pull
         self.results["forces"] = forces
 
 
@@ -1374,19 +1443,32 @@ def _stationary_point() -> Atoms:
     )
 
 
+# What a broken model does instead of answering, and what the warning says.
+BROKEN = {
+    "raises": (_Raising, "the model failed here"),
+    "infinite": (_NonFinite, "the model gave a non-finite value"),
+}
+
+
+@pytest.mark.parametrize("how", BROKEN)
 @pytest.mark.parametrize("failing", ["energy", "forces"])
-def test_energy_and_forces_fail_apart(failing: str) -> None:
+def test_energy_and_forces_fail_apart(failing: str, how: str) -> None:
     """
     Either can fail without the other, voiding only its own metric.
+
+    An infinite value is an error, as a raise is.
 
     Parameters
     ----------
     failing
-        The one that raises.
+        The one that fails.
+    how
+        Whether it raises or is infinite.
     """
-    with pytest.warns(UserWarning, match=f"{failing} failed on min00: the model"):
+    model, message = BROKEN[how]
+    with pytest.warns(UserWarning, match=f"{failing} failed on min00: {message}"):
         results, errors = calc._evaluate(
-            _Raising(failing=(failing,)), [_stationary_point()], "toy points"
+            model((failing,)), [_stationary_point()], "toy points"
         )
     (atoms,) = results
     energy, forces = atoms.info["mlip_energy_ev"], atoms.arrays["mlip_forces"]
@@ -1424,8 +1506,11 @@ def test_single_points_the_model_raised_on_fail_the_run(
     assert np.isfinite(record.info["mlip_energy_ev"])
 
 
+@pytest.mark.parametrize(
+    ("how", "failure"), [("raises", "RuntimeError"), ("infinite", "ValueError")]
+)
 def test_hessians_the_model_raised_on_fail_the_run(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, how: str, failure: str
 ) -> None:
     """
     The Hessian records are written, the failure on them, then the run fails.
@@ -1436,20 +1521,25 @@ def test_hessians_the_model_raised_on_fail_the_run(
         Pytest monkeypatch fixture.
     tmp_path
         Pytest temporary directory.
+    how
+        Whether the model's forces raise or are infinite.
+    failure
+        The failure recorded.
     """
     _use_toy(monkeypatch.setattr, tmp_path, None)
     monkeypatch.setattr(calc, "_stationary_points", lambda *_: [_stationary_point()])
     monkeypatch.setattr(calc, "_hessian_dir", lambda: tmp_path)
     monkeypatch.setattr(calc, "_reference_hessian", lambda *_: np.eye(15))
 
+    model, message = BROKEN[how]
     with (
-        pytest.warns(UserWarning, match="hessians: failed on min00"),
+        pytest.warns(UserWarning, match=f"hessians: failed on min00: {message}"),
         pytest.raises(RuntimeError, match="raised on 1 of 1 Hessians"),
     ):
-        calc.test_hessians(("toy", _ModelOf(_Raising())))
+        calc.test_hessians(("toy", _ModelOf(model())))
 
     (record,) = read(tmp_path / "toy" / "toy_hessians.extxyz", index=":")
-    assert record.info["failure"] == "RuntimeError"
+    assert record.info["failure"] == failure
 
 
 def test_an_archive_that_differs_from_the_release_is_refused(
