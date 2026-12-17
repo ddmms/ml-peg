@@ -61,11 +61,13 @@ metrics:
     good: 0.0
     bad: 10.0
     unit: eV
+    level_of_theory: PBE
     tooltip: Mean absolute error
   Padded MAE:
     good: 0.0
     bad: 10.0
     unit: eV
+    level_of_theory: PBE
     tooltip: Mean absolute error, padded by coverage
     threshold_dependent: true
 """

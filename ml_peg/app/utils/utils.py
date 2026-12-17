@@ -8,7 +8,7 @@ from functools import lru_cache
 import json
 from numbers import Number
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from dash.dash_table import DataTable
 import dash.dash_table.Format as TableFormat
@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from ml_peg import models as ml_peg_models
+from ml_peg.app.utils.theory import reference_category, theory_families
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
@@ -57,6 +58,7 @@ class ThresholdEntry(TypedDict):
     good: float
     bad: float
     unit: str
+    level_of_theory: NotRequired[str | None]
 
 
 Thresholds = dict[str, ThresholdEntry]
@@ -1022,13 +1024,6 @@ UNCERTAINTY_CSV_FIELDS = {
     **UNCERTAINTY_LABELS,
 }
 
-# Tokens grouped by category keeps the classification simple.
-CATEGORY_TOKENS = {
-    "experimental": ("experimental",),
-    "high_level": ("ccsd(t)", "mp2", "dlpno-ccsd(t)/cbs", "dmc"),
-    "dft": ("pbe", "r2scan"),
-}
-
 
 def _categorize_benchmark_level(level: str | None) -> str | None:
     """
@@ -1046,15 +1041,13 @@ def _categorize_benchmark_level(level: str | None) -> str | None:
         ``"experimental"``). Returns ``DEFAULT_WARNING_CATEGORY`` when the level
         is missing or unknown.
     """
-    if not level:
-        return DEFAULT_WARNING_CATEGORY
-
-    normalized = str(level).strip().lower()
-
-    for category, tokens in CATEGORY_TOKENS.items():
-        if any(token in normalized for token in tokens):
-            return category
-
+    families = theory_families(level)
+    if "Experimental" in families:
+        return "experimental"
+    if {"Coupled cluster", "Perturbation theory", "Quantum Monte Carlo"}.intersection(
+        families
+    ):
+        return "high_level"
     return DEFAULT_WARNING_CATEGORY
 
 
@@ -1203,7 +1196,9 @@ def build_level_of_theory_warnings(
 
     model_theory_levels = model_theory_levels or {}
     metric_levels = {
-        metric: level for metric, level in (metric_levels or {}).items() if level
+        metric: level
+        for metric, level in (metric_levels or {}).items()
+        if level and reference_category(level) != "Reference-free"
     }
     model_configs = model_configs or {}
 

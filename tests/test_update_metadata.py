@@ -33,6 +33,7 @@ metrics:
     bad: 10.0
     unit: eV
     tooltip: Root mean squared error
+    level_of_theory: null
 """
 
 RESULTS = {
@@ -41,8 +42,8 @@ RESULTS = {
 }
 
 THRESHOLDS = {
-    "MAE": {"good": 0.0, "bad": 20.0, "unit": "eV"},
-    "RMSE": {"good": 0.0, "bad": 20.0, "unit": "eV"},
+    "MAE": {"good": 0.0, "bad": 20.0, "unit": "eV", "level_of_theory": None},
+    "RMSE": {"good": 0.0, "bad": 20.0, "unit": "eV", "level_of_theory": None},
 }
 
 

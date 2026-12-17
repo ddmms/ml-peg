@@ -153,7 +153,12 @@ def test_analysis(tmp_path, monkeypatch, clusters):
     assert set(force_data[MODEL]) == {3, 4}
 
     thresholds = {
-        analysis.metric_name(size): {"good": 0.1, "bad": 1.0, "unit": "eV/Å"}
+        analysis.metric_name(size): {
+            "good": 0.1,
+            "bad": 1.0,
+            "unit": "eV/Å",
+            "level_of_theory": "r2SCAN",
+        }
         for size in analysis.CLUSTER_SIZES
     }
     analysis.analyse_cluster_forces(
@@ -166,6 +171,7 @@ def test_analysis(tmp_path, monkeypatch, clusters):
     )
 
     table = rebuild_table(out_path / "cluster_forces_metrics_table.json", id="test")
+    assert table.metric_levels_of_theory[analysis.metric_name(3)] == "r2SCAN"
     row = next(row for row in table.data if row["id"] == MODEL)
     assert row[analysis.metric_name(4)] == pytest.approx(0.5)
     assert row.get(analysis.metric_name(3)) in (None, "NaN")
