@@ -16,19 +16,16 @@ metrics:
   # force ωB97M-V/def2-TZVPD feels at the same structures optimised at
   # ωB97X/6-31G(d) (Landscape17 v2): the force one level of theory's stationary
   # points carry at another.
-  # Half weight, as for Stiffness error, Soft mode curvature error, Reaction modes
-  # present and Reaction mode curvature: these depend on the level of theory a
-  # model was trained at, so a model trained at another level loses on them even
-  # if it reproduces that level perfectly. Normal mode overlap keeps full weight,
-  # as mode directions barely depend on the level: the four molecular MACE models
-  # tested score 0.990 to 0.995 against v2's ωB97X/6-31G(d) Hessians and 0.998 to
-  # 1.000 against these.
+  # Not scored: the target is no force at all, so a model with zero force
+  # everywhere, as ml-peg's mock is, would score it perfectly. The reconverged
+  # RMSDs measure what that force does to the structure, which no such model
+  # can fake.
   Force RMSE:
     good: 2.6
     bad: 129.0
     unit: meV/Å
-    weight: 0.5
-    tooltip: "Force error at the 96 DFT minima and transition states, where DFT's force is zero to within its convergence (RMS 2.6 meV/Å), so this is the RMS of the model's own force over every component. Half weight: it depends on the level of theory a model was trained at."
+    weight: 0
+    tooltip: "Force error at the 96 DFT minima and transition states, where DFT's force is zero to within its convergence (RMS 2.6 meV/Å), so this is the RMS of the model's own force over every component. Not scored: a model with zero force everywhere would score it perfectly; the reconverged RMSDs measure what that force does to the structure."
     level_of_theory: ωB97M-V/def2-TZVPD
   # How many of the 29 relaxations end at a minimum; the minima drift metrics
   # count the others as 0.5 Å. good: 1, with no slack: a model that has lost a
@@ -38,7 +35,7 @@ metrics:
     good: 1.0
     bad: 0.0
     unit: fraction
-    tooltip: "Fraction of all 29 reference minima whose relaxation under the model converges: scipy reports convergence and topsearch's curvature check accepts the end point as a minimum. The minima RMSD metrics count the others as 0.5 Å."
+    tooltip: "Fraction of all 29 reference minima whose relaxation under the model converges: scipy reports convergence, no atom has more than 1e-2 eV/Å of force left, and, translation and rotation projected out, the model's Hessian there has no curvature below -1e-3 eV/Å² and some above +1e-3 eV/Å². The minima RMSD metrics count the others as 0.5 Å."
     level_of_theory: ωB97M-V/def2-TZVPD
   # The four drift metrics share their thresholds, and are taken over every
   # reference structure: each drift capped at bad, and a relaxation or search that
@@ -100,14 +97,19 @@ metrics:
     tooltip: "Fraction of 66 of the 67 reference transition states that reconverge within 0.3 Å of DFT and whose steepest-descent paths reach the same two minima as DFT, both relaxing into true minima. Azobenzene's ts0_1_0, a mirror-symmetric nitrogen inversion whose descents are decided by numerical noise, is left out. A saddle can sit in the right place and still rewire the network."
     level_of_theory: ωB97M-V/def2-TZVPD
   # Both overlaps are cosines between matched modes. good: 0.99, an 8° misalignment,
-  # the same mode for any practical purpose. bad: 0.33, what a model that knows
-  # nothing scores: the reference eigenvalues on modes pointing in random
-  # directions, through the same projection and matching, give 0.33 on both (71°).
+  # the same mode for any practical purpose. bad: what a model that knows nothing
+  # scores. The reference eigenvalues on modes pointing in random directions,
+  # through the same projection and matching, give 0.33 on both (71°); but a model
+  # that predicts a constant energy has a zero Hessian, whose modes are the
+  # projection's own basis, and on the 96 reference Hessians those align better
+  # than random: a median of 0.426. So 0.43 for Normal mode overlap, which no such
+  # model then scores above. Reaction mode overlap keeps 0.33: a zero Hessian has
+  # no reaction mode, so it does not take part there.
   Normal mode overlap:
     good: 0.99
-    bad: 0.33
+    bad: 0.43
     unit: cosine
-    tooltip: "Agreement with the DFT normal modes at the reference geometries, matched one to one after projecting out translation and rotation. Modes in random directions score 0.33."
+    tooltip: "Agreement with the DFT normal modes at the reference geometries, matched one to one after projecting out translation and rotation. Modes in random directions score 0.33, and a model that predicts a constant energy, whose Hessian is zero, 0.43."
     level_of_theory: ωB97M-V/def2-TZVPD
   # Not scored, so good and bad only colour the column. It is taken over the
   # saddles where the model has the reaction mode, so a model that loses the mode
@@ -125,8 +127,14 @@ metrics:
   # Reaction mode curvature counts the others as 0, and Reaction mode overlap is
   # taken over these. good: 1, with no slack: DFT has a reaction mode at all 67
   # saddles, and unlike a search, this snapshot at the DFT geometry needs no room
-  # for a saddle lost elsewhere. bad: 0, a model with none. Half weight (see Force
-  # RMSE).
+  # for a saddle lost elsewhere. bad: 0, a model with none.
+  # Half weight, as for Stiffness error, Soft mode curvature error and Reaction
+  # mode curvature: these depend on the level of theory a model was trained at,
+  # so a model trained at another level loses on them even if it reproduces that
+  # level perfectly. Normal mode overlap keeps full weight, as mode directions
+  # barely depend on the level: the four molecular MACE models tested score 0.990
+  # to 0.995 against v2's ωB97X/6-31G(d) Hessians and 0.998 to 1.000 against
+  # these.
   Reaction modes present:
     good: 1
     bad: 0.0
@@ -141,7 +149,7 @@ metrics:
   # score cannot serve as bad, as this measures overall scale only: modes in
   # random directions, or the reference's mean curvature on every mode, score 58%,
   # but one well-chosen curvature on every mode (90 eV/Å²) scores 1.6%. The other
-  # Hessian metrics catch such a model. Half weight (see Force RMSE).
+  # Hessian metrics catch such a model. Half weight (see Reaction modes present).
   Stiffness error:
     good: 2.0
     bad: 20.0
@@ -152,7 +160,7 @@ metrics:
   # Judgement calls against the scale of the modes measured: the softest third of
   # the reference modes has a median curvature of 2.61 eV/Å² (what a model with
   # zero curvature there would score), so 0.02 and 0.2 eV/Å² are about 1% and 8%
-  # of it. Half weight (see Force RMSE).
+  # of it. Half weight (see Reaction modes present).
   Soft mode curvature error:
     good: 0.02
     bad: 0.2
@@ -166,7 +174,7 @@ metrics:
   # median -0.13), and the best constant is typically a factor of 1.9 off. A
   # model scoring below it has no skill here. Taken over every reference saddle,
   # a saddle where the model does not have the reaction mode counting as 0. Half
-  # weight (see Force RMSE).
+  # weight (see Reaction modes present).
   Reaction mode curvature:
     good: 1.0
     bad: 0.53

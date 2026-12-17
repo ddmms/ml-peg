@@ -12,12 +12,20 @@ a threshold; see the calculation module's docstring for why.
 Notes
 -----
 The mock outputs define the reference: which structures there are, their
-order in every plot, and the DFT energies at the stationary points. Each
-model's outputs are matched to them by structure id, and a model missing any
-structure of a kind, or with a file that cannot be read, scores NaN on every
-metric built on that kind (see ``records.py``). The mock outputs are first
-checked against Landscape17's per-molecule counts, so an incomplete mock run
-stops the analysis.
+order in every plot, and the DFT energies at the stationary points. They are
+read through ``reference_path``, which skips the analysis, before anything is
+written, unless the mock's run log says it completed at the current protocol.
+Models whose run failed or was interrupted are not read (``completed_models``);
+they score NaN, and the app reports why. Each model's outputs are matched to the
+reference by structure id, and a model missing any structure of a kind, with a
+file that cannot be read, or with a record lacking a field its metrics read,
+scores NaN on every metric built on that kind (see ``records.py``). The mock
+outputs are also checked against Landscape17's per-molecule counts, which the
+log cannot see.
+
+Where the model raised, the calculation records the stage in ``error`` and the
+metrics that stage feeds are NaN for that model: an error is no result,
+neither a success nor a failure of the model.
 """
 
 from __future__ import annotations
@@ -44,14 +52,18 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
 from ml_peg.analysis.landscapes.stationary_points.records import (
     LANDSCAPE17_MINIMA,
     LANDSCAPE17_TRANSITION_STATES,
+    RELAXATION,
+    SEARCH,
     check_reference_counts,
     complete_records,
     connectivity_fraction,
-    drift_summary,
+    converged_fraction,
+    drift_metric,
     read_by_id,
     structure_id,
 )
 from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_violin
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     get_struct_info,
     load_metrics_config,
@@ -100,14 +112,32 @@ REFERENCE_COUNTS = {
     MINIMA_GLOB: LANDSCAPE17_MINIMA,
     SADDLES_GLOB: LANDSCAPE17_TRANSITION_STATES,
 }
+# The stage whose errors void each reconvergence's coverage and drift. A saddle
+# whose descents or endpoints raised still has its position, so only an error
+# in the search itself voids these; its connection is voided apart (see
+# ``connectivity_fraction``).
+SEARCH_STAGE = {MINIMA_GLOB: RELAXATION, SADDLES_GLOB: SEARCH}
+# Fields each kind of record must carry: those the metrics built on it read.
+REQUIRED_FIELDS = {
+    POINTS_GLOB: ("mlip_energy_ev", "mlip_forces"),
+    HESSIANS_GLOB: ("kind", "failure"),
+    MINIMA_GLOB: ("drift", "error"),
+    SADDLES_GLOB: ("drift", "connectivity_preserved", "error"),
+}
+
+# The reference is read from the mock's outputs, once its run log says they
+# are complete and from the current protocol. Resolved before anything below
+# reads them or writes the app's assets, so that a failed, interrupted or
+# outdated mock run skips the analysis rather than being scored against.
+REFERENCE = reference_path(CALC_PATH)
 
 
 def _mock_info(pattern: str, info_keys: list[str], write_out: bool = False) -> dict:
     """
     Get labels from the mock outputs.
 
-    ``get_struct_info`` skips the analysis when they are missing. An unreadable
-    mock file raises instead: it is a broken reference, not a model's failure.
+    An unreadable mock file raises: it is a broken reference, not a model's
+    failure.
 
     Parameters
     ----------
@@ -124,7 +154,8 @@ def _mock_info(pattern: str, info_keys: list[str], write_out: bool = False) -> d
         Struct info, one entry per structure under each key.
     """
     return get_struct_info(
-        calc_path=CALC_PATH,
+        calc_path=REFERENCE.parent,
+        model_name=REFERENCE.name,
         glob_pattern=pattern,
         info_keys=info_keys,
         write_info=write_out,
@@ -134,7 +165,10 @@ def _mock_info(pattern: str, info_keys: list[str], write_out: bool = False) -> d
 
 
 # Labels for the stationary points, read from the mock outputs so that hover
-# data lines up with the per-structure value lists.
+# data lines up with the per-structure value lists. Read here rather than in a
+# fixture: ``plot_violin`` takes its hover data as a dict when the decorator is
+# applied, at import. ``REFERENCE`` above has already skipped the analysis if
+# the mock run is not complete.
 INFO = _mock_info(POINTS_GLOB, ["molecule", "kind", "label"], write_out=True)
 # The reconverged minima and saddles are separate sets, so they need their own
 # labels rather than reusing the stationary points' above.
@@ -211,7 +245,7 @@ def _reference(pattern: str) -> dict[str, Atoms]:
         Landscape17's counts: either is a broken reference, not a model's
         failure. Missing mock outputs skip the analysis instead.
     """
-    records = read_by_id(CALC_PATH / "mock", pattern)
+    records = read_by_id(REFERENCE, pattern)
     if records is None:
         raise RuntimeError(f"The mock outputs matching {pattern} cannot be read")
     if not records:
@@ -220,6 +254,22 @@ def _reference(pattern: str) -> dict[str, Atoms]:
         records, REFERENCE_COUNTS[pattern], f"The mock outputs matching {pattern}"
     )
     return records
+
+
+@cache
+def _completed() -> frozenset[str]:
+    """
+    Get the models whose calculations completed, the only ones read.
+
+    A model whose run failed or was interrupted has outputs that may mix two
+    runs, or stop short; the app reports its state instead of a score.
+
+    Returns
+    -------
+    frozenset[str]
+        Their names.
+    """
+    return frozenset(completed_models(CALC_PATH, MODELS))
 
 
 @cache
@@ -239,13 +289,16 @@ def _records(model_name: str, pattern: str) -> tuple[Atoms, ...] | None:
     Returns
     -------
     tuple[ase.atoms.Atoms, ...] | None
-        One record per reference structure; None if any is missing or a file
-        cannot be read.
+        One record per reference structure; None if the model's run did not
+        complete, a record is missing or lacks a field, or a file cannot be read.
     """
+    if model_name not in _completed():
+        return None
     return complete_records(
         read_by_id(CALC_PATH / model_name, pattern),
         list(_reference(pattern)),
         f"{model_name} {pattern}",
+        REQUIRED_FIELDS[pattern],
     )
 
 
@@ -352,9 +405,10 @@ def _hessian_records(model_name: str) -> tuple[Atoms, ...] | None:
 
     The calculation saves the raw Cartesian Hessians, the model's and the
     reference's, by structure label; the comparison is made here, so that it can
-    change without rerunning the calculation. A structure without both matrices,
-    or whose matrices cannot be compared, keeps no eigenvalues, which
-    ``hessian_failed`` reports as a failure.
+    change without rerunning the calculation. A structure the calculation
+    recorded as failed, one without both matrices, or one whose matrices cannot
+    be compared keeps no eigenvalues, which ``hessian_failed`` reports as a
+    failure.
 
     Parameters
     ----------
@@ -383,7 +437,7 @@ def _hessian_records(model_name: str) -> tuple[Atoms, ...] | None:
             )
         model, reference = matrices[molecule]
         atoms = record.copy()
-        if label in model and label in reference:
+        if record.info["failure"] == "none" and label in model and label in reference:
             try:
                 comparison = compare_hessians(reference[label], model[label], atoms)
             except Exception as exc:
@@ -707,7 +761,6 @@ def _p90(values: np.ndarray) -> float:
 
 
 def _summarise_drift(
-    drift: dict[str, list],
     pattern: str,
     statistic: Callable[[np.ndarray], float],
     metric: str,
@@ -715,14 +768,15 @@ def _summarise_drift(
     """
     Summarise each model's drift over every reference structure.
 
-    Through ``drift_summary``: each drift capped at the metric's bad threshold,
+    Through ``drift_metric``: each drift capped at the metric's bad threshold,
     and a structure the protocol did not reach counted as ``FAILED_DRIFT``. A
-    model whose records are incomplete still gets NaN, as everywhere else.
+    model whose records are incomplete still gets NaN, as everywhere else, and
+    so does one that raised in the relaxation or search: that structure has no
+    drift, and no failure either. The per-structure drift fixtures are requested
+    by the callers only so that their violins are written.
 
     Parameters
     ----------
-    drift
-        Per-structure drift for each model.
     pattern
         The glob of the records the drift comes from.
     statistic
@@ -736,12 +790,12 @@ def _summarise_drift(
         One number per model, in Å.
     """
     cap = DEFAULT_THRESHOLDS[metric]["bad"]
-    return {
-        model_name: np.nan
-        if _records(model_name, pattern) is None
-        else drift_summary(drift[model_name], statistic, cap, FAILED_DRIFT)
-        for model_name in MODELS
-    }
+    return _per_model(
+        pattern,
+        lambda records: drift_metric(
+            records, SEARCH_STAGE[pattern], statistic, cap, FAILED_DRIFT
+        ),
+    )
 
 
 @pytest.fixture
@@ -751,19 +805,19 @@ def get_minima_converged() -> dict[str, float]:
 
     A relaxation that does not end there records no drift: scipy did not report
     convergence (the iteration limit, or a line search that could go no
-    further), the model raised, or topsearch's curvature check rejected the end
-    point, as it does where a hole in the model has pulled two atoms onto each
+    further), or the model does not hold the end point as a minimum (see
+    ``is_minimum``), as where a hole in the model has pulled two atoms onto each
     other. The drift metrics count each such minimum as ``FAILED_DRIFT``; this
-    says how many there are.
+    says how many there are. A relaxation the model raised in is neither, and
+    voids the fraction.
 
     Returns
     -------
     dict[str, float]
-        Fraction for each model.
+        Fraction for each model; NaN for one that raised in a relaxation.
     """
     return _per_model(
-        MINIMA_GLOB,
-        lambda records: float(np.mean([np.isfinite(a.info["drift"]) for a in records])),
+        MINIMA_GLOB, lambda records: converged_fraction(records, RELAXATION)
     )
 
 
@@ -782,9 +836,7 @@ def get_minima_drift_median(minima_drift: dict[str, list]) -> dict[str, float]:
     dict[str, float]
         Median in Å over every reference minimum (see ``_summarise_drift``).
     """
-    return _summarise_drift(
-        minima_drift, MINIMA_GLOB, np.median, "Reconverged minima RMSD (median)"
-    )
+    return _summarise_drift(MINIMA_GLOB, np.median, "Reconverged minima RMSD (median)")
 
 
 @pytest.fixture
@@ -804,9 +856,7 @@ def get_minima_drift_p90(minima_drift: dict[str, list]) -> dict[str, float]:
     dict[str, float]
         90th percentile in Å over every reference minimum.
     """
-    return _summarise_drift(
-        minima_drift, MINIMA_GLOB, _p90, "Reconverged minima RMSD (90th pct)"
-    )
+    return _summarise_drift(MINIMA_GLOB, _p90, "Reconverged minima RMSD (90th pct)")
 
 
 @pytest.fixture
@@ -815,17 +865,15 @@ def get_saddles_converged() -> dict[str, float]:
     Get the fraction of reference saddles the search reaches.
 
     The drift metrics count each saddle not reached as ``FAILED_DRIFT``; this
-    says how many there are.
+    says how many there are. A search the model raised in is neither, and voids
+    the fraction.
 
     Returns
     -------
     dict[str, float]
-        Fraction for each model.
+        Fraction for each model; NaN for one that raised in a search.
     """
-    return _per_model(
-        SADDLES_GLOB,
-        lambda records: float(np.mean([bool(a.info["converged"]) for a in records])),
-    )
+    return _per_model(SADDLES_GLOB, lambda records: converged_fraction(records, SEARCH))
 
 
 @pytest.fixture
@@ -843,9 +891,7 @@ def get_saddle_drift_median(saddle_drift: dict[str, list]) -> dict[str, float]:
     dict[str, float]
         Median in Å over every reference saddle (see ``_summarise_drift``).
     """
-    return _summarise_drift(
-        saddle_drift, SADDLES_GLOB, np.median, "Reconverged saddle RMSD (median)"
-    )
+    return _summarise_drift(SADDLES_GLOB, np.median, "Reconverged saddle RMSD (median)")
 
 
 @pytest.fixture
@@ -866,9 +912,7 @@ def get_saddle_drift_p90(saddle_drift: dict[str, list]) -> dict[str, float]:
     dict[str, float]
         90th percentile in Å over every reference saddle.
     """
-    return _summarise_drift(
-        saddle_drift, SADDLES_GLOB, _p90, "Reconverged saddle RMSD (90th pct)"
-    )
+    return _summarise_drift(SADDLES_GLOB, _p90, "Reconverged saddle RMSD (90th pct)")
 
 
 @pytest.fixture

@@ -22,12 +22,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
+import hashlib
 from importlib.util import find_spec
 import multiprocessing
 from multiprocessing.connection import Connection
 import os
 from pathlib import Path
 import pickle
+import shutil
 import sys
 from threading import Thread
 from traceback import format_exception
@@ -42,10 +44,18 @@ from scipy.spatial.distance import pdist
 from tqdm.auto import tqdm
 
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
+    SETTLED_FORCE,
     internal_basis,
+    internal_curvatures,
     is_first_order,
+    is_minimum,
 )
-from ml_peg.analysis.landscapes.stationary_points.records import SAME_STRUCTURE
+from ml_peg.analysis.landscapes.stationary_points.records import (
+    CONNECTIVITY,
+    RELAXATION,
+    SAME_STRUCTURE,
+    SEARCH,
+)
 from ml_peg.calcs.utils.utils import download_github_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -76,7 +86,7 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 DATA_URI = (
     "https://github.com/VladCarare/mlp-landscapes/releases/download/"
@@ -84,6 +94,14 @@ DATA_URI = (
 )
 # Each archive unpacks to a directory of its own name.
 DATA_NAME = "Landscape17_v3_omol_level"
+HESSIAN_NAME = "landscape17_hessians_v3_omol_level"
+# Each archive's SHA-256, as GitHub reports it for the release's asset, checked
+# whenever the archive is used: a release's assets can be replaced under the
+# same tag.
+ARCHIVE_SHA256 = {
+    DATA_NAME: "b26deefcb0c066ed55852b11395a7032d85227da70e4a9ea4af13e44b6a8dbe4",
+    HESSIAN_NAME: "51281d20dbfbb3d5fbd700c61f1827b64ad846a969719cf38fdcb62a6238642d",
+}
 
 # Every Landscape17 molecule is a neutral closed-shell singlet.
 CHARGE = 0
@@ -121,10 +139,46 @@ MOLECULES: tuple[_Molecule, ...] = (
 )
 
 
-# Cached because the shared downloader re-extracts the whole archive on
-# every call rather than checking whether it is already unpacked. This is
-# called once per molecule per model, which without the cache meant 36 full
-# extractions, and the better part of a quarter hour, in one analysis run.
+def _download(name: str) -> Path:
+    """
+    Fetch and extract one of the release's archives, checking it is the release's.
+
+    Parameters
+    ----------
+    name
+        The archive's name, which is also the directory it unpacks to.
+
+    Returns
+    -------
+    pathlib.Path
+        The directory it unpacked to.
+
+    Raises
+    ------
+    RuntimeError
+        If the archive's SHA-256 is not ``ARCHIVE_SHA256``'s. The archive, the
+        shared downloader's stamp and what it unpacked are removed first, so
+        the next run downloads it again.
+    """
+    # The shared downloader returns the folder it keeps the archive in.
+    directory = download_github_data(filename=f"{name}.zip", github_uri=DATA_URI)
+    archive = directory / f"{name}.zip"
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != ARCHIVE_SHA256[name]:
+        shutil.rmtree(directory / name, ignore_errors=True)
+        archive.with_suffix(".zip.extracted").unlink(missing_ok=True)
+        archive.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"{archive} had SHA-256 {digest}, not the release's "
+            f"{ARCHIVE_SHA256[name]}; removed, with what it unpacked, to be "
+            "downloaded again. If that fails too, the release has changed and "
+            "this benchmark was not built on it."
+        )
+    return directory / name
+
+
+# Cached because this is called once per molecule per model, and each call
+# would otherwise check every file the archive unpacked, and hash it.
 @cache
 def _data_dir() -> Path:
     """
@@ -135,10 +189,7 @@ def _data_dir() -> Path:
     pathlib.Path
         Directory holding the six molecule directories.
     """
-    return (
-        download_github_data(filename=f"{DATA_NAME}.zip", github_uri=DATA_URI)
-        / DATA_NAME
-    )
+    return _download(DATA_NAME)
 
 
 def _stationary_points(data_dir: Path, molecule: _Molecule) -> list[Atoms]:
@@ -189,9 +240,12 @@ def _stationary_points(data_dir: Path, molecule: _Molecule) -> list[Atoms]:
     return frames
 
 
-def _evaluate(calc, frames: list[Atoms], description: str) -> list[Atoms]:
+def _evaluate(calc, frames: list[Atoms], description: str) -> tuple[list[Atoms], int]:
     """
     Run single points over a set of frames, recording failures as NaN.
+
+    The energy and the forces fail apart, so that a model that gives one and
+    raises on the other loses only the metric built on the other.
 
     Parameters
     ----------
@@ -204,14 +258,16 @@ def _evaluate(calc, frames: list[Atoms], description: str) -> list[Atoms]:
 
     Returns
     -------
-    list[ase.atoms.Atoms]
-        Copies of the inputs with ``mlip_energy_ev`` and ``mlip_forces`` set.
+    tuple[list[ase.atoms.Atoms], int]
+        Copies of the inputs with ``mlip_energy_ev`` and ``mlip_forces`` set;
+        and how many structures the model raised on.
     """
     iterator = frames
     if sys.stderr.isatty():
         iterator = tqdm(frames, desc=description, unit="pt", leave=False)
 
     results: list[Atoms] = []
+    errors = 0
     for atoms in iterator:
         predicted = atoms.copy()
         predicted.calc = calc
@@ -219,20 +275,57 @@ def _evaluate(calc, frames: list[Atoms], description: str) -> list[Atoms]:
         predicted.info["spin"] = SPIN
 
         out_atoms = atoms.copy()
+        label = atoms.info["label"]
+        failed = False
         try:
             out_atoms.info["mlip_energy_ev"] = float(predicted.get_potential_energy())
-            out_atoms.arrays["mlip_forces"] = np.asarray(
-                predicted.get_forces(), dtype=float
-            )
         except Exception as exc:
-            warn(
-                f"{description}: failed on {atoms.info['label']}: {exc}",
-                stacklevel=2,
-            )
+            warn(f"{description}: energy failed on {label}: {exc}", stacklevel=2)
             out_atoms.info["mlip_energy_ev"] = np.nan
-            out_atoms.arrays["mlip_forces"] = np.full((len(atoms), 3), np.nan)
+            failed = True
+        try:
+            forces = np.asarray(predicted.get_forces(), dtype=float)
+        except Exception as exc:
+            warn(f"{description}: forces failed on {label}: {exc}", stacklevel=2)
+            forces = np.full((len(atoms), 3), np.nan)
+            failed = True
+        out_atoms.arrays["mlip_forces"] = forces
+        errors += failed
         results.append(out_atoms)
-    return results
+    return results, errors
+
+
+def _fail_if_raised(model_name: str, n_raised: int, total: int, what: str) -> None:
+    """
+    Fail the test, once its outputs are written, if the model raised anywhere.
+
+    An error is no result: each is recorded where it happened, for the analysis
+    to void the metrics it touches, and the rest of the run carries on. Failing
+    at the end then makes ml-peg's run log say the calculation failed, so the
+    analysis leaves the model out until it is rerun, and ``--skip-completed``
+    reruns it. A model that raises at a structure every time stays out.
+
+    Parameters
+    ----------
+    model_name
+        The model.
+    n_raised
+        How many of the structures it raised on.
+    total
+        How many structures there were.
+    what
+        What the structures are, plural.
+
+    Raises
+    ------
+    RuntimeError
+        If ``n_raised`` is not zero.
+    """
+    if n_raised:
+        raise RuntimeError(
+            f"{model_name} raised on {n_raised} of {total} {what}; their records "
+            "say where, and a rerun tries them again."
+        )
 
 
 @pytest.mark.slow
@@ -258,10 +351,13 @@ def test_stationary_points(mlip: tuple[str, Any]) -> None:
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    n_raised = total = 0
     for molecule in MOLECULES:
         frames = _stationary_points(data_dir, molecule)
-        results = _evaluate(calc, frames, f"{model_name} {molecule.key} points")
+        results, errors = _evaluate(calc, frames, f"{model_name} {molecule.key} points")
         write(out_dir / f"{molecule.key}_stationary_points.extxyz", results)
+        n_raised, total = n_raised + errors, total + len(frames)
+    _fail_if_raised(model_name, n_raised, total, "stationary points")
 
 
 # Reconvergence settings. These are the search's parameters, not the model's,
@@ -285,19 +381,6 @@ MINIMISE_CONV_CRIT = 1e-6
 # converged. None needs more than 780, so a larger budget changes no minimum's
 # result: 1000 is the budget rather than the ceiling.
 MINIMISE_STEPS = 1000
-# A saddle endpoint has settled into a minimum when the largest force left on
-# any atom is at most this, in eV/A, and topsearch's curvature check accepts it
-# as one. The relaxation still aims for MINIMISE_CONV_CRIT; this only decides
-# whether one that stopped short of it is at a minimum, and identification then
-# decides which. A minimum's drift needs the relaxation to finish travelling;
-# identifying an endpoint needs only that it lies in a real basin. It is the
-# tolerance the saddle search accepts a saddle at (TS_CONV_CRIT). On the MACE
-# models an endpoint that runs out of steps creeping along a soft torsion has
-# ended with up to 2.2e-4 eV/A left, while one whose atoms collapse onto each
-# other carries more than 1 eV/A. Residuals this small are noise: a settled
-# endpoint's differs between identical runs by a factor of 2 typically, and of
-# up to 26.
-SETTLED_FORCE = 1e-2
 # Saddles are converged by Sella (see ``_SellaSaddleSearch``). From the
 # Landscape17 v3 saddles, none of the five MACE models tested needed more than
 # 63 steps: Sella took a median of 1 on four of them (at most 49), and 13 on
@@ -513,9 +596,50 @@ def _identify(
     return best if distances[best] < SAME_STRUCTURE else -1
 
 
+def _judge(
+    potential: _AseCalculatorPotential, position: np.ndarray
+) -> tuple[float, float, bool]:
+    """
+    Judge whether a relaxation ended at a minimum of the model.
+
+    By ``is_minimum``: at most ``SETTLED_FORCE`` of force left on any atom, and
+    the model's own curvature that of a minimum. The relaxation still aims for
+    ``MINIMISE_CONV_CRIT``; this only decides whether one that stopped short of
+    it is at a minimum. A reference minimum's drift needs the relaxation to have
+    finished travelling too, so scipy must also report convergence there; a
+    saddle endpoint needs only to lie in a real basin, and identification then
+    decides which.
+
+    Parameters
+    ----------
+    potential
+        The potential it relaxed on, backed by the model's calculator.
+    position
+        Where it ended, flattened.
+
+    Returns
+    -------
+    tuple[float, float, bool]
+        The largest force left on any atom, in eV/A; the lowest internal
+        curvature, in eV/A^2, NaN unless the force passed, as the Hessian costs
+        6N force calls; and whether ``is_minimum`` holds it a minimum.
+    """
+    position = np.asarray(position, dtype=float)
+    gradient = np.reshape(potential.gradient(position), (-1, 3))
+    force = float(np.linalg.norm(gradient, axis=1).max())
+    if not force <= SETTLED_FORCE:
+        return force, np.nan, False
+    symbols = potential.atoms.get_chemical_symbols()
+    atoms = Atoms(symbols, position.reshape(-1, 3))
+    hessian = _model_hessian(potential.atoms.calc, symbols, atoms.get_positions())
+    curvatures = internal_curvatures(hessian, atoms)
+    lowest = np.nan if curvatures is None else float(curvatures[0])
+    return force, lowest, is_minimum(force, curvatures)
+
+
 def _settle(
-    potential: Potential, position: np.ndarray, symbols: list[str]
-) -> tuple[np.ndarray, float, bool]:
+    potential: _AseCalculatorPotential, position: np.ndarray, symbols: list[str]
+) -> tuple[np.ndarray, float, float, bool]:
     """
     Relax a saddle endpoint as the minima are, and check that it reached one.
 
@@ -523,7 +647,8 @@ def _settle(
     is looser than ``MINIMISE_CONV_CRIT``, and within topsearch's budget of 200
     iterations, which more than half of the descents use up. The endpoints are
     therefore relaxed here as far as the minima are; whether they arrived is
-    judged differently (see ``SETTLED_FORCE``).
+    judged by ``_judge`` alone, as identifying one needs only that it lies in a
+    real basin.
 
     Measured on malonaldehyde, this takes the endpoints a further 51 to 490
     iterations, and it can change the answer: of 36 endpoints over five MACE
@@ -557,10 +682,9 @@ def _settle(
 
     Returns
     -------
-    tuple[numpy.ndarray, float, bool]
-        The settled position; the largest force left on any atom, in eV/A; and
-        whether it is a minimum: at most ``SETTLED_FORCE`` of force left, and
-        accepted as one by topsearch's curvature check.
+    tuple[numpy.ndarray, float, float, bool]
+        The settled position, then what ``_judge`` says of it: the largest
+        force left, the lowest internal curvature, and whether it is a minimum.
     """
     coords = MolecularCoordinates(symbols, np.asarray(position, dtype=float).copy())
     settled, _, _ = lbfgs.minimise(
@@ -570,13 +694,8 @@ def _settle(
         conv_crit=MINIMISE_CONV_CRIT,
         n_steps=MINIMISE_STEPS,
     )
-    coords.position = np.asarray(settled, dtype=float)
-    gradient = np.reshape(potential.gradient(coords.position), (-1, 3))
-    force = float(np.linalg.norm(gradient, axis=1).max())
-    # The curvature check costs a Hessian, so it is made only once the force
-    # passes.
-    converged = force <= SETTLED_FORCE and bool(potential.check_valid_minimum(coords))
-    return coords.position, force, converged
+    settled = np.asarray(settled, dtype=float)
+    return (settled, *_judge(potential, settled))
 
 
 # Seconds a fresh process is given to end once it has reported back (see
@@ -812,14 +931,16 @@ class _SellaSaddleSearch:
        fallback still succeeds, with failure "pushoff".
 
     Where Sella stopped is kept in ``end``, None until it starts; the three
-    lowest curvatures there in ``curvatures``, NaN until they are taken; and the
-    Hessians Sella took in ``n_hessians``. Every guess that finds no saddle is
-    kept in ``failed`` to be written out: the guess, then where Sella stopped
-    if it started, each carrying the failure.
+    lowest curvatures there in ``curvatures``, NaN until they are taken; the
+    Hessians Sella took in ``n_hessians``; and the first-order saddle and its
+    energy in ``saddle`` once step 3 accepts it, None until then. Every guess
+    that finds no saddle is kept in ``failed`` to be written out: the guess,
+    then where Sella stopped if it started, each carrying the failure.
 
     An error anywhere costs only that run ("error"), with a warning. One that
     escaped ``run`` would make topsearch drop every saddle already found for
-    the pair of minima being connected.
+    the pair of minima being connected. An error in the descents still leaves
+    the saddle found in ``saddle``, for a caller that can use it without them.
 
     Parameters
     ----------
@@ -881,6 +1002,7 @@ class _SellaSaddleSearch:
         self.failure: str | None = None
         self.n_steps = self.n_hessians = self.n_guesses = 0
         self.end: np.ndarray | None = None
+        self.saddle: tuple[np.ndarray, float] | None = None
         self.curvatures = np.full(3, np.nan)
         self.failed: list[Atoms] = []
 
@@ -902,7 +1024,7 @@ class _SellaSaddleSearch:
             the reaction mode as a unit vector; seven Nones without a saddle.
         """
         self.failure, self.n_steps, self.n_hessians = None, 0, 0
-        self.end, self.curvatures = None, np.full(3, np.nan)
+        self.end, self.saddle, self.curvatures = None, None, np.full(3, np.nan)
         self.n_guesses += 1
         guess = np.asarray(coords.position, dtype=float).copy()
         try:
@@ -1012,6 +1134,8 @@ class _SellaSaddleSearch:
             self.failure = "not_first_order"
             return _NO_SADDLE
 
+        energy = self.potential.function(position)
+        self.saddle = (position.copy(), energy)
         # A unit vector already: the basis and the eigenvectors are orthonormal.
         mode = basis @ modes[:, 0]
         # The eigensolver's choice of sign is arbitrary, and topsearch's pushoff
@@ -1022,7 +1146,6 @@ class _SellaSaddleSearch:
         self._descents.failure = None
         plus, e_plus, minus, e_minus = self._descents.steepest_descent(coords, mode)
         self.failure = self._descents.failure
-        energy = self.potential.function(position)
         return position, energy, plus, e_plus, minus, e_minus, mode
 
 
@@ -1048,6 +1171,7 @@ def test_reconverge_minima(mlip: tuple[str, Any]) -> None:
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    n_raised = total = 0
     for molecule in MOLECULES:
         set_global_seed(SEED)
         symbols, network = _network(data_dir, molecule)
@@ -1064,33 +1188,34 @@ def test_reconverge_minima(mlip: tuple[str, Any]) -> None:
             label = f"min{index:02d}"
             start = network.get_minimum_coords(index)
             coords = MolecularCoordinates(symbols, start.copy())
+            # The reference geometry stands until a relaxation replaces it, so
+            # one that raised leaves the furthest it got.
+            position = np.asarray(start, dtype=float)
             try:
-                position, energy, info = lbfgs.minimise(
+                relaxed, energy, info = lbfgs.minimise(
                     func_grad=potential.function_gradient,
                     initial_position=coords.position,
                     bounds=coords.bounds,
                     conv_crit=MINIMISE_CONV_CRIT,
                     n_steps=MINIMISE_STEPS,
                 )
-                position = np.asarray(position, dtype=float)
-                coords.position = start.copy()
-                drift = float(comparer.closest_distance(coords, position.copy()))
-                coords.position = position.copy()
-                valid_minimum = bool(potential.check_valid_minimum(coords))
+                position = np.asarray(relaxed, dtype=float)
+                force, lowest, held = _judge(potential, position)
+                error = "none"
             except Exception as exc:
                 warn(
                     f"{model_name} {molecule.key} minima: failed on {label}: {exc}",
                     stacklevel=2,
                 )
-                # The reference geometry is kept, as for a failed saddle search,
-                # and the NaN drift counts it as a relaxation that failed.
-                position = np.asarray(start, dtype=float)
-                energy, info, drift, valid_minimum = np.nan, {}, np.nan, False
+                energy, info, force, lowest, held = np.nan, {}, np.nan, np.nan, False
+                error = RELAXATION
             # scipy's warnflag is 0 when L-BFGS-B converged, 1 when it stopped
             # on the iteration limit and 2 when it stopped for any other reason,
             # such as a line search that could go no further.
             warnflag = int(info.get("warnflag", -1))
-            finished = warnflag == 0 and valid_minimum
+            finished = warnflag == 0 and held
+            coords.position = start.copy()
+            drift = float(comparer.closest_distance(coords, position.copy()))
 
             atoms = Atoms(symbols, position.reshape(-1, 3))
             atoms.info.update(
@@ -1100,12 +1225,17 @@ def test_reconverge_minima(mlip: tuple[str, Any]) -> None:
                 ref_energy_ev=float(network.get_minimum_energy(index)),
                 mlip_energy_ev=float(energy),
                 # A relaxation that did not finish at a minimum -- scipy did not
-                # report convergence, or it ended where topsearch finds negative
-                # curvature -- has not arrived, so how far it travelled is not
-                # a measurement of anything (see MINIMISE_STEPS). NaN here counts
+                # report convergence, or the model does not hold where it ended
+                # as one -- has not arrived, so how far it travelled is not a
+                # measurement of anything (see MINIMISE_STEPS). NaN here counts
                 # it against Minima converged, and as a failure in the drift.
                 drift=drift if finished else np.nan,
-                valid_minimum=valid_minimum,
+                held_minimum=held,
+                max_force=force,
+                lowest_curvature=lowest,
+                # The stage the model raised in, "none" if it did not: an error
+                # is no result either way, and voids the minima's metrics.
+                error=error,
                 # -1 when the relaxation raised. The iteration limit is kept
                 # apart, being a protocol result rather than a model one.
                 warnflag=warnflag,
@@ -1113,8 +1243,10 @@ def test_reconverge_minima(mlip: tuple[str, Any]) -> None:
                 hit_budget=warnflag == 1,
             )
             results.append(atoms)
+            n_raised, total = n_raised + (error != "none"), total + 1
 
         write(out_dir / f"{molecule.key}_reconverged_minima.extxyz", results)
+    _fail_if_raised(model_name, n_raised, total, "minima")
 
 
 @pytest.mark.slow
@@ -1169,6 +1301,7 @@ def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    n_raised = total = 0
     for molecule in MOLECULES:
         set_global_seed(SEED)
         symbols, network = _network(data_dir, molecule)
@@ -1194,35 +1327,51 @@ def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -
                 steepest_descent_conv_crit=STEEPEST_DESCENT_CONV_CRIT,
             )
             label = f"ts{plus}_{minus}_{edge}"
-            try:
-                found, energy, plus_min, _, minus_min, _, _ = searcher.run(
-                    MolecularCoordinates(symbols, start.copy()),
-                    tag=f"{model_name} {molecule.key} {label}",
-                )
-                failure = searcher.failure or "none"
-                if found is not None:
-                    found = np.asarray(found, dtype=float)
+            # Never raises: an error anywhere in it is warned about and comes
+            # back as failure "error".
+            found, energy, plus_min, _, minus_min, _, _ = searcher.run(
+                MolecularCoordinates(symbols, start.copy()),
+                tag=f"{model_name} {molecule.key} {label}",
+            )
+            failure = searcher.failure or "none"
+            # The stage the model raised in, "none" if it did not. An error is
+            # no result: the analysis voids the metrics it touches.
+            error = "none"
+            # The frames ``run`` kept of a guess that found no saddle.
+            failed_frames = searcher.failed
+            if found is None and searcher.saddle is not None:
+                # The descent raised after Sella's saddle was accepted: the
+                # saddle stands, found, and only its connection is unknown.
+                found, energy = searcher.saddle
+                failure, error, failed_frames = "none", CONNECTIVITY, []
+            elif failure == "error":
+                error = SEARCH
+            if found is not None:
+                found = np.asarray(found, dtype=float)
+            if error == "none" and found is not None:
+                try:
                     settled = [
                         _settle(potential, end, symbols)
                         for end in (plus_min, minus_min)
                     ]
                     identified = [
-                        _identify(end, minima, symbols) for end, _, _ in settled
+                        _identify(end, minima, symbols) for end, *_ in settled
                     ]
-                    drift = float(
-                        comparer.closest_distance(
-                            MolecularCoordinates(symbols, start.copy()), found.copy()
-                        )
+                except Exception as exc:
+                    warn(
+                        f"{model_name} {molecule.key} saddles: failed settling the "
+                        f"endpoints of {label}: {exc}",
+                        stacklevel=2,
                     )
-            except Exception as exc:
-                warn(
-                    f"{model_name} {molecule.key} saddles: failed on {label}: {exc}",
-                    stacklevel=2,
+                    error = CONNECTIVITY
+            if found is not None:
+                # After the identifications, which draw from the same random
+                # generator, as the comparisons have always been made.
+                drift = float(
+                    comparer.closest_distance(
+                        MolecularCoordinates(symbols, start.copy()), found.copy()
+                    )
                 )
-                # Recorded below exactly as a search that found no saddle,
-                # whichever step failed: the search, settling the endpoints, or
-                # identifying them.
-                found, failure = None, "error"
 
             atoms = Atoms(symbols, np.asarray(start).reshape(-1, 3))
             atoms.info.update(
@@ -1236,6 +1385,7 @@ def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -
                 # "key=" and the reader then takes the NEXT key as its
                 # value, silently losing that key.
                 failure=failure,
+                error=error,
                 steps=int(searcher.n_steps),
                 hit_budget=bool(searcher.n_steps >= TS_STEPS),
                 hessians=int(searcher.n_hessians),
@@ -1244,15 +1394,27 @@ def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -
                 # search stopped before taking them.
                 lowest_curvatures=searcher.curvatures,
             )
+            # A saddle with no known connection: none found, or none whose
+            # minima could be reached.
+            atoms.info.update(
+                mlip_energy_ev=np.nan,
+                drift=np.nan,
+                model_connects="none",
+                endpoints_settled=False,
+                connectivity_preserved=False,
+            )
             if found is not None:
+                atoms.set_positions(found.reshape(-1, 3))
+                atoms.info.update(mlip_energy_ev=float(energy), drift=drift)
+            if found is not None and error == "none":
                 # Sorted only to compare with the reference pair, whose order
                 # means nothing; each endpoint keeps its own identification.
                 reached = sorted(identified)
-                both_settled = all(converged for _, _, converged in settled)
+                both_settled = all(held for *_, held in settled)
                 # The endpoints are the evidence for the connectivity result --
                 # an endpoint identified as -1 is a basin the reference does not
                 # contain, and that claim should be inspectable as a structure.
-                for (end, force, converged), index in zip(
+                for (end, force, lowest, held), index in zip(
                     settled, identified, strict=True
                 ):
                     endpoint = Atoms(symbols, end.reshape(-1, 3))
@@ -1261,46 +1423,33 @@ def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -
                         kind="saddle_endpoint",
                         label=label,
                         reference_minimum=index,
-                        settled=converged,
+                        settled=held,
                         residual_force=force,
+                        lowest_curvature=lowest,
                     )
                     endpoints.append(endpoint)
-                atoms.set_positions(found.reshape(-1, 3))
                 atoms.info.update(
-                    mlip_energy_ev=float(energy),
-                    drift=drift,
                     model_connects=f"{reached[0]},{reached[1]}",
                     endpoints_settled=both_settled,
                     connectivity_preserved=(
                         both_settled and reached == sorted((plus, minus))
                     ),
                 )
-            else:
-                # The reference geometry is kept so that a failed search still
-                # leaves a structure to look at rather than a gap.
-                atoms.info.update(
-                    mlip_energy_ev=np.nan,
-                    drift=np.nan,
-                    model_connects="none",
-                    endpoints_settled=False,
-                    connectivity_preserved=False,
-                )
-            for frame in searcher.failed:
+            for frame in failed_frames:
                 frame.info.update(molecule=molecule.key, label=label)
                 failed_searches.append(frame)
             results.append(atoms)
+            n_raised, total = n_raised + (error != "none"), total + 1
 
         write(out_dir / f"{molecule.key}_reconverged_saddles.extxyz", results)
-        for name, frames in (
-            ("saddle_endpoints", endpoints),
-            ("failed_saddle_searches", failed_searches),
-        ):
-            path = out_dir / f"{molecule.key}_{name}.extxyz"
-            if frames:
-                write(path, frames)
-            else:
-                # Nor is one left from an earlier run, which it would misrepresent.
-                path.unlink(missing_ok=True)
+        # Written even when empty: ml-peg checks the mock wrote every file a
+        # model did before trusting it as the reference, and a file left from
+        # an earlier run would misrepresent this one.
+        write(out_dir / f"{molecule.key}_saddle_endpoints.extxyz", endpoints)
+        write(
+            out_dir / f"{molecule.key}_failed_saddle_searches.extxyz", failed_searches
+        )
+    _fail_if_raised(model_name, n_raised, total, "saddles")
 
 
 # Displacement for the finite-difference Hessian, in A. Small enough that the
@@ -1308,7 +1457,6 @@ def _reconverge_transition_states(model_name: str, model: Any, data_dir: Path) -
 # not dominated by the model's own numerical noise. Each structure costs 6N
 # force evaluations, so the whole reference set is a few thousand calls.
 HESSIAN_STEP = 1e-3
-HESSIAN_NAME = "landscape17_hessians_v3_omol_level"
 
 
 def _hessian_dir() -> Path:
@@ -1320,10 +1468,7 @@ def _hessian_dir() -> Path:
     pathlib.Path
         Directory holding one subdirectory per molecule.
     """
-    return (
-        download_github_data(filename=f"{HESSIAN_NAME}.zip", github_uri=DATA_URI)
-        / HESSIAN_NAME
-    )
+    return _download(HESSIAN_NAME)
 
 
 def _reference_hessian(folder: Path, atoms: Atoms) -> np.ndarray:
@@ -1430,6 +1575,7 @@ def test_hessians(mlip: tuple[str, Any]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     data_dir = _data_dir()
 
+    n_raised = total = 0
     for molecule in MOLECULES:
         records: list[Atoms] = []
         model_hessians: dict[str, np.ndarray] = {}
@@ -1467,9 +1613,12 @@ def test_hessians(mlip: tuple[str, Any]) -> None:
                 reference_hessians[label] = reference
                 model_hessians[label] = predicted
             records.append(record)
+            n_raised += record.info["failure"] != "none"
+            total += 1
 
         write(out_dir / f"{molecule.key}_hessians.extxyz", records)
         np.savez(out_dir / f"{molecule.key}_model_hessians.npz", **model_hessians)
         np.savez(
             out_dir / f"{molecule.key}_reference_hessians.npz", **reference_hessians
         )
+    _fail_if_raised(model_name, n_raised, total, "Hessians")
