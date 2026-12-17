@@ -94,8 +94,6 @@ def rebuild_table(
     data = table_json["data"]
     columns = table_json["columns"]
     weights = clean_weights(table_json.get("weights"))
-    # Remove values greater than int64 limits, and NaN any score they invalidate.
-    # Weights are needed to know which metrics contribute to the score.
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
