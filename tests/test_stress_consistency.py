@@ -11,7 +11,8 @@ from types import ModuleType, SimpleNamespace
 from ase import Atoms
 from ase.build import bulk
 from ase.calculators.calculator import Calculator, all_changes
-from ase.io import read
+from ase.calculators.singlepoint import SinglePointCalculator
+from ase.io import read, write
 from ase.neighborlist import neighbor_list
 from ase.stress import full_3x3_to_voigt_6_stress
 import numpy as np
@@ -28,6 +29,7 @@ from ml_peg.calcs.physicality.stress_consistency.calc_stress_consistency import 
     prepared,
     strained_structures,
 )
+from ml_peg.calcs.utils.run_log import end_run, start_run
 from ml_peg.models.mock import MockErrorCalculator
 
 ANALYSIS_MODULE = (
@@ -391,7 +393,7 @@ def test_missing_model_gives_no_scores(analysis_module, monkeypatch):
     per_structure = analysis_module.deviations_by_structure.__wrapped__()
     scores = analysis_module.stress_metrics.__wrapped__(per_structure)
     for metric in scores.values():
-        assert metric["missing_model"] is None
+        assert metric.get("missing_model") is None
 
 
 def test_unreadable_file_gives_nan(analysis_module, outputs_root):
@@ -428,3 +430,102 @@ def test_water_boxes_hold_intact_molecules():
         assert n_components == 27, name
         for label in range(n_components):
             assert struct[labels == label].get_chemical_formula() == "H2O", name
+
+
+def copy_model_outputs(
+    outputs_root: Path, source: str, target: str, modify=None
+) -> Path:
+    """
+    Copy a toy model's outputs under a new model name, optionally modifying frames.
+
+    Parameters
+    ----------
+    outputs_root
+        Root of the calculation outputs of the toy models.
+    source
+        Model whose outputs are copied.
+    target
+        Model name to copy the outputs to.
+    modify
+        Function applied to the frames of each structure before writing. Default
+        is `None`, copying them unchanged.
+
+    Returns
+    -------
+    Path
+        Calculation output directory holding the copy.
+    """
+    calc_path = calc_outputs_path(outputs_root)
+    (calc_path / target).mkdir(exist_ok=True)
+    for struct_name in STRUCTURES:
+        frames = read(calc_path / source / f"{struct_name}.xyz", index=":")
+        if modify is not None:
+            frames = modify(struct_name, frames)
+        write(calc_path / target / f"{struct_name}.xyz", frames)
+    return calc_path
+
+
+@pytest.mark.parametrize("final_status", ["failed", None])
+def test_failed_or_interrupted_rerun_is_not_scored(
+    analysis_module, outputs_root, monkeypatch, final_status
+):
+    """Test a rerun that failed or was interrupted hides the earlier outputs."""
+    model_name = f"rerun_{final_status or 'interrupted'}"
+    calc_path = copy_model_outputs(outputs_root, "mock", model_name)
+    run = start_run(calc_path, model_name)
+    if final_status is not None:
+        end_run(*run, final_status)
+    monkeypatch.setattr(analysis_module, "MODELS", ["mock", model_name])
+
+    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    scores = analysis_module.stress_metrics.__wrapped__(per_structure)
+
+    assert model_name not in per_structure
+    for metric in scores.values():
+        assert metric.get(model_name) is None
+        assert metric["mock"] < CONSISTENT_TOLERANCE
+
+
+def test_single_nan_stress_component_blanks_both_metrics(
+    analysis_module, outputs_root, monkeypatch
+):
+    """Test one non-finite stress component leaves the model unscored."""
+
+    def poison_one_frame(struct_name: str, frames: list[Atoms]) -> list[Atoms]:
+        if struct_name == "water_box_0":
+            frame = next(f for f in frames if f.info["step"] != 0)
+            stress = frame.get_stress(voigt=True).copy()
+            stress[3] = np.nan
+            frame.calc = SinglePointCalculator(
+                frame, energy=frame.get_potential_energy(), stress=stress
+            )
+        return frames
+
+    copy_model_outputs(outputs_root, "mock", "nan_stress", poison_one_frame)
+    monkeypatch.setattr(analysis_module, "MODELS", ["mock", "nan_stress"])
+
+    deviations = analysis_module.get_deviations("nan_stress", "water_box_0")
+    assert np.isnan(deviations.stress_energy)
+    assert np.isnan(deviations.strain_strain)
+
+    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    scores = analysis_module.stress_metrics.__wrapped__(per_structure)
+    for metric in scores.values():
+        assert metric["nan_stress"] is None
+
+
+def test_constant_energy_zero_stress_model_scores_zero(analysis_module, outputs_root):
+    """Test a trivially consistent constant model is penalised, not given 0."""
+    frames = read(
+        calc_outputs_path(outputs_root) / "mock" / "water_box_0.xyz", index=":"
+    )
+    for frame in frames:
+        frame.calc = SinglePointCalculator(frame, energy=-1.0, stress=np.zeros(6))
+
+    deviations = analysis_module.compute_deviations(frames)
+
+    assert deviations.stress_energy == analysis_module.DEGENERATE_DEVIATION
+    assert deviations.strain_strain == analysis_module.DEGENERATE_DEVIATION
+    thresholds = analysis_module.DEFAULT_THRESHOLDS
+    for metric_name, value in deviations.by_metric().items():
+        assert value >= thresholds[metric_name]["bad"]

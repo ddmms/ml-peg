@@ -32,6 +32,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_scatter
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -51,11 +52,16 @@ OUT_PATH = APP_ROOT / "data" / "physicality" / "stress_consistency"
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, _ = load_metrics_config(METRICS_CONFIG_PATH)
 
-# Smallest denominators of the relative deviations, guarding vanishing responses
-# (for example, a model that predicts zero everywhere): stress in eV/Å^3 and the
-# strain-strain block in eV.
+# Smallest responses accepted as the denominators of the relative deviations:
+# stress in eV/Å^3 and the strain-strain block in eV. On the strained, rattled
+# water boxes, MACE-MP-0b3 gives stress norms of at least 5e-2 eV/Å^3 and block
+# norms of at least 1e3 eV, so a response below these floors only comes from a
+# degenerate model (for example, constant energy and zero stress, which is
+# trivially consistent). Such a response is given `DEGENERATE_DEVIATION`, which
+# scores 0, rather than a vanishing deviation.
 STRESS_FLOOR = 1e-4
 STRAIN_STRAIN_FLOOR = 1e-3
+DEGENERATE_DEVIATION = 1.0
 
 # Must match the metric names in metrics.yml and the column names in
 # app_stress_consistency.
@@ -100,6 +106,59 @@ class StressDeviations:
 FAILED = StressDeviations(np.nan, np.nan)
 
 
+def relative_deviation(
+    difference: np.ndarray, reference: np.ndarray, floor: float
+) -> float:
+    """
+    Get the norm of a difference relative to the norm of a reference response.
+
+    Parameters
+    ----------
+    difference
+        Deviation from the identity.
+    reference
+        Response the deviation is measured against.
+    floor
+        Smallest reference norm accepted. Below it, the response is degenerate.
+
+    Returns
+    -------
+    float
+        Relative deviation, or `DEGENERATE_DEVIATION` if the reference norm is
+        below `floor`.
+    """
+    reference_norm = np.linalg.norm(reference)
+    if reference_norm < floor:
+        return DEGENERATE_DEVIATION
+    return float(np.linalg.norm(difference) / reference_norm)
+
+
+def is_evaluated(frame: Atoms) -> bool:
+    """
+    Check that a frame holds a finite energy and all six stress components.
+
+    Parameters
+    ----------
+    frame
+        Frame written by the calculation.
+
+    Returns
+    -------
+    bool
+        Whether energy and stress are present and finite.
+    """
+    try:
+        energy = frame.get_potential_energy()
+        stress = frame.get_stress(voigt=True)
+    except Exception:
+        return False
+    return (
+        bool(np.isfinite(energy))
+        and np.shape(stress) == (6,)
+        and bool(np.isfinite(stress).all())
+    )
+
+
 def strain_gradient(frame: Atoms, deformation: np.ndarray) -> np.ndarray:
     """
     Get the energy gradient with respect to the six Voigt strains of a frame.
@@ -138,15 +197,20 @@ def compute_deviations(frames: list[Atoms]) -> StressDeviations:
     Returns
     -------
     StressDeviations
-        Relative stress-energy deviation and strain-strain asymmetry. NaN if any
-        frame is missing or failed.
+        Relative stress-energy deviation and strain-strain asymmetry. NaN for
+        both if any required frame is missing, or lacks a finite energy or stress.
     """
-    reference = next(f for f in frames if f.info["step"] == 0)
+    reference = next((f for f in frames if f.info["step"] == 0), None)
     strained = {(f.info["component"], f.info["step"]): f for f in frames}
     expected = [
         (m, sign * k) for m in range(6) for k in STRAIN_STENCIL for sign in (1, -1)
     ]
-    if any(key not in strained for key in expected):
+    if reference is None or any(key not in strained for key in expected):
+        return FAILED
+    if not all(
+        is_evaluated(frame)
+        for frame in [reference, *(strained[key] for key in expected)]
+    ):
         return FAILED
 
     def strain_derivative(
@@ -194,18 +258,18 @@ def compute_deviations(frames: list[Atoms]) -> StressDeviations:
     )
     stress_predicted = voigt_6_to_full_3x3_stress(reference.get_stress(voigt=True))
     stress_reconstructed = voigt_6_to_full_3x3_stress(stress_from_energy)
-    stress_energy = float(
-        np.linalg.norm(stress_predicted - stress_reconstructed)
-        / max(np.linalg.norm(stress_reconstructed), STRESS_FLOOR)
+    stress_energy = relative_deviation(
+        stress_predicted - stress_reconstructed, stress_reconstructed, STRESS_FLOOR
     )
 
     # Strain-strain symmetry: column n is d g / d(strain_n)
     strain_strain_block = np.column_stack(
         [strain_derivative(strain_gradient, n) for n in range(6)]
     )
-    strain_strain = float(
-        np.linalg.norm(strain_strain_block - strain_strain_block.T)
-        / max(np.linalg.norm(strain_strain_block), STRAIN_STRAIN_FLOOR)
+    strain_strain = relative_deviation(
+        strain_strain_block - strain_strain_block.T,
+        strain_strain_block,
+        STRAIN_STRAIN_FLOOR,
     )
 
     return StressDeviations(stress_energy=stress_energy, strain_strain=strain_strain)
@@ -252,13 +316,16 @@ def deviations_by_structure() -> dict[str, dict[str, StressDeviations]]:
     """
     Get stress identity deviations for every (model, structure) pair.
 
+    Models whose latest calculation failed or was interrupted are left out, so
+    they are not scored from the outputs of an earlier run.
+
     Returns
     -------
     dict[str, dict[str, StressDeviations]]
-        Deviations for all structures, for all models.
+        Deviations for all structures, for all completed models.
     """
     results: dict[str, dict[str, StressDeviations]] = {}
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         results[model_name] = {}
         for struct_name in EXPECTED_STRUCTS:
             deviations = get_deviations(model_name, struct_name)
