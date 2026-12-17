@@ -7,7 +7,11 @@ contributors:
   - name: "Elliott Kasoar"
     github: "ElliottKasoar"
     email: "elliott.kasoar@stfc.ac.uk"
+  - name: "Janosh Riebesell"
+    github: "janosh"
 
 citations:
   - bibtex_key: chiang-2025-mlip-arena
     role: inspired_by
+  - bibtex_key: matbench-discovery
+    role: reference_data

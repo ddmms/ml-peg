@@ -1659,6 +1659,17 @@ def pytest_addoption(parser):
 """
 
 
+def test_d3_backend_does_not_invalidate_results(benchmark):
+    """Record the selected backend while allowing a different one on resume."""
+    run_benchmark(TEMPORARY_SCRIPT, "--d3-backend", "nvalchemi")
+    run = read_run(benchmark, "passes")
+    assert run["environment"]["d3_backend"] == "nvalchemi"
+    resumed = run_benchmark(
+        TEMPORARY_SCRIPT, "--d3-backend", "torch-dftd", "--skip-completed", "-rs"
+    )
+    assert completed_skips(resumed) == 2, resumed.stdout
+
+
 def test_logged_options(benchmark):
     """
     Test that options named in ``LOGGED_OPTIONS`` are recorded and resumed by.

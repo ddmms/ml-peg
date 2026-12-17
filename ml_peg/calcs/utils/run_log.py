@@ -24,6 +24,7 @@ from uuid import uuid4
 import warnings
 
 from ml_peg.calcs import CALCS_ROOT
+from ml_peg.models import d3_backend
 
 #: Version of the run log format, to allow analysis to reject logs it cannot read.
 SCHEMA_VERSION = 1
@@ -1322,6 +1323,8 @@ def start_run(
         "environment": deepcopy(_static_environment()),
         "model_config": model_config(model_name),
     }
+    # Record the requested D3 implementation outside the model and resume keys.
+    run["environment"]["d3_backend"] = d3_backend()
     # Kept so a re-run that only skips does not erase a completed result
     previous = _read_case(path)
     if previous and previous[0] == case and previous[1]["status"] == "completed":

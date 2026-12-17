@@ -9,6 +9,48 @@ field appears in two places in ML-PEG:
 - ``models.yml`` — the functional or method of the dataset the MLIP was trained on (or of the head being used).
 - ``metrics.yml`` — the reference method used to generate the benchmark data for a given metric.
 
+The app uses the reference recorded in each saved table, including older
+tables that store it in the thresholds. A missing or null reference appears
+as ``Unspecified``. A generic ``DFT`` label stays generic. Neither implies
+that a metric is ``Reference-free``.
+
+Before updating historical metadata, verify that the current reference
+matches the data used for the original calculation. Only then use
+``ml_peg analyse --category <category> --test <benchmark> --metadata-only``
+to refresh the saved table. This command also updates thresholds, weights
+and tooltips.
+
+Registering benchmark methods
+------------------------------
+
+Set only ``level_of_theory`` for the reference in each metric. ML-PEG looks up the
+method in ``REFERENCE_CATEGORIES`` in ``ml_peg/app/utils/theory.py``. For example,
+``PBE`` belongs to ``GGA`` and ``r2SCAN`` belongs to ``Meta-GGA``.
+
+The sidebar and custom collection builder both accept family searches.
+Use ``theory:DFT`` for all DFT families, ``theory:GGA`` for GGA alone, or
+``theory:Meta-GGA`` for meta-GGAs. Quote names with spaces, such as
+``theory:"Hybrid DFT"`` and ``theory:"GGA + U"``. A benchmark matches if
+any metric uses the family, including metrics with zero weight. Searching
+leaves weights unchanged.
+
+**Category and benchmark weights** controls how categories contribute to
+the overall score and how benchmarks contribute to each category. The
+reference labels here are informational.
+
+**Filter metrics by reference method** excludes individual metrics from
+benchmark scores. Under **Adjust scoring**, excluded metrics show
+**Excluded by reference filter** below their saved weight. Reinstating a
+method preserves any deliberately zero weights.
+
+In the reference picker, ``PBE (5)`` means five metrics use PBE, including
+those with zero weight.
+
+When adding a new method, add its name once under the appropriate category.
+Omit the basis set in the registry. For example, ``CCSD(T)/CBS`` uses the
+``CCSD(T)`` entry. Keep the complete label in the benchmark. Run
+``pytest tests/test_theory_families.py`` to check every benchmark.
+
 Flagging level of theory mismatches
 -----------------------------------
 
@@ -118,8 +160,8 @@ The following special strings are used:
      - Meaning
    * - ``Experimental``
      - Reference values taken from experiment (e.g. measured lattice constants, enthalpies).
-   * - ``null``
-     - No level-of-theory comparison is made; no warning badge will be shown for this metric. Seen in physicality benchmarks where a metric is e.g. number of energy minima.
+   * - ``Reference-free``
+     - The metric uses no external reference data, for example when counting energy minima. Set ``level_of_theory`` to ``Reference-free``. The app skips the level-of-theory warning for this metric.
 
 
 Reference table
@@ -162,7 +204,7 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``wb97md3 + 1b CCSD(T)``
 - ``GGA-PW91``
 - ``Experimental`` (see :ref:`special values <special-values>`)
-- ``null`` (see :ref:`special values <special-values>`)
+- ``Reference-free`` (see :ref:`special values <special-values>`)
 
 
 See also

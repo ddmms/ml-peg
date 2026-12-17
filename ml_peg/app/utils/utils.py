@@ -8,15 +8,17 @@ from functools import lru_cache
 import json
 from numbers import Number
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from dash.dash_table import DataTable
 import dash.dash_table.Format as TableFormat
 from matplotlib import colormaps
 import numpy as np
+import pandas as pd
 import yaml
 
 from ml_peg import models as ml_peg_models
+from ml_peg.app.utils.theory import reference_category, theory_families
 from ml_peg.models import MODELS_ROOT
 from ml_peg.models.get_models import get_model_names
 
@@ -56,6 +58,7 @@ class ThresholdEntry(TypedDict):
     good: float
     bad: float
     unit: str
+    level_of_theory: NotRequired[str | None]
 
 
 Thresholds = dict[str, ThresholdEntry]
@@ -1000,11 +1003,25 @@ WARNING_CATEGORY_DESCRIPTIONS = {
 }
 DEFAULT_WARNING_CATEGORY = "dft"
 
-# Tokens grouped by category keeps the classification simple.
-CATEGORY_TOKENS = {
-    "experimental": ("experimental",),
-    "high_level": ("ccsd(t)", "mp2", "dlpno-ccsd(t)/cbs", "dmc"),
-    "dft": ("pbe", "r2scan"),
+# Labels for the fields of ``MetricEstimate`` shown in tooltips and exported to
+# CSVs. Confidence intervals map (low, high) fields to the kind of interval.
+UNCERTAINTY_INTERVALS = {
+    ("ci_low", "ci_high"): "sampling",
+    ("ci_low_ref", "ci_high_ref"): "incl. reference",
+}
+UNCERTAINTY_LABELS = {
+    "n_eff_min": "Min. effective samples",
+    "method": "Uncertainty method",
+    "note": "Uncertainty note",
+}
+# Uncertainty fields exported to table CSVs, and the suffix of each column name
+UNCERTAINTY_CSV_FIELDS = {
+    **{
+        field: f"95 % CI {bound} ({kind})"
+        for fields, kind in UNCERTAINTY_INTERVALS.items()
+        for field, bound in zip(fields, ("low", "high"), strict=True)
+    },
+    **UNCERTAINTY_LABELS,
 }
 
 
@@ -1024,16 +1041,127 @@ def _categorize_benchmark_level(level: str | None) -> str | None:
         ``"experimental"``). Returns ``DEFAULT_WARNING_CATEGORY`` when the level
         is missing or unknown.
     """
-    if not level:
-        return DEFAULT_WARNING_CATEGORY
-
-    normalized = str(level).strip().lower()
-
-    for category, tokens in CATEGORY_TOKENS.items():
-        if any(token in normalized for token in tokens):
-            return category
-
+    families = theory_families(level)
+    if "Experimental" in families:
+        return "experimental"
+    if {"Coupled cluster", "Perturbation theory", "Quantum Monte Carlo"}.intersection(
+        families
+    ):
+        return "high_level"
     return DEFAULT_WARNING_CATEGORY
+
+
+def add_uncertainty_tooltips(
+    rows: Sequence[Mapping[str, Any]],
+    tooltip_rows: list[dict[str, Any]],
+    uncertainties: Mapping[str, Mapping[str, Mapping[str, Any]]] | None,
+    thresholds: Mapping[str, Mapping[str, Any]] | None = None,
+    show_normalized: bool = False,
+) -> list[dict[str, Any]]:
+    """
+    Add confidence intervals to the tooltips of metric cells.
+
+    Parameters
+    ----------
+    rows
+        Table rows currently displayed, each with an ``id`` of the model name.
+    tooltip_rows
+        Tooltip data for each row, updated in place.
+    uncertainties
+        Uncertainty information keyed by model name, then metric name.
+    thresholds
+        Metric thresholds, used for units. Default is `None`.
+    show_normalized
+        Whether normalised scores are displayed. Confidence intervals are in the
+        units of the raw metrics, so are not added if `True`. Default is `False`.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        Updated tooltip data for each row.
+    """
+    if not uncertainties or show_normalized:
+        return tooltip_rows
+    thresholds = thresholds or {}
+
+    for row, tooltip_row in zip(rows, tooltip_rows, strict=True):
+        for metric, info in uncertainties.get(row.get("id"), {}).items():
+            # Cells cleared by the element filter no longer show the saved metric
+            if row.get(metric) is None:
+                continue
+            decimals = column_decimals([r.get(metric) for r in rows])
+            unit = (thresholds.get(metric) or {}).get("unit")
+            unit = f" {unit}" if unit else ""
+
+            lines = []
+            for (low, high), kind in UNCERTAINTY_INTERVALS.items():
+                if low in info:
+                    lines.append(
+                        f"95 % CI ({kind}): [{info[low]:.{decimals}f}, "
+                        f"{info[high]:.{decimals}f}]{unit}"
+                    )
+            for field, label in UNCERTAINTY_LABELS.items():
+                if field in info:
+                    value = info[field]
+                    if field == "n_eff_min":
+                        value = f"{value:.0f}"
+                    lines.append(f"{label}: {value}")
+            tooltip_row[metric] = {"type": "markdown", "value": "  \n".join(lines)}
+    return tooltip_rows
+
+
+def build_table_csv_frame(
+    rows: Sequence[Mapping[str, Any]] | None,
+    export_cols: Sequence[str],
+    uncertainties: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    show_normalized: bool = False,
+) -> pd.DataFrame:
+    """
+    Build the data frame exported when a table is downloaded as CSV.
+
+    Each metric with uncertainties is followed by a column for each uncertainty
+    field that any row has, matching the information shown in the cell tooltips.
+
+    Parameters
+    ----------
+    rows
+        Table rows currently displayed, each with an ``id`` of the model name.
+    export_cols
+        Columns to export, in order.
+    uncertainties
+        Uncertainty information keyed by model name, then metric name. Default is
+        `None`.
+    show_normalized
+        Whether normalised scores are displayed. Confidence intervals are in the
+        units of the raw metrics, so are not exported if `True`. Default is `False`.
+
+    Returns
+    -------
+    pd.DataFrame
+        Table data to export.
+    """
+    rows = rows or []
+    frame = pd.DataFrame(list(rows)).reindex(columns=export_cols)
+    if not uncertainties or show_normalized:
+        return frame
+
+    columns = {}
+    for metric in export_cols:
+        columns[metric] = frame[metric]
+        # Cells cleared by the element filter no longer show the saved metric, so
+        # their saved uncertainties no longer apply
+        metric_info = [
+            uncertainties.get(row.get("id"), {}).get(metric, {})
+            if row.get(metric) is not None
+            else {}
+            for row in rows
+        ]
+        for field, suffix in UNCERTAINTY_CSV_FIELDS.items():
+            if any(field in info for info in metric_info):
+                columns[f"{metric} {suffix}"] = [
+                    info.get(field) for info in metric_info
+                ]
+    return pd.DataFrame(columns, index=frame.index)
 
 
 def build_level_of_theory_warnings(
@@ -1068,7 +1196,9 @@ def build_level_of_theory_warnings(
 
     model_theory_levels = model_theory_levels or {}
     metric_levels = {
-        metric: level for metric, level in (metric_levels or {}).items() if level
+        metric: level
+        for metric, level in (metric_levels or {}).items()
+        if level and reference_category(level) != "Reference-free"
     }
     model_configs = model_configs or {}
 
