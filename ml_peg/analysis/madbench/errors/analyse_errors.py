@@ -140,7 +140,6 @@ def load_labels(data_path: Path) -> list[dict[str, Any]]:
                 {
                     "reference": reference,
                     "class": class_name,
-                    "subset": info["subset"],
                     "identity": info["id"],
                     "frame": (spec["file"], info["id"]),
                     "atoms": atoms,
@@ -722,7 +721,7 @@ def errors_tables(
     summaries = {}
 
     for (reference, class_name), members in sorted(groups.items()):
-        key = f"{reference}|{class_name}|all|all"
+        key = f"{reference}|{class_name}"
         per_model = {model: [frames[(i, model)] for i in members] for model in records}
         eligible = {
             "energy": {
@@ -756,10 +755,7 @@ def errors_tables(
             "labels": len(members),
             "benchmark_frames": release.get(class_name, 0),
             "stress_labels": eligible["stress"],
-            "common": {
-                prop: {"models": len(models), "frames": len(keys)}
-                for prop, (models, keys) in cohorts.items()
-            },
+            "common_frames": {prop: len(keys) for prop, (_, keys) in cohorts.items()},
         }
 
         for model, model_frames in per_model.items():
@@ -779,10 +775,7 @@ def errors_tables(
 
             for prop in UNITS:
                 stats = property_statistics(model_frames, prop)
-                denominator = (
-                    statuses["compatible"] if prop == "energy" else eligible[prop]
-                )
-                coverage = f"{stats[f'{prop}_frames']} / {denominator}"
+                total = statuses["compatible"] if prop == "energy" else eligible[prop]
                 cohort_models, keys = cohorts[prop]
                 ranked = model in cohort_models
                 # unranked models keep the score on their own frames
@@ -798,7 +791,8 @@ def errors_tables(
                 common[f"{prop}_ranked"] = ranked
 
                 for row, values in ((available, stats), (common, shared)):
-                    row[f"{prop}_coverage"] = coverage
+                    row[f"{prop}_scored"] = stats[f"{prop}_frames"]
+                    row[f"{prop}_eligible"] = total
                     for stat in STATISTICS:
                         row[f"{prop}_{stat}"] = values.get(
                             f"{prop}_{stat}_{UNITS[prop]}"
@@ -947,7 +941,7 @@ def comparison_entries(
 
             models[model] = cells
 
-        entries[f"{class_name}|all|full"] = {
+        entries[class_name] = {
             "models": models,
             "frames": {
                 "energy": len(matched),
@@ -1086,84 +1080,42 @@ def reference_disagreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
         set.intersection(*[set(found) for found in by_reference.values()])
     )
 
-    def atoms_of(reference: str, key: str) -> Atoms:
-        """
-        Get the frame of one structure in one reference.
-
-        Parameters
-        ----------
-        reference
-            Reference key.
-        key
-            Structure identity.
-
-        Returns
-        -------
-        Atoms
-            Labelled frame.
-        """
-        return by_reference[reference][key]["atoms"]
-
-    def valid_forces(key: str) -> bool:
-        """
-        Check whether all six references give finite forces for a structure.
-
-        Parameters
-        ----------
-        key
-            Structure identity.
-
-        Returns
-        -------
-        bool
-            True when every force label is finite.
-        """
-        return all(
-            np.isfinite(atoms_of(reference, key).get_forces()).all()
-            for reference in REFERENCES
-        )
-
-    def valid_stress(key: str) -> bool:
-        """
-        Check whether all six references give a finite bulk stress for a structure.
-
-        Parameters
-        ----------
-        key
-            Structure identity.
-
-        Returns
-        -------
-        bool
-            True when every stress label exists and is finite.
-        """
-        return all(
-            by_reference[reference][key]["stress"] is not None
-            and np.isfinite(by_reference[reference][key]["stress"]).all()
-            for reference in REFERENCES
-        )
+    # frames of each structure, the MAD-2 frame first
+    atoms = {
+        key: [by_reference[reference][key]["atoms"] for reference in REFERENCES]
+        for key in labelled
+    }
+    stresses = {
+        key: [by_reference[reference][key]["stress"] for reference in REFERENCES]
+        for key in labelled
+    }
 
     # same atoms and geometry in all six, any cell
     geometry_mismatch = sorted(
         key
         for key in labelled
-        if not all(
-            same_geometry(atoms_of(reference, key), atoms_of(MAD, key))
-            for reference in REFERENCES
-        )
+        if not all(same_geometry(frame, atoms[key][0]) for frame in atoms[key])
     )
+    # same cell and periodicity as well
+    cell_matches = {
+        key
+        for key in labelled
+        if all(same_inputs(frame, atoms[key][0]) for frame in atoms[key])
+    }
     force_frames = [
-        key for key in labelled if key not in geometry_mismatch and valid_forces(key)
+        key
+        for key in labelled
+        if key not in geometry_mismatch
+        and all(np.isfinite(frame.get_forces()).all() for frame in atoms[key])
     ]
     stress_frames = [
         key
         for key in force_frames
         if by_reference[MAD][key]["class"] == "bulk"
+        and key in cell_matches
         and all(
-            same_inputs(atoms_of(reference, key), atoms_of(MAD, key))
-            for reference in REFERENCES
+            stress is not None and np.isfinite(stress).all() for stress in stresses[key]
         )
-        and valid_stress(key)
     ]
 
     result = {}
@@ -1182,12 +1134,7 @@ def reference_disagreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
             "forces_frames": len(frames["forces"]),
             "stress_frames": len(frames["stress"]),
             "cell_differs_frames": sum(
-                1
-                for key in frames["forces"]
-                if not all(
-                    same_inputs(atoms_of(reference, key), atoms_of(MAD, key))
-                    for reference in REFERENCES
-                )
+                key not in cell_matches for key in frames["forces"]
             ),
             "geometry_mismatch": in_class(geometry_mismatch),
         }

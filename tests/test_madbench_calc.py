@@ -123,7 +123,7 @@ def frame(numbers: list[int], x: float = 0.0, bulk: bool = False, **info) -> Ato
     Returns
     -------
     Atoms
-        Frame with fields id, class, subset and protocol.
+        Frame with fields id, class and protocol.
     """
     positions = [[x + 1.5 * index, 0.0, 0.0] for index in range(len(numbers))]
     atoms = Atoms(
@@ -132,9 +132,7 @@ def frame(numbers: list[int], x: float = 0.0, bulk: bool = False, **info) -> Ato
         cell=np.eye(3) * 6.0 if bulk else None,
         pbc=bulk,
     )
-    atoms.info.update(
-        {"class": "bulk" if bulk else "molecule", "subset": "s", "protocol": "p"}
-    )
+    atoms.info.update({"class": "bulk" if bulk else "molecule", "protocol": "p"})
     atoms.info.update(info)
     return atoms
 

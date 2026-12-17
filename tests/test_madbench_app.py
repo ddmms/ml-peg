@@ -30,7 +30,7 @@ DATASETS = {
 }
 
 
-def make_row(model: str, value: float, energy_coverage: str = "4 / 4") -> dict:
+def make_row(model: str, value: float, energy_scored: int = 4) -> dict:
     """
     Build one row of the errors table.
 
@@ -40,8 +40,8 @@ def make_row(model: str, value: float, energy_coverage: str = "4 / 4") -> dict:
         Model key.
     value
         Value of every statistic.
-    energy_coverage
-        Energy coverage, scored over comparable frames.
+    energy_scored
+        Frames with a scored energy, of 4 comparable ones.
 
     Returns
     -------
@@ -57,12 +57,14 @@ def make_row(model: str, value: float, energy_coverage: str = "4 / 4") -> dict:
 
     for prop in tables.PROPERTIES:
         row[f"{prop}_ranked"] = True
-        row[f"{prop}_coverage"] = "4 / 4"
+        row[f"{prop}_scored"] = 4
+        row[f"{prop}_eligible"] = 4
 
         for stat in tables.STATISTICS:
             row[f"{prop}_{stat}"] = value
 
-    row["energy_coverage"] = energy_coverage
+    row["energy_scored"] = energy_scored
+    row["energy_ranked"] = energy_scored == 4
 
     return row
 
@@ -124,18 +126,18 @@ def write_dataset(root: Path, dataset: str, classes: list[str], scale: float) ->
         stress = 4 if class_name in ("all", "bulk") and "bulk" in classes else 0
 
         for reference in REFERENCES:
-            key = f"{reference}|{class_name}|all|all"
+            key = f"{reference}|{class_name}"
             summaries[key] = {
                 "labels": 4,
                 "benchmark_frames": 5,
                 "stress_labels": stress,
-                "common": {prop: {"frames": 4} for prop in tables.PROPERTIES},
+                "common_frames": dict.fromkeys(tables.PROPERTIES, 4),
             }
             found = [make_row("first", 1.0 * scale), make_row("second", 2.0 * scale)]
             rows[f"{key}|common"] = found
             rows[f"{key}|available"] = found
 
-        entries[f"{class_name}|all|full"] = {
+        entries[class_name] = {
             "models": {
                 "first": model_cells(1.0 * scale),
                 "second": model_cells(2.0 * scale, ranked=False),
@@ -315,11 +317,8 @@ def test_errors_no_stress_for_molecules(errors_app: tables.ErrorsApp) -> None:
 
 def test_energy_ranked_only_when_complete(errors_app: tables.ErrorsApp) -> None:
     """An energy on part of the comparable frames is shown but not ranked."""
-    assert tables.complete(make_row("first", 1.0, "4 / 4"), "energy")
-    assert not tables.complete(make_row("first", 1.0, "3 / 4"), "energy")
-
-    key = "mad/r2scan|bulk|all|all|common"
-    errors_app.data["mad2"]["errors"]["rows"][key] = [make_row("first", 1.0, "3 / 4")]
+    key = "mad/r2scan|bulk|common"
+    errors_app.data["mad2"]["errors"]["rows"][key] = [make_row("first", 1.0, 3)]
     rows, _, tooltips, colours, _ = errors_app.errors_view(
         "mad2", "mad/r2scan", "energy", "bulk", "common", None
     )
@@ -371,4 +370,3 @@ def test_element_filter_for_selection() -> None:
     assert not tables.filtered_selection(dataset, "all", None)
     assert "H" in tables.filtered_selection(dataset, "molecule", ["H"])
     assert "Si" in tables.filtered_selection(dataset, "all", ["Si"])
-    assert tables.filtered_selection({}, "all", ["H"])

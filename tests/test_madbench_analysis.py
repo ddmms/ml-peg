@@ -63,19 +63,16 @@ def test_partial_scores():
     records = {k: analysis.model_record({}, k) for k in ("test", "full")}
     results = analysis.errors_tables(labels, frames, records)
     for mode in ("available", "common"):
-        rows = results["rows"][f"matpes/pbe|bulk|all|all|{mode}"]
+        rows = results["rows"][f"matpes/pbe|bulk|{mode}"]
         row, complete = rows
-        assert row["energy_coverage"] == "8 / 8"
+        assert (row["energy_scored"], row["energy_eligible"]) == (8, 8)
         assert row["energy_ranked"] == (mode == "common")
         assert complete["energy_ranked"] == (mode == "common")
-        assert results["summaries"]["matpes/pbe|bulk|all|all"]["common"]["energy"] == {
-            "models": 2,
-            "frames": 8,
-        }
-        assert row["forces_coverage"] == "9 / 10"
+        assert results["summaries"]["matpes/pbe|bulk"]["common_frames"]["energy"] == 8
+        assert (row["forces_scored"], row["forces_eligible"]) == (9, 10)
         assert not row["forces_ranked"]
         assert complete["forces_ranked"]
-        assert complete["forces_coverage"] == "10 / 10"
+        assert complete["forces_scored"] == 10
 
 
 def test_unknown_protocol():
@@ -106,7 +103,7 @@ def test_no_eligible_energy():
         [label], {(0, "m"): frame}, {"m": analysis.model_record({}, "m")}
     )
     for rows in tables["rows"].values():
-        assert rows[0]["energy_coverage"] == "0 / 0"
+        assert rows[0]["energy_eligible"] == 0
         assert rows[0]["energy_mae"] is None
         assert not rows[0]["energy_ranked"]
 
@@ -120,14 +117,11 @@ def test_incomplete_energy_does_not_change_common_frames():
         frames[i, "full"] = sample(i)[1]
         frames[i, "partial"] = sample(i, valid=i < 2)[1]
     scores = analysis.errors_tables(labels, frames, records)
-    assert scores["summaries"]["matpes/pbe|bulk|all|all"]["common"]["energy"] == {
-        "models": 1,
-        "frames": 3,
-    }
+    assert scores["summaries"]["matpes/pbe|bulk"]["common_frames"]["energy"] == 3
     for rows in scores["rows"].values():
         assert rows[0]["energy_ranked"]
         assert not rows[1]["energy_ranked"]
-        assert rows[1]["energy_coverage"] == "2 / 3"
+        assert (rows[1]["energy_scored"], rows[1]["energy_eligible"]) == (2, 3)
 
 
 def test_partial_prediction_file(tmp_path):
@@ -153,14 +147,9 @@ def test_disjoint_comparable_populations():
         for j, model in enumerate(records)
     }
     tables = analysis.errors_tables(labels, frames, records)
-    assert tables["summaries"]["matpes/pbe|all|all|all"]["common"]["energy"] == {
-        "models": 0,
-        "frames": 0,
-    }
+    assert tables["summaries"]["matpes/pbe|all"]["common_frames"]["energy"] == 0
     for rows in tables["rows"].values():
-        assert all(
-            r["energy_coverage"] == "1 / 1" and not r["energy_ranked"] for r in rows
-        )
+        assert all(r["energy_scored"] == 1 and not r["energy_ranked"] for r in rows)
 
 
 def test_inferred_energies_cannot_be_ranked():
@@ -201,10 +190,7 @@ def test_prediction_to_app(tmp_path):
             run(tmp_path, FakeModel())
             assert analysis.write_app_data(data, outputs, dest, ["fake"]) == ["fake"]
             content = json.loads((dest / "bulk.json").read_text())
-            assert set(content["comparison"]["entries"]) == {
-                "all|all|full",
-                "bulk|all|full",
-            }
+            assert set(content["comparison"]["entries"]) == {"all", "bulk"}
             assert "fake" in content["models"]
         else:
             with pytest.raises(ValueError, match="Stale prediction"):

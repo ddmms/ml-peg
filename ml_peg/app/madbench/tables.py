@@ -219,11 +219,7 @@ def filtered_selection(
     if not excluded:
         return ""
 
-    elements = dataset.get("elements")
-
-    if not elements:
-        return "Missing element metadata. Clear the element filter to see results."
-
+    elements = dataset["elements"]
     overlap = set(elements.get(class_name, elements["all"])).intersection(excluded)
 
     if not overlap:
@@ -233,49 +229,6 @@ def filtered_selection(
         "This selection includes excluded elements "
         f"({', '.join(sorted(overlap))}). Clear the filter or choose another selection."
     )
-
-
-def coverage(text: str) -> tuple[int, int]:
-    """
-    Read a coverage field.
-
-    Parameters
-    ----------
-    text
-        Coverage, for example "148 / 199".
-
-    Returns
-    -------
-    tuple[int, int]
-        Scored and eligible frames.
-    """
-    scored, _, total = str(text).partition("/")
-
-    return int(scored), int(total)
-
-
-def complete(row: dict, prop: str) -> bool:
-    """
-    Check whether a model is ranked, scored on every eligible frame.
-
-    Parameters
-    ----------
-    row
-        Row of the errors table.
-    prop
-        Selected property.
-
-    Returns
-    -------
-    bool
-        True when the analysis ranks the model and it has every eligible frame.
-    """
-    if not row.get(f"{prop}_ranked"):
-        return False
-
-    scored, total = coverage(row[f"{prop}_coverage"])
-
-    return scored == total and total > 0
 
 
 def reasons_text(reasons: dict[str, int]) -> str:
@@ -770,7 +723,7 @@ class ErrorsApp(MadbenchApp):
             Rows, columns, tooltips, colours and the summary line.
         """
         errors = self.data[dataset]["errors"]
-        key = f"{reference}|{class_name}|all|all"
+        key = f"{reference}|{class_name}"
 
         if key not in errors["summaries"]:
             return [], [], [], [], "No labels in this selection."
@@ -793,10 +746,10 @@ class ErrorsApp(MadbenchApp):
 
         # ranked models first, by MAE
         ranked = sorted(
-            (row for row in rows if complete(row, prop)),
+            (row for row in rows if row[f"{prop}_ranked"]),
             key=lambda row: row[f"{prop}_mae"],
         )
-        rows = ranked + [row for row in rows if not complete(row, prop)]
+        rows = ranked + [row for row in rows if not row[f"{prop}_ranked"]]
 
         _, unit, precision, _ = PROPERTIES[prop]
         empty = "-" if mode == "common" else "no prediction"
@@ -815,13 +768,14 @@ class ErrorsApp(MadbenchApp):
         ]
 
         # ranked models share these frames
-        shared = summary["common"][prop]["frames"]
+        shared = summary["common_frames"][prop]
         table = []
         tooltips = []
 
         for row in rows:
-            ranked_row = complete(row, prop)
-            scored, total = coverage(row[f"{prop}_coverage"])
+            ranked_row = row[f"{prop}_ranked"]
+            scored = row[f"{prop}_scored"]
+            total = row[f"{prop}_eligible"]
 
             table.append(
                 {
@@ -1082,9 +1036,7 @@ class ComparisonApp(MadbenchApp):
         tuple[list[dict], list[dict], list[dict], list[dict], str]
             Rows, columns, tooltips, colours and the summary line.
         """
-        entry = self.data[dataset]["comparison"]["entries"].get(
-            f"{class_name}|all|full"
-        )
+        entry = self.data[dataset]["comparison"]["entries"].get(class_name)
 
         if entry is None:
             return (

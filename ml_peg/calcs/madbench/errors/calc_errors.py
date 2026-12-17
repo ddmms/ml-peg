@@ -467,7 +467,7 @@ def run_dataset(
     fingerprint: str,
     calc: Callable[[], Calculator],
     classes: list[str],
-    desc: str = "structures",
+    desc: str,
 ) -> dict[str, dict[str, Any]]:
     """
     Predict every distinct structure of one dataset, reusing valid saved rows.
