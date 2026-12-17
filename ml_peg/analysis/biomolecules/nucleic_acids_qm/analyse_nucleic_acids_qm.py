@@ -161,6 +161,11 @@ def read_references() -> dict[str, dict[str, dict]]:
                 f"Cannot read {path} ({exc}). Please re-run mock calculation.",
                 allow_module_level=True,
             )
+        if not frames:
+            pytest.skip(
+                f"{path} contains no frames. Please re-run mock calculation.",
+                allow_module_level=True,
+            )
         points = defaultdict(dict)
         for atoms in frames:
             points[atoms.info["point_id"]][atoms.info["role"]] = atoms.info

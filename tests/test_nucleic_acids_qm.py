@@ -816,12 +816,36 @@ def test_mock_missing_frame_skips_analysis(
     sys.modules.pop(ANALYSIS_MODULE, None)
 
 
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [("", "Cannot read"), ("\n  \n", "contains no frames")],
+    ids=["empty", "whitespace"],
+)
 def test_unreadable_mock_skips_analysis(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calc_outputs: Path
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    calc_outputs: Path,
+    content: str,
+    message: str,
 ):
-    """Test the analysis is skipped if a mock output file cannot be read."""
-    (calc_outputs / "mock" / "backbone.xyz").write_text("")
-    with pytest.raises(pytest.skip.Exception, match="Cannot read"):
+    """
+    Test the analysis is skipped if a mock output file is unreadable or has no frames.
+
+    Parameters
+    ----------
+    tmp_path
+        Temporary directory for the analysis outputs.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    calc_outputs
+        Calculation outputs of the toy dataset.
+    content
+        Text written to the mock output file.
+    message
+        Expected part of the skip message.
+    """
+    (calc_outputs / "mock" / "backbone.xyz").write_text(content)
+    with pytest.raises(pytest.skip.Exception, match=message):
         import_analysis(tmp_path, monkeypatch)
     sys.modules.pop(ANALYSIS_MODULE, None)
 
