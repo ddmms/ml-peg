@@ -24,11 +24,32 @@ from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
-CALC_VERSION = 2
+CALC_VERSION = 3
 
 # Match the force threshold and step limit of Matbench Discovery.
 FMAX = 0.05  # eV/Å
 MAX_STEPS = 500
+
+
+class GuardedLBFGS(LBFGS):
+    """Prevent negative curvature from turning a downhill step uphill."""
+
+    def update(self, pos, forces, r0, f0):
+        """
+        Give unreliable curvature pairs zero weight in the L-BFGS history.
+
+        Parameters
+        ----------
+        pos, forces
+            Current positions and forces.
+        r0, f0
+            Previous positions and forces, or None on the first step.
+        """
+        with np.errstate(divide="ignore"):
+            super().update(pos, forces, r0, f0)
+        history = getattr(self, "state", self)  # ASE 3.28 stores history on self.
+        if history.rho and history.y[-1] @ history.s[-1] <= 1e-12:
+            history.rho[-1] = 0.0
 
 
 def get_data_path() -> Path:
@@ -68,7 +89,7 @@ def relax(atoms: Atoms) -> bool:
     ValueError
         If the model gives non-finite energy, forces or stress at any step.
     """
-    optimizer = LBFGS(FrechetCellFilter(atoms), logfile=None)
+    optimizer = GuardedLBFGS(FrechetCellFilter(atoms), logfile=None)
     for converged in optimizer.irun(fmax=FMAX, steps=MAX_STEPS):
         energy = atoms.get_potential_energy()
         forces, stress = atoms.get_forces(), atoms.get_stress()

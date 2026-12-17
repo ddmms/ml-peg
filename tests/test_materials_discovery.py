@@ -171,8 +171,8 @@ def test_calc_resumes(
         patch.setattr(calc, "relax", interrupt)
         with pytest.raises(KeyboardInterrupt):
             calc.test_materials_discovery(("model", MockModel()))
-    # L-BFGS must not resume a v1 (FIRE) checkpoint.
-    (partial,) = out_dir.glob(".structures-v2-*.extxyz")
+    # Never resume a checkpoint made before the curvature check.
+    (partial,) = out_dir.glob(".structures-v3-*.extxyz")
     assert (out_dir / "structures.extxyz").read_text() == complete
     first = "".join(complete.splitlines(keepends=True)[:6])
     for text, expected in (
@@ -204,7 +204,9 @@ def test_calc_resumes(
         ("energy", np.inf, 1),
         ("forces", np.nan, 1),
         ("stress", np.nan, 1),
-        ("forces", 1.0, 2),
+        ("forces", 0.5, 3),
+        ("forces", 1.0, 3),
+        ("forces", 1.0 + 1e-12, 3),
     ],
 )
 def test_relax(prop, value, calls, monkeypatch):
@@ -222,14 +224,15 @@ def test_relax(prop, value, calls, monkeypatch):
                 "forces": np.zeros((len(atoms), 3)),
                 "stress": np.zeros(6),
             }
-            if self.n_calls == 1 or np.isfinite(value):
+            if self.n_calls > 1 and prop == "forces":
+                self.results["forces"][:] = 1.0
+            elif self.n_calls == 1 or np.isfinite(value):
                 self.results[prop] += value
                 # A nonfinite first energy would otherwise recover on the next step.
                 if prop == "energy" and not np.isfinite(value):
                     self.results["forces"] += 1
 
-    # Constant forces give L-BFGS zero curvature after the first step.
-    monkeypatch.setattr(calc, "MAX_STEPS", 1)
+    monkeypatch.setattr(calc, "MAX_STEPS", 2)
     atoms = bulk("Cu")
     calculator = TestCalculator()
     atoms.calc = calculator
@@ -237,6 +240,11 @@ def test_relax(prop, value, calls, monkeypatch):
         assert calc.relax(atoms) == (calls == 1)
         assert atoms.get_potential_energy() == float(prop == "energy")
         assert atoms.info["n_steps"] == calls - 1
+        if prop == "forces":
+            # Negative, zero and tiny positive curvature all retain ASE's 1/70 scale.
+            np.testing.assert_allclose(
+                atoms.positions, (value + 1) / 70, rtol=1e-14, atol=0
+            )
     else:
         with pytest.raises(ValueError, match="Non-finite"):
             calc.relax(atoms)

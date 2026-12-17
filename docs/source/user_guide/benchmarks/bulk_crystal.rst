@@ -1348,6 +1348,8 @@ Summary
 
 Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are stable against the Materials Project convex hull. ASE L-BFGS relaxes the atoms and cell together using the Fréchet cell filter. The force threshold is 0.05 eV/Å and the limit is 500 steps.
 
+Negative curvature can send L-BFGS uphill. ``GuardedLBFGS`` gives an update zero weight when the dot product of the displacement and the change in gradient is at most ``1e-12``.
+
 The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces.
 
 The sample comes from the unique prototypes in Matbench Discovery. It excludes compounds containing ytterbium because the reference calculations used a Yb\ :sup:`2+` pseudopotential, while Yb is trivalent in most compounds (see `pymatgen issue 2968 <https://github.com/materialsproject/pymatgen/issues/2968>`_).
@@ -1366,14 +1368,14 @@ The fit requires more than ten usable structures per element on average. If too 
 
 Add the remaining error to each structure's reference energy above the hull. This keeps the Materials Project hull and MP2020 corrections fixed. Matbench Discovery instead recalculates the corrections for the model-relaxed structures and uses models already on the Materials Project energy scale. Elemental offsets cannot correct differences in bonding between functionals.
 
-Across 81 models with published formation energies on Matbench Discovery, the median absolute change in F1 after fitting offsets was 0.004. The Spearman correlation between rankings was 0.998. For the 10,000 ``mace-omat-0`` relaxations, F1 rose from 0.556 to 0.836. Fitting on four fifths of the sample and predicting the held-out fifth in turn gave 0.835.
+Across 81 models with published formation energies on Matbench Discovery, the median absolute change in F1 after fitting offsets was 0.004. The Spearman correlation between rankings was 0.998. For the 10,000 ``mace-omat-0`` relaxations, F1 rose from 0.557 to 0.837. Fitting on four fifths of the sample and predicting the held-out fifth in turn gave 0.835.
 
 Metrics
 -------
 
 A relaxation fails if it raises an error or returns a non-finite result. A finite result at the step limit still counts as a prediction.
 
-Convergence alone does not guarantee a physical structure. With ``mace-omat-0``, 20 crystals met the force threshold after expanding to more than twice their initial volume. In ``wbm-4-23419``, the nearest atoms moved beyond the model's 6 Å cutoff, leaving zero forces.
+Convergence alone does not guarantee a physical structure. Without the curvature check, ``mace-omat-0`` expanded ``wbm-4-23419`` until every atom was beyond the model's 6 Å cutoff and the forces vanished. With the check, the number of crystals that expanded to more than four times their initial volume fell from 15 to 1.
 
 1. Stability F1
 
@@ -1400,7 +1402,7 @@ Classifying every structure as stable gives F1 = 0.26. The lower threshold of 0.
 Benchmark speed
 ---------------
 
-Slow. Relaxing 10,000 crystals with ``mace-omat-0`` took about 20 minutes on Viper using 48 single-threaded CPU workers. Each crystal took 17 L-BFGS steps on average. The benchmark runs serially by default. Interrupted runs resume from the last complete relaxation when the inputs, model settings and protocol version match.
+Slow. Relaxing 10,000 crystals with ``mace-omat-0`` took about 14 minutes on Viper using 48 single-threaded CPU workers. Each crystal took 13 L-BFGS steps on average. The benchmark runs serially by default. Interrupted runs resume from the last complete relaxation when the inputs, model settings and protocol version match.
 
 Data availability
 -----------------
