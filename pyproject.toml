@@ -131,6 +131,7 @@ Repository = "https://github.com/ddmms/ml-peg/"
 Documentation = "https://ddmms.github.io/ml-peg/"
 
 [dependency-groups]
+nvalchemi = ["nvalchemi-toolkit-ops[torch]>=0.3.0,<=0.6.0"]
 # The WTE plugin is only available from GitHub, so use a uv group rather than
 # a pip extra whose source override would be ignored.
 thermal-conductivity = [

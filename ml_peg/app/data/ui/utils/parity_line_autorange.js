@@ -31,22 +31,53 @@ guide and the clip together lets Plotly autorange to the current selection. */
     return -1;
   }
 
-  // Extent of every visible trace, ignoring the guide itself and the click
-  // highlight, which stays out of the legend and would otherwise hold the
-  // range open at a point belonging to a hidden model.
+  function isFiniteNumber(value) {
+    return typeof value === "number" && isFinite(value);
+  }
+
+  // Half-widths of a trace's error bars on one axis, or null if there are none
+  // to include. Matches _trace_extent_values in plot_helpers.py: only symmetric
+  // error bars given as data arrays, which is what the plotting decorators write.
+  function errorHalfWidths(error) {
+    if (!error || error.visible === false) return null;
+    if (error.type !== undefined && error.type !== null && error.type !== "data") {
+      return null;
+    }
+    const halfWidths = error.array;
+    return Array.isArray(halfWidths) || ArrayBuffer.isView(halfWidths)
+      ? halfWidths
+      : null;
+  }
+
+  // Extent of every visible trace, including its error bars, ignoring the guide
+  // itself and the click highlight, which stays out of the legend and would
+  // otherwise hold the range open at a point belonging to a hidden model.
   function visibleExtent(traces, guideIndex, positiveOnly) {
     let low = Infinity;
     let high = -Infinity;
+    function include(value) {
+      if (positiveOnly && value <= 0) return;
+      if (value < low) low = value;
+      if (value > high) high = value;
+    }
     traces.forEach((trace, index) => {
       if (index === guideIndex || trace.name === "__clicked_point__") return;
       if (trace.visible === false || trace.visible === "legendonly") return;
-      [trace.x, trace.y].forEach((values) => {
-        for (let i = 0; i < (values || []).length; i++) {
-          const value = values[i];
-          if (typeof value !== "number" || !isFinite(value)) continue;
-          if (positiveOnly && value <= 0) continue;
-          if (value < low) low = value;
-          if (value > high) high = value;
+      [
+        [trace.x, trace.error_x],
+        [trace.y, trace.error_y],
+      ].forEach(([values, error]) => {
+        values = values || [];
+        for (let i = 0; i < values.length; i++) {
+          if (isFiniteNumber(values[i])) include(values[i]);
+        }
+        const halfWidths = errorHalfWidths(error);
+        if (!halfWidths) return;
+        const count = Math.min(values.length, halfWidths.length);
+        for (let i = 0; i < count; i++) {
+          if (!isFiniteNumber(values[i]) || !isFiniteNumber(halfWidths[i])) continue;
+          include(values[i] - halfWidths[i]);
+          include(values[i] + halfWidths[i]);
         }
       });
     });

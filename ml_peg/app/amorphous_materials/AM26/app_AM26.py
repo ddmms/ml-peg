@@ -51,7 +51,7 @@ def get_app() -> AM26App:
     return AM26App(
         name=BENCHMARK_NAME,
         description=(
-            "Raw zero-shot energy and force errors across five AM26 "
+            "Elementally aligned zero-shot energy and force errors across five AM26 "
             "amorphous-material systems."
         ),
         table_path=DATA_PATH / "am26_metrics_table.json",
