@@ -497,3 +497,59 @@ Reference data:
     "Machine learning potentials for complex aqueous systems made simple," Proc. Natl.
     Acad. Sci. U.S.A., vol. 118, e2110077118, Sept. 2021.
     https://doi.org/10.1073/pnas.2110077118
+
+
+Surface Alloy Reorganisation
+============================
+
+Summary
+-------
+
+Performance in predicting reaction energies and barriers for mechanisms involving metal dopants at terraces and step edge defects.
+
+Metrics
+-------
+
+1. Reaction energy MAE
+
+   Mean Absolute Error (compared to PBE DFT reference data) for the reaction energy of all reactions not involving identical initial and final states (up to symmetry)
+   Reaction energies are calculated as the energy of the final state minus the energy of the initial state for each mechanism.
+
+2. Reaction barrier MAE
+
+   Mean Absolute Error (compared to PBE DFT reference data) for the reaction barrier of all reactions.
+   Reaction barriers are calculated as the energy of the transition state minus the energy of the initial state for each mechanism.
+
+Thresholds
+----------
+
+The barriers and energies are assessed to identify the contribution of each mechanism to
+the overall surface reorganisation, following
+`Nanoscale (2026) 18(18), 9709-9722 <https://doi.org/10.1039/d5nr05517b>`_.
+
+The diffusion barrier is itself on the order of 5 kJ/mol, so an error of that magnitude
+is expected to make little difference to the frequency at which a mechanism occurs, and
+is taken as the ``good`` threshold. An error of 40 kJ/mol in a barrier, by contrast,
+substantially changes how often the mechanism occurs and is likely to lead to incorrect
+conclusions about the structure of the surface, and is taken as the ``bad`` threshold.
+Reaction energies are assessed against the same thresholds; note that reaction energies
+and barriers have different magnitudes and different error distributions, so this is a
+choice of a common scale rather than a separately derived one.
+
+Benchmark speed
+---------------
+
+Fast: tests are likely to take roughly a minute (about 20 seconds on a NVIDIA GeForce RTX 5080 for mace-mh-1-omat).
+
+Data availability
+-----------------
+
+Input data:
+
+* Structures for local minima and transition states, optimised with optB86b-vdW as a reference method.
+
+  * Karageorgiou I., Michaelides A., Berger F. "Mechanisms for the formation of active sites in single-atom alloys." Nanoscale, 2026, 18(18), 9709-22. https://doi.org/10.1039/d5nr05517b
+
+Reference data:
+
+* PBE single-point DFT calculations are performed using VASP, with a plane-wave energy cutoff of 400 eV.

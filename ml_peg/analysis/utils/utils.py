@@ -24,6 +24,7 @@ from sklearn.metrics import (
 )
 from yaml import safe_load
 
+from ml_peg.app.utils.theory import validate_metric_reference
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
     RESERVED_TABLE_COLUMNS,
@@ -184,7 +185,8 @@ def load_metrics_config(
             unit_value = str(metric_config["unit"]).strip()
         else:
             unit_value = "-"
-        level_of_theory = metric_config.get("level_of_theory")
+        validate_metric_reference(metric_config, f"{config_path} [{metric_name}]")
+        level_of_theory = metric_config["level_of_theory"]
 
         metric_threshold: ThresholdEntry = {
             "good": good_value,

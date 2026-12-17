@@ -156,22 +156,6 @@ _PRESET_BUTTON_STYLE = {
     "cursor": "pointer",
 }
 
-_APPLY_BUTTON_STYLE = {
-    "padding": "4px 12px",
-    "fontSize": "12px",
-    "backgroundColor": "var(--mlpeg-accent)",
-    "color": "#fff",
-    "border": "none",
-    "borderRadius": "4px",
-    "cursor": "pointer",
-}
-
-# Apply style when the staged selection differs from the committed filter.
-_APPLY_BUTTON_STYLE_PENDING = {
-    **_APPLY_BUTTON_STYLE,
-    "boxShadow": "0 0 0 3px rgba(34, 139, 230, 0.35)",
-}
-
 _ELEMENT_COVERAGE_PATH = APP_ROOT / "data" / "element_coverage.json"
 
 
@@ -599,7 +583,7 @@ def get_element_filter() -> Div:
                 "Apply",
                 id="element-filter-apply",
                 n_clicks=0,
-                style=_APPLY_BUTTON_STYLE,
+                className="mlpeg-filter-apply",
             ),
             Button(
                 "Exclude all",
@@ -758,7 +742,7 @@ def register_element_filter_callbacks() -> None:
 
     @callback(
         Output("element-filter-apply", "children"),
-        Output("element-filter-apply", "style"),
+        Output("element-filter-apply", "className"),
         Input("element-filter-pending", "data"),
         Input("element-filter", "data"),
         prevent_initial_call=False,
@@ -780,8 +764,8 @@ def register_element_filter_callbacks() -> None:
             Apply button label and style reflecting whether changes are pending.
         """
         if set(pending or []) != set(committed or []):
-            return "Apply •", _APPLY_BUTTON_STYLE_PENDING
-        return "Apply", _APPLY_BUTTON_STYLE
+            return "Apply •", "mlpeg-filter-apply is-pending"
+        return "Apply", "mlpeg-filter-apply"
 
     @callback(
         Output("element-filter", "data"),

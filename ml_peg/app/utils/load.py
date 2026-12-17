@@ -154,7 +154,22 @@ def rebuild_table(
     style = get_table_style(data, scored_data=scored_data)
     column_widths = calculate_column_widths(width_labels, min_metric_width=170)
     model_levels = table_json.get("model_levels_of_theory") or {}
-    metric_levels = table_json.get("metric_levels_of_theory") or {}
+    saved_levels = table_json.get("metric_levels_of_theory") or {}
+    metric_levels = {}
+    # Only the saved table can attest to the reference used for this run.
+    # Older tables may record it only in the saved thresholds.
+    for metric, threshold in table_json["thresholds"].items():
+        level = saved_levels.get(
+            metric, threshold.get("level_of_theory", threshold.get("level"))
+        )
+        # Older tables stored the functional and dispersion correction separately.
+        if isinstance(level, dict):
+            method = level.get("level_of_theory")
+            dispersion = level.get("dispersion_method")
+            level = f"{method}+{dispersion}" if method and dispersion else method
+        if isinstance(level, str) and level.strip().casefold() == "reference free":
+            level = "Reference-free"
+        metric_levels[metric] = level
     model_configs = table_json.get("model_configs") or {}
 
     # Add model configs and levels missing from older table metadata
