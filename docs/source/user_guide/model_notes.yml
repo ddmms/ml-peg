@@ -210,7 +210,8 @@ models:
       ``aceff_v2_omol.ckpt``
     notes: |
       Trained on the subset of OMol25 that contains only H, B, C, N, O, F, Na, Si,
-      P, S, Cl, K, Br and I: the AceFF-2.0 elements plus Na and K. It needs
+      P, S, Cl, K, Br and I: the AceFF-2.0 elements plus Na and K. Unlike
+      AceFF-2.0, it includes a short-range ZBL repulsion term, so it needs
       TorchMD-Net 3.1.0 or later. Model weights are licensed under CC BY-ND 4.0.
 
       - **Citation:** Farr et al. (2026).
