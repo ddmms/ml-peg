@@ -55,7 +55,7 @@ def test_brittle_crack(mlip: tuple[str, Any]) -> None:
         Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
     """
     model_name, model = mlip
-    calc = model.get_calculator(precision="high")
+    calc = ct.vacuum_padded(model.get_calculator(precision="high"))
     out = OUT_PATH / model_name
     out.mkdir(parents=True, exist_ok=True)
     symbols = {case["symbol"] for case in CASES.values()}

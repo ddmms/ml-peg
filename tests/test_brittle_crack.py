@@ -1043,3 +1043,134 @@ def test_d_threshold_is_per_unit_length_of_crack_front():
         th = an.DEFAULT_THRESHOLDS[f"{case['label']} D error"]
         assert th["good"] == pytest.approx(0.0733, abs=5e-5), name
         assert th["bad"] == pytest.approx(3 * th["good"], rel=1e-3), name
+
+
+class _FullyPeriodicOnly(Calculator):
+    """SW that, like some models, rejects structures periodic along some axes only."""
+
+    implemented_properties = ["energy", "forces", "stress"]
+
+    def calculate(
+        self, atoms=None, properties=("energy",), system_changes=all_changes
+    ) -> None:
+        """
+        Evaluate SW, refusing partly periodic structures.
+
+        Parameters
+        ----------
+        atoms
+            Structure.
+        properties
+            Requested properties.
+        system_changes
+            Changes since the last call.
+        """
+        super().calculate(atoms, properties, system_changes)
+        if self.atoms.pbc.any() and not self.atoms.pbc.all():
+            raise ValueError("no periodicity along a subset of axes")
+        sw = _sw()
+        self.results = {
+            "energy": sw.get_potential_energy(self.atoms),
+            "forces": sw.get_forces(self.atoms),
+            "stress": sw.get_stress(self.atoms),
+        }
+
+
+def _partly_periodic_si():
+    """
+    Build a rattled Si block periodic along z only.
+
+    Returns
+    -------
+    Atoms
+        The block, in a cell with little room along x and y.
+    """
+    from ase.build import bulk
+
+    atoms = bulk("Si", "diamond", a=5.43, cubic=True) * (2, 2, 1)
+    atoms.rattle(0.05, seed=1)
+    atoms.set_pbc([False, False, True])
+    return atoms
+
+
+def test_vacuum_padding_gives_the_partly_periodic_energy_and_forces():
+    """A model that needs full periodicity sees the cluster padded with vacuum."""
+    atoms = _partly_periodic_si()
+    expected = atoms.copy()
+    expected.calc = _sw()
+    with pytest.raises(ValueError, match="subset of axes"):
+        _FullyPeriodicOnly().get_potential_energy(atoms)
+    atoms.calc = ct.vacuum_padded(_FullyPeriodicOnly())
+    assert atoms.get_potential_energy() == pytest.approx(
+        expected.get_potential_energy(), abs=1e-9
+    )
+    assert atoms.get_forces() == pytest.approx(expected.get_forces(), abs=1e-9)
+    with pytest.raises(NotImplementedError):
+        atoms.get_stress()
+
+
+def test_vacuum_padding_leaves_fully_periodic_structures_alone():
+    """Bulk cells pass through, with the stress the elastic constants need."""
+    from ase.build import bulk
+
+    atoms = bulk("Si", "diamond", a=5.5, cubic=True)
+    expected = atoms.copy()
+    expected.calc = _sw()
+    atoms.calc = ct.vacuum_padded(_FullyPeriodicOnly())
+    assert atoms.get_potential_energy() == pytest.approx(
+        expected.get_potential_energy(), abs=1e-12
+    )
+    assert atoms.get_stress() == pytest.approx(expected.get_stress(), abs=1e-12)
+
+
+def _trace_frames(loads, branches=None):
+    """
+    Build bare frames carrying the info the trace checks read.
+
+    Parameters
+    ----------
+    loads
+        K/K_G of each frame.
+    branches
+        Branch label of each frame; all ``"stable"`` by default.
+
+    Returns
+    -------
+    list[Atoms]
+        One frame per load.
+    """
+    from ase import Atoms
+
+    branches = branches or ["stable"] * len(loads)
+    frames = []
+    for load, branch in zip(loads, branches, strict=True):
+        frame = Atoms("Si")
+        frame.info.update(K_over_KG=load, branch=branch)
+        frames.append(frame)
+    return frames
+
+
+def test_a_trace_that_only_runs_down_from_its_start_is_detected():
+    """Only a fold-free descent out of the window counts as a wrong first step."""
+    down = _trace_frames([0.6, 0.5997, 0.55, 0.29])
+    assert ct._ran_down_from_start(down, "window", 0.6)
+    assert not ct._ran_down_from_start(down, "stalled", 0.6)
+    up = _trace_frames([0.6, 0.62, 1.5, 3.01])
+    assert not ct._ran_down_from_start(up, "window", 0.6)
+    folded = _trace_frames([0.6, 1.2, 0.9, 0.29], ["stable"] * 2 + ["unstable"] * 2)
+    assert not ct._ran_down_from_start(folded, "window", 0.6)
+
+
+def test_first_step_in_load_replaces_only_the_first_tangent():
+    """The first bordered solve returns the load direction; later ones are real."""
+    from matscipy.fracture_mechanics import continuation as cont
+
+    original = cont.bordered_solve
+    jac = np.array([[2.0, 1.0]])
+    direction = np.array([0.0, 1.0])
+    with ct._first_step_in_load(cont):
+        first = cont.bordered_solve(jac, direction, np.zeros(1), 1.0)
+        second = cont.bordered_solve(jac, direction, np.zeros(1), 1.0)
+    assert first == pytest.approx(direction)
+    assert second == pytest.approx(original(jac, direction, np.zeros(1), 1.0))
+    assert cont.bordered_solve is original
