@@ -32,7 +32,12 @@ MAX_STEPS = 500
 
 
 class GuardedLBFGS(LBFGS):
-    """Prevent negative curvature from turning a downhill step uphill."""
+    """
+    Prevent negative curvature from turning a downhill step uphill.
+
+    Remove this workaround once all supported ASE versions fix
+    `issue 2078 <https://gitlab.com/ase/ase/-/work_items/2078>`__.
+    """
 
     def update(self, pos, forces, r0, f0):
         """
