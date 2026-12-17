@@ -1,0 +1,65 @@
+"""Test OC20NEB reaction-level resume without running a GPU calculation."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from ase import Atoms
+from ase.io import write
+import pytest
+
+from ml_peg.calcs.nebs.OC20NEB import calc_OC20NEB as oc20
+
+
+def test_resume_reactions(tmp_path, monkeypatch):
+    """Reuse complete paths and retry only missing, invalid or stale reactions."""
+    inputs = tmp_path / "OC20NEB"
+    inputs.mkdir()
+    out = tmp_path / "outputs"
+    atoms = Atoms("Cu")
+    model = SimpleNamespace(get_calculator=lambda **kwargs: None)
+    monkeypatch.setattr(oc20, "OUT_PATH", out)
+    monkeypatch.setattr(oc20, "MODELS", {"test": model})
+    monkeypatch.setattr(oc20, "download_s3_data", lambda **kwargs: tmp_path)
+    calls = []
+
+    def fake_neb(file_prefix, **kwargs):
+        calls.append(file_prefix.name)
+        file_prefix.parent.mkdir(parents=True, exist_ok=True)
+        assert not kwargs["write_results"]
+        write(f"{file_prefix}-neb-band.extxyz", [atoms] * 10)
+        return SimpleNamespace(
+            run=lambda **kwargs: None,
+            neb=SimpleNamespace(get_forces=lambda: atoms.positions + 1),
+            results={"barrier": 1, "delta_E": 0},
+            results_file=file_prefix.parent / f"{file_prefix.name}-neb-results.dat",
+        )
+
+    monkeypatch.setattr(oc20, "NEB", fake_neb)
+
+    def run(resume=True):
+        calls.clear()
+        oc20.test_oc20neb("test", SimpleNamespace(getoption=lambda _: resume))
+        return set(calls)
+
+    names = {"finished", "failed", "partial", "missing", "truncated"}
+    for name in names:
+        write(inputs / f"{name}.xyz", [atoms, atoms])
+    assert run() == names
+    with pytest.raises(pytest.skip.Exception, match="already completed"):
+        run()
+
+    folder = out / "test"
+    for name, row in [("failed", "nan nan nan"), ("partial", "1 2")]:
+        result = folder / f"{name}-neb-results.dat"
+        header = result.read_text().splitlines()[0]
+        result.write_text(f"{header}\n{row}\n")
+    (out / "missing-dft.xyz").unlink()
+    write(folder / "truncated-neb-band.extxyz", [atoms] * 2)
+    assert run() == names - {"finished"}
+
+    monkeypatch.setattr(oc20, "CALC_VERSION", oc20.CALC_VERSION + 1)
+    assert run() == names
+    monkeypatch.setattr(oc20, "model_config", lambda _: {"config_sha256": "different"})
+    assert run() == names
+    assert run(resume=False) == names
