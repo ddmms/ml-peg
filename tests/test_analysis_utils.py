@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
+from ase import Atoms
+from ase.io import Trajectory, write
 import numpy as np
 import pytest
 
@@ -11,6 +14,7 @@ from ml_peg.analysis.utils import utils
 from ml_peg.analysis.utils.utils import (
     THRESHOLD_DEPENDENT_KEY,
     build_dispersion_name_map,
+    check_frame_count,
     dump_json,
     load_metrics_config,
     mape,
@@ -57,11 +61,13 @@ metrics:
     good: 0.0
     bad: 10.0
     unit: eV
+    level_of_theory: PBE
     tooltip: Mean absolute error
   Padded MAE:
     good: 0.0
     bad: 10.0
     unit: eV
+    level_of_theory: PBE
     tooltip: Mean absolute error, padded by coverage
     threshold_dependent: true
 """
@@ -127,3 +133,13 @@ def test_dump_json_failure(tmp_path, monkeypatch):
 
     assert json.loads(path.read_text()) == {"a": 1}
     assert list(path.parent.iterdir()) == [path]
+
+
+def test_check_frame_count(tmp_path: Path):
+    """Test trajectories shorter than a finished run are rejected."""
+    path = tmp_path / "run.traj"
+    write(path, [Atoms("H")] * 3)
+    with Trajectory(path) as traj:
+        check_frame_count(traj, 3)  # A finished run should not raise
+        with pytest.raises(ValueError, match="incomplete run: 3 of 4 frames"):
+            check_frame_count(traj, 4)
