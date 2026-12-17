@@ -15,6 +15,7 @@ from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.utils.run_log import describe_run, format_timestamp
 from ml_peg.cli.profile import register_profile_command
+from ml_peg.models import D3Backend
 
 if TYPE_CHECKING:
     from collections import Counter
@@ -270,6 +271,10 @@ def run_calcs(
             ),
         ),
     ] = None,
+    d3_backend: Annotated[
+        D3Backend | None,
+        Option(help="Backend for added D3 corrections (default: torch-dftd)."),
+    ] = None,
     category: Annotated[
         CalcCategories,
         Option(
@@ -331,6 +336,8 @@ def run_calcs(
         corresponding to all available models.
     models_file
         Path to model definitions YAML file. Default is models.yml in models directory.
+    d3_backend
+        Backend for separate D3 corrections. Defaults to torch-dftd.
     category
         Category to run calculations for. Default is `*`, corresponding to all
         categories.
@@ -393,6 +400,9 @@ def run_calcs(
     if models_file:
         options.extend(["--models-file", models_file])
 
+    if d3_backend:
+        options.extend(["--d3-backend", d3_backend])
+
     if test_suite != "*":
         options.extend(["--test-suite", test_suite])
 
@@ -450,6 +460,16 @@ def run_analysis(
             ),
         ),
     ] = False,
+    metadata_only: Annotated[
+        bool,
+        Option(
+            help=(
+                "Whether to only update metadata (thresholds, weights, tooltips) of "
+                "saved tables from metrics.yml, recalculating scores without "
+                "re-running the analysis."
+            ),
+        ),
+    ] = False,
     verbose: Annotated[
         bool, Option(help="Whether to run pytest with verbose and stdout printed.")
     ] = True,
@@ -475,12 +495,27 @@ def run_analysis(
     update
         Whether to update saved tables and plots, preserving results for models not
         being analysed, rather than overwriting them. Default is `False`.
+    metadata_only
+        Whether to only update metadata of saved tables, recalculating scores without
+        re-running the analysis. Default is `False`.
     verbose
         Whether to run pytest with verbose and stdout printed. Default is `True`.
     """
     import pytest
 
     from ml_peg.analysis import ANALYSIS_ROOT
+
+    if metadata_only:
+        if test_suite != "*":
+            raise ValueError(
+                "--test-suite cannot be combined with --metadata-only. Please select "
+                "benchmarks to update using --category and --test."
+            )
+
+        from ml_peg.analysis.utils.update_metadata import update_metadata
+
+        update_metadata(category=category, test=test)
+        return
 
     options = list(ANALYSIS_ROOT.glob(f"{category}/{test}/analyse_*.py"))
     if not options:

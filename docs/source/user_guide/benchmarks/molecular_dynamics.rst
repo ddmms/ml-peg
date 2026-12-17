@@ -2,6 +2,87 @@
 Molecular dynamics
 ==================
 
+Metal self-diffusion
+====================
+
+Summary
+-------
+
+Performance in predicting self-diffusion in liquid metals compared to experimental
+measurements. Ideal crystal structures of about 8000 atoms are heated for 10 ps at
+1.5 times the measurement temperature in kelvin, followed by 10 ps equilibration
+and 25 ps production at the measurement temperature. These NPT stages use zero
+external pressure, allowing the model density to differ from experiment.
+States sampled every 1 ps during production start 25 separate 1 ps NVE
+trajectories. All stages use a 2 fs timestep. The diffusion coefficient is
+computed by integrating the velocity autocorrelation function
+(VACF) using the Green–Kubo relation
+described by Tuckerman [tuckerman2015]_. Sensitivity to the cosine-taper onset
+is checked with 11 tapers starting over 0.45–0.60 ps and all ending at 1.0 ps,
+taking the median diffusion coefficient.
+A spread above 5% of the absolute median triggers a warning and leaves the
+model unscored. Models missing any VACF, for any element or temperature, are
+also left unscored.
+
+Metrics
+-------
+
+1. Diffusion coefficient log error
+
+For each element, the absolute natural logarithm of the model/reference diffusion
+ratio is averaged over temperatures, then equally over elements.
+
+The good target is set to :math:`\ln(1.05)`, corresponding to a 5% multiplicative
+deviation, comparable to typical experimental uncertainties (except Al) and
+the estimated residual finite-size bias. Using experimental viscosities, the
+Yeh–Hummer approximation [yeh2004]_ predicts a roughly 4–5% reduction in diffusion
+for these cells compared to an infinite system.
+The bad target is set to :math:`\ln(1.25)`, corresponding to a 25% multiplicative
+deviation and a factor-1.25 difference in the diffusion timescale.
+
+Arrhenius fits are shown for reference, with their prefactor :math:`D_0` and
+activation energy :math:`E_0` shown on hover.
+
+Benchmark speed
+---------------
+
+Very slow: tests are expected to take 10 hours to a day on GPU, depending on the model.
+
+As reference: The ``dpa-4-nano-omat`` and ``grace-2l-omat`` models take about 8 and 18 hours on an RTX6000 GPU for the full benchmark.
+
+Each run covers one element, selected with ``--system`` (0–4).
+
+Data availability
+-----------------
+
+Input structures:
+
+Prepared with ASE using crystallographic data from the Crystallography Open Database:
+
+* Al: COD 9008460
+* Cu: COD 9008468
+* Fe: COD 2300200
+* Ni: COD 2100652
+* Ti: COD 9008554
+
+Reference data (DOI):
+
+* Al: 10.1088/1742-6596/340/1/012077
+* Cu: 10.1103/PhysRevB.81.012102
+* Fe: 10.1088/1361-648X/ab2855
+* Ni: 10.1103/PhysRevB.77.092201
+* Ti: 10.1103/PhysRevB.80.212203
+
+.. [tuckerman2015] Mark E. Tuckerman, *Statistical Mechanics: Theory and Molecular
+   Simulation*. Oxford University Press (2015).
+   ISBN 978-0-19-852526-4.
+
+.. [yeh2004] In-Chul Yeh and Gerhard Hummer, *System-Size Dependence of Diffusion
+   Coefficients and Viscosities from Molecular Dynamics Simulations with Periodic
+   Boundary Conditions*. J. Phys. Chem. B 108, 15873–15879 (2004).
+   DOI: 10.1021/jp0477147.
+
+
 Liquid densities
 ================
 
@@ -20,6 +101,11 @@ Metrics
 For each system, the density is calculated by taking the average density of an NPT molecular
 dynamics run. The initial part of the simulation, here 500 ps, is omitted from the density
 calculation. This is compared to the reference density, obtained from experiment.
+
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar. Confidence
+intervals of the metrics, propagated from these by a parametric bootstrap, are shown in
+the table cell tooltips and included in table downloads.
 
 Benchmark speed
 ---------------
@@ -62,6 +148,16 @@ protocol uses a 0.5 fs timestep and runs for about 2.06 ns per model and
 polymer at the default time prefactor. The predicted density is compared to the
 experimental reference density.
 
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar. Confidence
+intervals of the metrics, propagated from these by a parametric bootstrap, are shown in
+the table cell tooltips and included in table downloads.
+These only include sampling noise within each trajectory, not variation between
+independent simulations (e.g. from different chain packings).
+Densities taken from precomputed values, rather than trajectories, have no uncertainty
+estimate. These are shown without error bars, and metrics that use them have no
+confidence interval.
+
 Benchmark speed
 ---------------
 
@@ -100,6 +196,11 @@ For each system, the density is calculated by taking the average density of an N
 dynamics run. The initial part of the simulation, here 500 ps, is omitted from the density
 calculation. This is compared to the reference density, obtained from experiment.
 
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar. Confidence
+intervals of the metrics, propagated from these by a parametric bootstrap, are shown in
+the table cell tooltips and included in table downloads.
+
 Benchmark speed
 ---------------
 
@@ -137,10 +238,16 @@ Metrics
 
 
 For each system, the density is calculated by taking the average density of an NPT molecular
-dynamics run. The initial part of the simulation, here 500 ps, is omitted from the density
+dynamics run. The first half of the simulation, here 500 ps, is omitted from the density
 calculation. This is compared to the reference density, obtained from experiment.
 The excess volume is computed as the difference between the actual molar volume of the mixture and the ideal molar volume obtained by linear combination of the pure-component molar volumes.
 The concentration of the minimal excess volume is estimated by fitting a quadratic to the three grid points surrounding the minimum and taking the vertex of the parabola.
+
+The 95 % confidence interval of each predicted density, from sampling noise and
+accounting for correlation between frames, is shown as an error bar on the density
+curve. Confidence intervals of the metrics, propagated from these by a parametric
+bootstrap, are shown in the table cell tooltips and included in table downloads. These
+do not include uncertainties in the experimental reference data.
 
 Benchmark speed
 ---------------

@@ -8,7 +8,7 @@ from importlib import metadata
 from pathlib import Path
 import time
 
-from dash import html
+from dash import Input, Output, callback, html
 from dash.dash_table import DataTable
 from dash.dcc import Checklist, Download, Dropdown, Loading, Store
 from dash.dcc import Input as DCC_Input
@@ -20,6 +20,7 @@ from ml_peg import __version__
 from ml_peg.analysis.utils.utils import Thresholds, calc_table_scores, get_table_style
 from ml_peg.app.utils.build_credits import build_benchmark_credit_components
 from ml_peg.app.utils.model_order import order_model_rows
+from ml_peg.app.utils.reference_weights import reference_weights
 from ml_peg.app.utils.register_callbacks import (
     register_category_table_callbacks,
     register_download_callbacks,
@@ -742,6 +743,7 @@ def build_weight_components(
     hide_spacer = [_spacer()] if has_hide else []
     link_spacer = [_spacer()] if has_link else []
 
+    metric_levels = getattr(table, "metric_levels_of_theory", None)
     weight_inputs = [
         build_weight_input(
             input_id=f"{input_id}-input",
@@ -750,6 +752,39 @@ def build_weight_components(
         )
         for i, (column, input_id) in enumerate(zip(columns, input_ids, strict=True))
     ]
+
+    if use_thresholds:
+        for control, prefix in zip(weight_inputs, input_ids, strict=True):
+            control.style.update(flexDirection="column", justifyContent="flex-start")
+            control.children.append(
+                Span(
+                    "Excluded by reference filter",
+                    id=f"{prefix}-reference-note",
+                    className="mlpeg-reference-note",
+                    hidden=True,
+                )
+            )
+
+        @callback(
+            [Output(f"{prefix}-reference-note", "hidden") for prefix in input_ids],
+            Input("reference-filter", "data", allow_optional=True),
+        )
+        def hide_reference_notes(selected):
+            """
+            Show exclusions independently of each metric's saved weight.
+
+            Parameters
+            ----------
+            selected
+                Applied reference methods.
+
+            Returns
+            -------
+            list[bool]
+                Whether to hide each metric's exclusion note.
+            """
+            mask = reference_weights(None, columns, metric_levels, selected)
+            return [mask is None or mask[column] != 0 for column in columns]
 
     container = Div(
         [
@@ -849,9 +884,9 @@ def build_weight_components(
     layout = [container]
 
     model_levels = getattr(table, "model_levels_of_theory", None)
-    metric_levels = getattr(table, "metric_levels_of_theory", None)
     model_configs = getattr(table, "model_configs", None)
     run_states = getattr(table, "model_run_states", None)
+    uncertainties = getattr(table, "uncertainties", None)
 
     # Callbacks to update table scores when table weight dicts change
     if table.id == SUMMARY_TABLE_ID:
@@ -891,13 +926,14 @@ def build_weight_components(
             metric_levels=metric_levels,
             model_configs=model_configs,
             run_states=run_states,
+            uncertainties=uncertainties,
         )
 
     register_weight_callbacks(
         table.id, columns, input_ids, getattr(table, "weights", None), reset_id
     )
 
-    register_download_callbacks(table.id)
+    register_download_callbacks(table.id, uncertainties=uncertainties)
 
     return Div(layout)
 

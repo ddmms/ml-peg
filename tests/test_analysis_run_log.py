@@ -31,7 +31,7 @@ from ml_peg.models import get_models
 
 pytestmark = pytest.mark.usefixtures("fake_models")
 
-THRESHOLDS = {"MAE": {"good": 0.0, "bad": 10.0, "unit": "eV"}}
+THRESHOLDS = {"MAE": {"good": 0.0, "bad": 10.0, "unit": "eV", "level_of_theory": "PBE"}}
 
 
 @pytest.fixture
