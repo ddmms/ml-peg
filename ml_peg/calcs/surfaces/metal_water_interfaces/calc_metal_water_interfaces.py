@@ -1,4 +1,4 @@
-"""Run calculations for OC25 metal water interfaces benchmark."""
+"""Run calculations for metal water interfaces benchmark."""
 
 from __future__ import annotations
 
@@ -50,9 +50,9 @@ RUN_STEPS = 40000  # 40 ps production (recorded)
 @pytest.mark.very_slow
 @pytest.mark.parametrize("system", SYSTEMS)
 @pytest.mark.parametrize("mlip", MODELS.items())
-def test_oc25_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
+def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
     """
-    Run OC25 metal water interfaces test.
+    Run metal water interfaces test.
 
     Runs Langevin MD (via janus-core) on a metal(111)/water interface with the
     bottom two slab layers fixed. The production trajectory is written to
@@ -77,13 +77,10 @@ def test_oc25_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None
 
     data_dir = (
         download_s3_data(
-            filename="oc25_metal_water_interfaces.zip",
-            key=(
-                "inputs/surfaces/oc25_metal_water_interfaces/"
-                "oc25_metal_water_interfaces.zip"
-            ),
+            filename="metal_water_interfaces.zip",
+            key="inputs/surfaces/metal_water_interfaces/metal_water_interfaces.zip",
         )
-        / "oc25_metal_water_interfaces"
+        / "metal_water_interfaces"
         / system
     )
     # Staged here so the analysis never downloads anything.

@@ -1,4 +1,4 @@
-"""Run OC25 metal water interfaces app."""
+"""Run metal water interfaces app."""
 
 from __future__ import annotations
 
@@ -18,18 +18,18 @@ from ml_peg.models.get_models import get_model_names
 
 # Get all models
 MODELS = get_model_names(current_models)
-BENCHMARK_NAME = "OC25 Metal Water Interfaces"
+BENCHMARK_NAME = "Metal Water Interfaces"
 DOCS_URL = (
     "https://ddmms.github.io/ml-peg/user_guide/benchmarks/"
-    "surfaces.html#oc25-metal-water-interfaces"
+    "surfaces.html#metal-water-interfaces"
 )
-DATA_PATH = APP_ROOT / "data" / "surfaces" / "oc25_metal_water_interfaces"
+DATA_PATH = APP_ROOT / "data" / "surfaces" / "metal_water_interfaces"
 INFO_PATH = DATA_PATH / "info.json"
 METRICS = ["density_score", "rdf_score"]
 
 
-class OC25MetalWaterInterfacesApp(BaseApp):
-    """OC25 Metal Water Interfaces benchmark app layout and callbacks."""
+class MetalWaterInterfacesApp(BaseApp):
+    """Metal Water Interfaces benchmark app layout and callbacks."""
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""
@@ -70,13 +70,13 @@ class OC25MetalWaterInterfacesApp(BaseApp):
                 return render_subplot_component(click_data)
 
 
-def get_app() -> OC25MetalWaterInterfacesApp:
+def get_app() -> MetalWaterInterfacesApp:
     """
-    Get OC25 Metal Water Interfaces benchmark app layout and callback registration.
+    Get Metal Water Interfaces benchmark app layout and callback registration.
 
     Returns
     -------
-    OC25MetalWaterInterfacesApp
+    MetalWaterInterfacesApp
         Benchmark layout and callback registration.
     """
     extra_components = [Div(id=f"{BENCHMARK_NAME}-figure-placeholder")]
@@ -85,14 +85,14 @@ def get_app() -> OC25MetalWaterInterfacesApp:
             Div(id=f"{BENCHMARK_NAME}-figure-plot-container-{model_name}")
         )
 
-    return OC25MetalWaterInterfacesApp(
+    return MetalWaterInterfacesApp(
         name=BENCHMARK_NAME,
         description=(
             "Water density profiles and RDFs at Ag, Au, Pd, Pt and Rh (111) "
             "surfaces compared to RPBE-D3(0) AIMD."
         ),
         docs_url=DOCS_URL,
-        table_path=DATA_PATH / "oc25_metal_water_interfaces_metrics_table.json",
+        table_path=DATA_PATH / "metal_water_interfaces_metrics_table.json",
         info_path=INFO_PATH,
         extra_components=extra_components,
     )

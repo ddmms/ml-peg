@@ -1,4 +1,4 @@
-"""Analysis of OC25 metal water interfaces benchmark."""
+"""Analysis of metal water interfaces benchmark."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from ml_peg.analysis.utils.utils import (
 )
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
-from ml_peg.calcs.surfaces.oc25_metal_water_interfaces.calc_oc25_metal_water_interfaces import (  # noqa: E501
+from ml_peg.calcs.surfaces.metal_water_interfaces.calc_metal_water_interfaces import (
     RUN_STEPS,
     SYSTEMS,
     TRAJ_EVERY,
@@ -33,8 +33,8 @@ from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
 DISPERSION_NAME_MAP = build_dispersion_name_map(MODELS)
-CALC_PATH = CALCS_ROOT / "surfaces" / "oc25_metal_water_interfaces" / "outputs"
-OUT_PATH = APP_ROOT / "data" / "surfaces" / "oc25_metal_water_interfaces"
+CALC_PATH = CALCS_ROOT / "surfaces" / "metal_water_interfaces" / "outputs"
+OUT_PATH = APP_ROOT / "data" / "surfaces" / "metal_water_interfaces"
 RDF_CURVE_PATH = OUT_PATH / "rdf_curves"
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
@@ -324,7 +324,7 @@ def build_density_interactive_data(
 
 @pytest.fixture
 @build_table(
-    filename=OUT_PATH / "oc25_metal_water_interfaces_metrics_table.json",
+    filename=OUT_PATH / "metal_water_interfaces_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
     mlip_name_map=DISPERSION_NAME_MAP,
@@ -350,18 +350,18 @@ def metrics(
     return {"density_score": mean_density_score, "rdf_score": mean_rdf_score}
 
 
-def test_oc25_metal_water_interfaces(
+def test_metal_water_interfaces(
     metrics: dict[str, dict],
     build_rdf_interactive_data: dict,
     build_density_interactive_data: dict,
 ) -> None:
     """
-    Run oc25_metal_water_interfaces tests.
+    Run metal_water_interfaces tests.
 
     Parameters
     ----------
     metrics
-        All oc25_metal_water_interfaces metrics.
+        All metal_water_interfaces metrics.
     build_rdf_interactive_data
         Interactive data for RDF bar plot.
     build_density_interactive_data

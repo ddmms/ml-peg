@@ -555,8 +555,8 @@ Reference data:
 * PBE single-point DFT calculations are performed using VASP, with a plane-wave energy cutoff of 400 eV.
 
 
-OC25 Metal Water Interfaces
-===========================
+Metal Water Interfaces
+======================
 
 Summary
 -------

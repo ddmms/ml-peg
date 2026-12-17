@@ -3,4 +3,4 @@ description: Energy interactions at surfaces
 weight: 1
 benchmark_weights:
   copper_water_interface: 0
-  oc25_metal_water_interfaces: 0
+  metal_water_interfaces: 0

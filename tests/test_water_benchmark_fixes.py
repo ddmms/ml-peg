@@ -131,8 +131,8 @@ def test_molecular_dipole_profile_with_periodic_bond():
         "ml_peg.app.aqueous_solutions.bulk_water.app_bulk_water",
         "ml_peg.app.aqueous_solutions.ice_ih.app_ice_ih",
         "ml_peg.app.surfaces.copper_water_interface.app_copper_water_interface",
-        "ml_peg.app.surfaces.oc25_metal_water_interfaces."
-        "app_oc25_metal_water_interfaces",
+        "ml_peg.app.surfaces.metal_water_interfaces."
+        "app_metal_water_interfaces",
     ],
 )
 def test_restored_comparison_renderers(module_name):
@@ -165,8 +165,8 @@ def test_restored_comparison_renderers(module_name):
             (),
         ),
         (
-            "surfaces.oc25_metal_water_interfaces.calc_oc25_metal_water_interfaces",
-            "oc25_metal_water_interfaces",
+            "surfaces.metal_water_interfaces.calc_metal_water_interfaces",
+            "metal_water_interfaces",
             ("Pt111",),
         ),
     ],
