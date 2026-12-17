@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from pathlib import Path
 from warnings import warn
 
@@ -21,6 +22,7 @@ OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
 CALC_VERSION = 1
+LOGGED_OPTIONS = ("--optimizer-backend",)
 S3_KEY = "inputs/nebs/OC20NEB/OC20NEB.zip"
 S3_FILENAME = "OC20NEB.zip"
 FMAX = 0.05
@@ -28,7 +30,7 @@ FMAX = 0.05
 
 @pytest.mark.very_slow
 @pytest.mark.parametrize("model_name", MODELS)
-def test_oc20neb(model_name: str) -> None:
+def test_oc20neb(model_name: str, pytestconfig: pytest.Config) -> None:
     """
     Run calculations required for OC20NEB.
 
@@ -36,21 +38,30 @@ def test_oc20neb(model_name: str) -> None:
     ----------
     model_name
         Name of model to use.
+    pytestconfig
+        Calculation options.
     """
-    data_path = download_s3_data(key=S3_KEY, filename=S3_FILENAME) / "OC20NEB"
-    reactions = [
-        str(reaction_file).split("/")[-1].split(".")[0]
-        for reaction_file in data_path.glob("*.xyz")
-    ]
-
     calc = MODELS[model_name]
+    gpu_calc = None
+    if pytestconfig.getoption("--optimizer-backend") == "nvalchemi":
+        from ml_peg.calcs.nebs.OC20NEB import nvalchemi_neb
 
-    for reaction in reactions:
+        gpu_calc = nvalchemi_neb.get_calculator(calc)
+
+    data_path = download_s3_data(key=S3_KEY, filename=S3_FILENAME) / "OC20NEB"
+    paths = sorted(data_path.glob("*.xyz"))
+    pending = []
+    for path in paths:
+        reaction = path.stem
         print(f"{reaction} {model_name}, start NEB ...")
-        dft_traj = read(data_path / f"{reaction}.xyz", ":")
+        dft_traj = read(path, ":")
         initial, final = dft_traj[0], dft_traj[-1]
         for struct in [initial, final]:
-            struct.calc = calc.get_calculator(precision="high")
+            struct.calc = (
+                copy(gpu_calc)
+                if gpu_calc is not None
+                else calc.get_calculator(precision="high")
+            )
             struct.info.setdefault("spin", 1)
             struct.info.setdefault("charge", 0)
 
@@ -68,6 +79,15 @@ def test_oc20neb(model_name: str) -> None:
             write_band=False,
             file_prefix=OUT_PATH / model_name / reaction,
         )
+        if gpu_calc is not None:
+            pending.append((neb, reaction, dft_traj))
+            if len(pending) == 3 or path == paths[-1]:
+                nvalchemi_neb.run([job[0] for job in pending], gpu_calc, FMAX)
+                for _, name, reference in pending:
+                    write(OUT_PATH / f"{name}-dft.xyz", reference, format="extxyz")
+                pending.clear()
+            continue
+
         try:
             neb.run(fmax=0.45, steps=200)
 

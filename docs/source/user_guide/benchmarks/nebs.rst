@@ -176,6 +176,17 @@ Summary
 
 Performance in running NEB for surface reactions on multiple catalytic surfaces from OC20NEB dataset.
 
+The default optimiser is ASE BFGS. For single-head MACE-MP models on CUDA,
+try the optional NVIDIA ALCHEMI backend::
+
+   uv sync --extra mace --group nvalchemi-neb
+   uv run --no-sync ml_peg calc --category nebs --test OC20NEB --models mace-mp-0a --run-very-slow --optimizer-backend nvalchemi
+
+ALCHEMI batches up to three paths and uses FIRE2 for both NEB stages.
+Endpoint relaxation, interpolation and final scoring still use ASE.
+The optimiser can change the path and convergence. Both backends write to
+the same output directory, so save previous results before comparing runs.
+
 Metrics
 -------
 

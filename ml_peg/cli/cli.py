@@ -271,6 +271,10 @@ def run_calcs(
             ),
         ),
     ] = None,
+    optimizer_backend: Annotated[
+        Literal["ase", "nvalchemi"],
+        Option(help="NEB optimizer for OC20NEB only (nvalchemi requires CUDA MACE)."),
+    ] = "ase",
     d3_backend: Annotated[
         D3Backend | None,
         Option(help="Backend for added D3 corrections (default: torch-dftd)."),
@@ -336,6 +340,8 @@ def run_calcs(
         corresponding to all available models.
     models_file
         Path to model definitions YAML file. Default is models.yml in models directory.
+    optimizer_backend
+        Optimizer backend for OC20NEB.
     d3_backend
         Backend for separate D3 corrections. Defaults to torch-dftd.
     category
@@ -399,6 +405,9 @@ def run_calcs(
 
     if models_file:
         options.extend(["--models-file", models_file])
+
+    if optimizer_backend != "ase":
+        options.extend(["--optimizer-backend", optimizer_backend])
 
     if d3_backend:
         options.extend(["--d3-backend", d3_backend])

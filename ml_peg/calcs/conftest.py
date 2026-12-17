@@ -91,6 +91,12 @@ def pytest_addoption(parser: Parser) -> None:
         Pytest parser object.
     """
     parser.addoption(
+        "--optimizer-backend",
+        choices=("ase", "nvalchemi"),
+        default="ase",
+        help="NEB optimizer for OC20NEB only.",
+    )
+    parser.addoption(
         "--d3-backend",
         choices=get_args(models.D3Backend),
         help="Backend for added D3 corrections (default: torch-dftd).",

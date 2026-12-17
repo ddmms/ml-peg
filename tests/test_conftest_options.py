@@ -569,3 +569,12 @@ def test_import_failure_environment_hint(tmp_path, body, expected_hint):
         assert "uv sync --extra <model-extra>" in result.stdout
         assert "uv sync --extra <model-extra> --extra d3" in result.stdout
         assert "ImportError" in result.stdout or "ModuleNotFoundError" in result.stdout
+
+
+def test_calc_optimizer_backend(pytest_args):
+    """Only an explicit ALCHEMI request changes the default calculation."""
+    run_calc_cli()
+    assert "--optimizer-backend" not in pytest_args
+    run_calc_cli("--optimizer-backend", "nvalchemi")
+    assert pytest_args[pytest_args.index("--optimizer-backend") + 1] == "nvalchemi"
+    assert runner.invoke(app, ["calc", "--optimizer-backend", "typo"]).exit_code == 2
