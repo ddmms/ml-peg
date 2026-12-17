@@ -7,10 +7,10 @@ import json
 from ase.calculators.singlepoint import SinglePointCalculator
 import numpy as np
 import pytest
+from test_madbench_calc import FakeModel, add_dataset, frame, run
 
 from ml_peg.analysis.madbench.errors import analyse_errors as analysis
 from ml_peg.calcs.madbench.errors import calc_errors
-from tests.test_madbench_calc import FakeModel, add_dataset, frame, run
 
 
 def sample(index, *, valid=True, status="compatible"):
