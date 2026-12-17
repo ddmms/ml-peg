@@ -53,6 +53,7 @@ _REFERENCE_GROUPS = {
         "PBE-D4",
         "PBE+D4",
     ),
+    "RPBE": ("RPBE", "RPBE+D3", "RPBE-D3", "RPBE-D3(0)", "RPBE+D3(0)"),
     "r²SCAN": ("r2SCAN", "r²SCAN", "r2SCAN-3c", "r²SCAN-3c"),
 }
 _ALIASES = {
