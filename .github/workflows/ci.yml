@@ -154,12 +154,12 @@ jobs:
 
       - name: Install D3 dependencies
         # torch-dftd does not declare torch; the mace extra provides it
-        run: uv sync --extra mace --extra d3
+        run: uv sync --extra mace --extra d3 --group nvalchemi
 
       - name: Run D3 tests
         run: >-
           uv run --no-sync pytest -s tests/test_d3_slab_neighbour_list.py
-          tests/test_models_registry.py::test_d3_device
+          tests/test_models_registry.py::test_d3_device tests/test_nvalchemi_d3.py
 
   so3lr:
     runs-on: ubuntu-latest
