@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+import hashlib
 import os
 from pathlib import Path
 import signal
@@ -13,6 +14,7 @@ import time
 import warnings
 
 from ase import Atoms
+from ase.calculators.calculator import all_changes
 from ase.calculators.lj import LennardJones
 from ase.io import read
 import numpy as np
@@ -20,9 +22,11 @@ import pytest
 
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     REACTION_MODE,
+    SETTLED_FORCE,
     internal_basis,
 )
 from ml_peg.calcs.landscapes.stationary_points import calc_stationary_points as calc
+from ml_peg.models.mock import MockCalculator
 
 SYMBOLS = ["Ar"] * 5
 # A first-order saddle of the Lennard-Jones pentamer (sigma 1 A, epsilon
@@ -219,8 +223,8 @@ def test_a_search_in_a_fresh_process_leaves_this_one_alone(tmp_path: Path) -> No
     """
     A search run in a fresh process reports back, and Sella never comes here.
 
-    Checked from a fresh interpreter, as this session's own searches import
-    Sella. JAX's compilation cache goes to a temporary folder rather than the
+    Checked from a fresh interpreter, which has certainly not imported Sella
+    already. JAX's compilation cache goes to a temporary folder rather than the
     home one.
 
     Parameters
@@ -430,7 +434,18 @@ def test_the_benchmark_searches_in_a_fresh_process(
 
 
 def test_a_displaced_saddle_is_reconverged_and_joined_to_two_minima() -> None:
-    """Sella walks back to the saddle, and the descents reach both bipyramids."""
+    """
+    Sella walks back to the saddle, and the descents reach both bipyramids.
+
+    In a fresh process, as the benchmark runs Sella, since importing it
+    reconfigures JAX for the whole of this one, and other tests use JAX.
+    """
+    calc._run_in_fresh_process(_reconverge_a_displaced_saddle)
+    assert "sella" not in sys.modules
+
+
+def _reconverge_a_displaced_saddle() -> None:
+    """Reconverge a displaced pentamer saddle with real Sella, and check it."""
     rng = np.random.default_rng(0)
     start = LJ5_SADDLE + rng.normal(scale=0.02, size=LJ5_SADDLE.shape)
     potential = _potential()
@@ -586,6 +601,14 @@ def test_an_error_costs_only_that_search_and_is_warned(
 
     assert result == FAILED
     assert search.failure == "error"
+    # The saddle Sella found is kept apart when only the descent from it
+    # raised, for the stationary points benchmark to keep it.
+    if where == "descent":
+        position, energy = search.saddle
+        np.testing.assert_allclose(position, LJ5_SADDLE.flatten())
+        assert energy == pytest.approx(LJ5_SADDLE_ENERGY, abs=1e-4)
+    else:
+        assert search.saddle is None
 
 
 def test_one_search_serves_many_guesses(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -632,19 +655,21 @@ def test_one_search_serves_many_guesses(monkeypatch: pytest.MonkeyPatch) -> None
         assert search.failure == expected
         assert search.curvatures[0] < 0
 
+    # Nor does a saddle found on one guess stand for the next.
+    search.run(_coords(_with_clash(LJ5_SADDLE)))
+    assert search.saddle is None
 
-def test_sella_itself_is_stopped_by_the_hessian_budget(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    Real Sella, refused its first Hessian, stops the search as "hessians".
 
-    Parameters
-    ----------
-    monkeypatch
-        Pytest monkeypatch fixture.
-    """
-    monkeypatch.setattr(calc, "MAX_HESSIANS", 0)
+def test_sella_itself_is_stopped_by_the_hessian_budget() -> None:
+    """Real Sella, refused its first Hessian, stops the search as "hessians"."""
+    calc._run_in_fresh_process(_search_without_hessians)
+    assert "sella" not in sys.modules
+
+
+def _search_without_hessians() -> None:
+    """Search with real Sella and no Hessians allowed, and check where it stops."""
+    # Set outright: this runs in a fresh process, which ends with the test.
+    calc.MAX_HESSIANS = 0
     rng = np.random.default_rng(0)
     start = LJ5_SADDLE + rng.normal(scale=0.02, size=LJ5_SADDLE.shape)
     search = _search(_potential())
@@ -652,6 +677,54 @@ def test_sella_itself_is_stopped_by_the_hessian_budget(
     assert search.run(_coords(start)) == FAILED
     assert (search.failure, search.n_hessians, search.n_steps) == ("hessians", 0, 0)
     np.testing.assert_allclose(search.end, start.flatten())
+
+
+def test_a_search_out_of_hessians_ends_where_sella_stopped() -> None:
+    """
+    Real Sella moves to its next geometry before it asks for a Hessian there.
+
+    So a search refused that Hessian stopped at the new geometry, which is the
+    one recorded as where it ended, not the step before.
+    """
+    calc._run_in_fresh_process(_search_out_of_hessians)
+    assert "sella" not in sys.modules
+
+
+def _search_out_of_hessians() -> None:
+    """Search from near a minimum with one Hessian allowed; check where it ends."""
+    # Set outright: this runs in a fresh process, which ends with the test.
+    calc.MAX_HESSIANS = 1
+    potential = _potential()
+    evaluated = []
+    calculate = potential.atoms.calc.calculate
+
+    def recording(atoms=None, *args, **kwargs) -> None:
+        """
+        Note where the model is evaluated, then evaluate it.
+
+        Parameters
+        ----------
+        atoms
+            Structure to evaluate.
+        *args
+            Passed on.
+        **kwargs
+            Passed on.
+        """
+        evaluated.append(atoms.get_positions().copy())
+        calculate(atoms, *args, **kwargs)
+
+    potential.atoms.calc.calculate = recording
+    # Near a minimum Sella's Hessian has no downhill mode, so it asks for a new
+    # one within a few steps.
+    rng = np.random.default_rng(0)
+    start = LJ5_MINIMUM + rng.normal(scale=0.02, size=LJ5_MINIMUM.shape)
+    search = _search(potential)
+
+    assert search.run(_coords(start)) == FAILED
+    assert (search.failure, search.n_hessians) == ("hessians", 1)
+    assert search.n_steps >= 1
+    np.testing.assert_allclose(search.end, evaluated[-1].flatten())
 
 
 def test_failed_guesses_are_kept_with_where_sella_stopped(
@@ -703,8 +776,125 @@ class _Model:
         return LennardJones(sigma=1.0, epsilon=1.0, rc=10.0)
 
 
+class _ModelOf:
+    """
+    Stand in for a registry model, giving a set calculator.
+
+    Parameters
+    ----------
+    calculator
+        The calculator to give.
+    """
+
+    def __init__(self, calculator: object) -> None:
+        """Hold the calculator."""
+        self.calculator = calculator
+
+    def get_calculator(self, precision: str) -> object:
+        """Get the calculator, at the precision the benchmark needs."""
+        assert precision == "high"
+        return self.calculator
+
+
+class _Raising(LennardJones):
+    """
+    The pentamer's calculator, raising for some properties, or some structures.
+
+    Parameters
+    ----------
+    failing
+        The properties it raises for.
+    beyond
+        Raise only for a structure whose mean x lies beyond this, in A; None
+        to raise for every structure.
+    """
+
+    def __init__(
+        self,
+        failing: tuple[str, ...] = ("energy", "forces"),
+        beyond: float | None = None,
+    ) -> None:
+        """Set what to raise for."""
+        super().__init__(sigma=1.0, epsilon=1.0, rc=10.0)
+        self.failing, self.beyond = failing, beyond
+
+    def get_property(
+        self, name: str, atoms: Atoms | None = None, allow_calculation: bool = True
+    ) -> object:
+        """Get a property, as ASE does, unless this one is to raise."""
+        far = (
+            self.beyond is None
+            or atoms is None
+            or atoms.get_positions()[:, 0].mean() > self.beyond
+        )
+        if name in self.failing and far:
+            raise RuntimeError("the model failed here")
+        return super().get_property(name, atoms, allow_calculation)
+
+
+def _raises(*args: object, **kwargs: object) -> None:
+    """Stand in for any step of the search, raising as a model might."""
+    raise RuntimeError("the model failed here")
+
+
+TOY = calc._Molecule(key="toy", directory="toy", xyz="toy.xyz")
+
+
+def _toy_network(
+    minima: list[np.ndarray], saddles: tuple[np.ndarray, ...] = ()
+) -> calc.KineticTransitionNetwork:
+    """
+    Build a reference network of pentamer minima and saddles joining minimum 0.
+
+    Parameters
+    ----------
+    minima
+        Positions of each minimum.
+    saddles
+        Positions of each saddle, each joining minimum 0 to itself, as two copies
+        of the bipyramid are one minimum.
+
+    Returns
+    -------
+    topsearch.data.kinetic_transition_network.KineticTransitionNetwork
+        The network.
+    """
+    network = calc.KineticTransitionNetwork()
+    for minimum in minima:
+        network.add_minimum(np.asarray(minimum).flatten(), LJ5_MINIMUM_ENERGY)
+    for saddle in saddles:
+        network.add_ts(np.asarray(saddle).flatten(), LJ5_SADDLE_ENERGY, 0, 0)
+    return network
+
+
+def _use_toy(
+    set_attribute: Callable[[object, str, object], None],
+    out: Path,
+    network: calc.KineticTransitionNetwork | None,
+    symbols: list[str] = SYMBOLS,
+) -> None:
+    """
+    Point the benchmark at one toy molecule, writing into ``out``.
+
+    Parameters
+    ----------
+    set_attribute
+        ``monkeypatch.setattr`` in this process, or ``setattr`` in a fresh one.
+    out
+        Folder for the outputs, standing in for the data folder too.
+    network
+        The toy molecule's reference network.
+    symbols
+        Its chemical symbols.
+    """
+    set_attribute(calc, "MOLECULES", (TOY,))
+    set_attribute(calc, "OUT_PATH", out)
+    set_attribute(calc, "_data_dir", lambda: out)
+    set_attribute(calc, "_network", lambda data_dir, molecule: (symbols, network))
+
+
 def _reconverge(
-    monkeypatch: pytest.MonkeyPatch,
+    set_attribute: Callable[[object, str, object], None],
     out: Path,
     saddle: np.ndarray,
     minimum: np.ndarray,
@@ -715,29 +905,35 @@ def _reconverge(
     Its reference is one minimum and one saddle joining it to itself, as two
     copies of the bipyramid are one minimum. Returns the model's output folder.
     """
-    network = calc.KineticTransitionNetwork()
-    network.add_minimum(minimum.flatten(), LJ5_MINIMUM_ENERGY)
-    network.add_ts(saddle.flatten(), LJ5_SADDLE_ENERGY, 0, 0)
-    toy = calc._Molecule(key="toy", directory="toy", xyz="toy.xyz")
-    monkeypatch.setattr(calc, "MOLECULES", (toy,))
-    monkeypatch.setattr(calc, "OUT_PATH", out)
-    monkeypatch.setattr(calc, "_network", lambda data_dir, molecule: (SYMBOLS, network))
+    _use_toy(set_attribute, out, _toy_network([minimum], (saddle,)))
     calc._reconverge_transition_states("toy", _Model(), out)
     return out / "toy"
 
 
-def test_the_benchmark_reconverges_a_saddle_with_its_settings(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_the_benchmark_reconverges_a_saddle_with_its_settings(tmp_path: Path) -> None:
     """
     The benchmark builds the search with its settings and records the result.
 
+    In a fresh process, as it runs real Sella (see
+    ``test_a_displaced_saddle_is_reconverged_and_joined_to_two_minima``).
+
     Parameters
     ----------
-    monkeypatch
-        Pytest monkeypatch fixture.
     tmp_path
         Pytest temporary directory.
+    """
+    calc._run_in_fresh_process(_reconverge_with_the_settings, str(tmp_path))
+    assert "sella" not in sys.modules
+
+
+def _reconverge_with_the_settings(out: str) -> None:
+    """
+    Reconverge the pentamer saddle with real Sella into ``out``, and check it.
+
+    Parameters
+    ----------
+    out
+        Folder for the outputs.
     """
     built = []
 
@@ -748,13 +944,14 @@ def test_the_benchmark_reconverges_a_saddle_with_its_settings(
             built.append(settings)
             super().__init__(potential, **settings)
 
-    monkeypatch.setattr(calc, "_SellaSaddleSearch", _Recorded)
+    # Set outright: this runs in a fresh process, which ends with the test.
+    calc._SellaSaddleSearch = _Recorded
     # An earlier run's failures, which this run must not leave behind.
-    stale = tmp_path / "toy" / "toy_failed_saddle_searches.extxyz"
+    stale = Path(out) / "toy" / "toy_failed_saddle_searches.extxyz"
     stale.parent.mkdir()
     stale.write_text("stale")
 
-    out = _reconverge(monkeypatch, tmp_path, LJ5_SADDLE, LJ5_MINIMUM)
+    folder = _reconverge(setattr, Path(out), LJ5_SADDLE, LJ5_MINIMUM)
 
     assert built == [
         {
@@ -764,10 +961,11 @@ def test_the_benchmark_reconverges_a_saddle_with_its_settings(
             "steepest_descent_conv_crit": calc.STEEPEST_DESCENT_CONV_CRIT,
         }
     ]
-    (record,) = read(out / "toy_reconverged_saddles.extxyz", index=":")
+    (record,) = read(folder / "toy_reconverged_saddles.extxyz", index=":")
     info = record.info
-    assert (info["converged"], info["failure"], info["hit_budget"]) == (
+    assert (info["converged"], info["failure"], info["error"], info["hit_budget"]) == (
         True,
+        "none",
         "none",
         False,
     )
@@ -776,7 +974,15 @@ def test_the_benchmark_reconverges_a_saddle_with_its_settings(
     # extxyz reads the "0,0" written back as numbers.
     np.testing.assert_array_equal(info["model_connects"], [0, 0])
     assert info["connectivity_preserved"]
-    assert not (out / "toy_failed_saddle_searches.extxyz").exists()
+    # Every file is written, empty where there is nothing to record: a model's
+    # files are then always the mock's, and none from an earlier run survives.
+    failed = read(folder / "toy_failed_saddle_searches.extxyz", ":", format="extxyz")
+    assert failed == []
+    endpoints = read(folder / "toy_saddle_endpoints.extxyz", index=":")
+    assert [endpoint.info["settled"] for endpoint in endpoints] == [True, True]
+    for endpoint in endpoints:
+        assert endpoint.info["residual_force"] <= SETTLED_FORCE
+        assert endpoint.info["lowest_curvature"] > REACTION_MODE
 
 
 def test_a_failed_search_leaves_where_sella_stopped(
@@ -796,12 +1002,12 @@ def test_a_failed_search_leaves_where_sella_stopped(
     _stand_in(monkeypatch, _ScriptedSella([stopped], converges=False, rebuilds=True))
     monkeypatch.setattr(calc, "TS_STEPS", 3)
 
-    out = _reconverge(monkeypatch, tmp_path, LJ5_SADDLE, LJ5_MINIMUM)
+    out = _reconverge(monkeypatch.setattr, tmp_path, LJ5_SADDLE, LJ5_MINIMUM)
 
     (record,) = read(out / "toy_reconverged_saddles.extxyz", index=":")
     info = record.info
     assert (info["converged"], info["failure"], info["steps"]) == (False, "steps", 3)
-    assert (info["hit_budget"], info["hessians"]) == (True, 3)
+    assert (info["hit_budget"], info["hessians"], info["error"]) == (True, 3, "none")
     assert np.isnan(info["lowest_curvatures"]).all()
     np.testing.assert_allclose(record.get_positions(), LJ5_SADDLE, atol=1e-6)
     guess, end = read(out / "toy_failed_saddle_searches.extxyz", index=":")
@@ -816,3 +1022,544 @@ def test_a_failed_search_leaves_where_sella_stopped(
         )
         assert (frame.info["failure"], frame.info["steps"]) == ("steps", 3)
         np.testing.assert_allclose(frame.get_positions(), positions, atol=1e-6)
+    # No saddle, so no endpoints, but the file is there, as the mock's is.
+    assert read(out / "toy_saddle_endpoints.extxyz", ":", format="extxyz") == []
+
+
+def test_an_error_in_the_search_is_recorded_and_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    A search the model raised in is recorded as such, and the run then fails.
+
+    It is no result, so it is recorded apart from a search that found no saddle,
+    for the analysis to void the metrics it touches; and the run fails once
+    every saddle has been tried, so that ml-peg's run log says so and
+    ``--skip-completed`` tries it again.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    _stand_in(monkeypatch, _raises)
+
+    with (
+        pytest.warns(UserWarning, match="ts0_0_0: the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 1 of 1 saddles"),
+    ):
+        _reconverge(monkeypatch.setattr, tmp_path, LJ5_SADDLE, LJ5_MINIMUM)
+
+    (record,) = read(tmp_path / "toy" / "toy_reconverged_saddles.extxyz", index=":")
+    info = record.info
+    assert (info["converged"], info["failure"], info["error"]) == (
+        False,
+        "error",
+        "search",
+    )
+    assert np.isnan(info["drift"])
+
+
+@pytest.mark.parametrize("where", ["descent", "settling"])
+def test_an_error_after_the_saddle_keeps_it_and_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
+) -> None:
+    """
+    A saddle found stands when the model raises on the way to its minima.
+
+    Only its connection is unknown; and the run fails at the end, as for any
+    error.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    where
+        Which step after the saddle raises: the descents, or settling their ends.
+    """
+    # Sella walks from the reference saddle, one atom displaced, to the model's.
+    displaced = LJ5_SADDLE.copy()
+    displaced[0, 0] += 0.1
+    _stand_in(monkeypatch, _ScriptedSella([LJ5_SADDLE], converges=True))
+    if where == "descent":
+        monkeypatch.setattr(
+            calc.HybridEigenvectorFollowing, "steepest_descent", _raises
+        )
+    else:
+        monkeypatch.setattr(calc, "_settle", _raises)
+
+    with (
+        pytest.warns(UserWarning, match="the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 1 of 1 saddles"),
+    ):
+        _reconverge(monkeypatch.setattr, tmp_path, displaced, LJ5_MINIMUM)
+
+    out = tmp_path / "toy"
+    (record,) = read(out / "toy_reconverged_saddles.extxyz", index=":")
+    info = record.info
+    # Found, so no failure: the error says only the connection is unknown.
+    assert (info["converged"], info["failure"], info["error"]) == (
+        True,
+        "none",
+        "connectivity",
+    )
+    np.testing.assert_allclose(record.get_positions(), LJ5_SADDLE, atol=1e-6)
+    assert 0.01 < info["drift"] < 0.1
+    assert info["mlip_energy_ev"] == pytest.approx(LJ5_SADDLE_ENERGY, abs=1e-4)
+    assert not info["connectivity_preserved"]
+    # Nor is the saddle found written among the searches that found nothing.
+    assert read(out / "toy_failed_saddle_searches.extxyz", ":", format="extxyz") == []
+    assert read(out / "toy_saddle_endpoints.extxyz", ":", format="extxyz") == []
+
+
+def _relax(
+    monkeypatch: pytest.MonkeyPatch,
+    out: Path,
+    model: object,
+    minima: list[np.ndarray],
+    symbols: list[str] = SYMBOLS,
+) -> list[Atoms]:
+    """
+    Run the benchmark's minimum reconvergence on toy minima, into ``out``.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    out
+        Folder for the outputs.
+    model
+        The model to relax them with.
+    minima
+        The reference minima.
+    symbols
+        Their chemical symbols.
+
+    Returns
+    -------
+    list[ase.atoms.Atoms]
+        The records written, one per minimum.
+    """
+    _use_toy(monkeypatch.setattr, out, _toy_network(minima), symbols)
+    calc.test_reconverge_minima(("toy", model))
+    return read(out / "toy" / "toy_reconverged_minima.extxyz", index=":")
+
+
+def _ends_at(position: np.ndarray) -> Callable[..., tuple]:
+    """
+    Stand in for topsearch's L-BFGS-B, reporting convergence at ``position``.
+
+    Parameters
+    ----------
+    position
+        Where the relaxation ends, N by 3.
+
+    Returns
+    -------
+    Callable[..., tuple]
+        A stand-in for ``lbfgs.minimise``.
+    """
+
+    def minimise(func_grad: Callable, **settings: object) -> tuple:
+        """Report convergence at ``position``, as scipy does with warnflag 0."""
+        flat = np.asarray(position, dtype=float).flatten()
+        return flat, func_grad(flat)[0], {"warnflag": 0, "nit": 1}
+
+    return minimise
+
+
+# A linear Ar3 chain's spacing, in A, just beyond the stationary one, 1.12103:
+# under slight tension, its rotations are no longer flat, and topsearch's
+# check, which counts them among the curvatures, then passes the chain.
+TAUT_ARGON_SPACING = 1.1211
+
+
+def _linear_argon_trimer() -> np.ndarray:
+    """
+    Build a linear Ar3 chain under slight tension, the middle atom nudged.
+
+    A second-order saddle of the Lennard-Jones trimer, all but stationary,
+    moved 1e-4 A off its line, as a relaxation that stopped beside it would be.
+
+    Returns
+    -------
+    numpy.ndarray
+        Positions, 3 by 3.
+    """
+    spacing = TAUT_ARGON_SPACING
+    return np.array([[0.0, 0.0, 0.0], [spacing, 1e-4, 0.0], [2 * spacing, 0.0, 0.0]])
+
+
+class _Pulled(LennardJones):
+    """
+    The pentamer's calculator, plus a constant force on its first atom along x.
+
+    Parameters
+    ----------
+    pull
+        The force, in eV/A: past the bipyramid's hold on the atom, it has no
+        minimum short of the coordinate bound.
+    """
+
+    def __init__(self, pull: float) -> None:
+        """Set the pull."""
+        super().__init__(sigma=1.0, epsilon=1.0, rc=10.0)
+        self.pull = pull
+
+    def calculate(
+        self,
+        atoms: Atoms | None = None,
+        properties: list[str] | None = None,
+        system_changes: list[str] = all_changes,
+    ) -> None:
+        """Calculate as Lennard-Jones does, then add the pull."""
+        super().calculate(atoms, properties, system_changes)
+        self.results["energy"] -= self.pull * self.atoms.positions[0, 0]
+        self.results["free_energy"] = self.results["energy"]
+        forces = self.results["forces"].copy()
+        forces[0, 0] += self.pull
+        self.results["forces"] = forces
+
+
+def test_a_relaxed_minimum_is_held_and_how_well_is_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    A minimum the model agrees with stays put, and the evidence is written.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    (record,) = _relax(monkeypatch, tmp_path, _Model(), [LJ5_MINIMUM])
+    info = record.info
+    assert (info["held_minimum"], info["error"], info["warnflag"]) == (True, "none", 0)
+    assert info["drift"] < 1e-3
+    assert info["max_force"] <= SETTLED_FORCE
+    assert info["lowest_curvature"] > REACTION_MODE
+
+
+def test_a_minimum_pinned_at_a_bound_has_not_converged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    An atom L-BFGS-B holds at a coordinate bound has force left, so no minimum.
+
+    Pulled harder than the bipyramid holds it, the atom runs to topsearch's
+    bound of 100 A. L-BFGS-B projects away its outward force there and
+    reports convergence, and topsearch's own check accepts any structure at
+    a bound without looking.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    model = _ModelOf(_Pulled(10.0))
+
+    (record,) = _relax(monkeypatch, tmp_path, model, [LJ5_MINIMUM])
+
+    info = record.info
+    assert record.get_positions()[0, 0] == pytest.approx(100.0)
+    potential = calc._AseCalculatorPotential(SYMBOLS, model.calculator)
+    assert potential.check_valid_minimum(_coords(record.get_positions()))
+    assert info["warnflag"] == 0
+    assert info["max_force"] == pytest.approx(10.0)
+    assert not info["held_minimum"]
+    assert np.isnan(info["drift"])
+
+
+def test_a_minimum_with_a_way_down_has_not_converged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    A structure with a downhill direction is no minimum, however small the force.
+
+    The taut linear Ar3 chain has two internal curvatures of about
+    -0.21 eV/A^2 and a force under ``SETTLED_FORCE``; topsearch's check, which
+    keeps rotation in and ignores the six lowest eigenvalues, passes it.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    chain, symbols = _linear_argon_trimer(), ["Ar"] * 3
+    potential = calc._AseCalculatorPotential(symbols, _Model().get_calculator("high"))
+    assert potential.check_valid_minimum(
+        calc.MolecularCoordinates(symbols, chain.flatten())
+    )
+    monkeypatch.setattr(calc.lbfgs, "minimise", _ends_at(chain))
+
+    (record,) = _relax(monkeypatch, tmp_path, _Model(), [chain], symbols)
+
+    info = record.info
+    assert info["max_force"] <= SETTLED_FORCE
+    assert info["lowest_curvature"] < -0.1
+    assert not info["held_minimum"]
+    assert np.isnan(info["drift"])
+
+
+def test_a_flat_potential_holds_no_minimum(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    ml-peg's mock model, zero everywhere, leaves a minimum in place but holds nothing.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    (record,) = _relax(monkeypatch, tmp_path, _ModelOf(MockCalculator()), [LJ5_MINIMUM])
+    info = record.info
+    assert info["max_force"] == 0.0
+    assert not info["held_minimum"]
+    assert np.isnan(info["drift"])
+
+
+def test_a_relaxation_the_model_raised_in_is_recorded_and_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    An error is recorded where it happened, the rest kept, and the run then fails.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    far = LJ5_MINIMUM + np.array([10.0, 0.0, 0.0])
+    model = _ModelOf(_Raising(beyond=5.0))
+
+    with (
+        pytest.warns(UserWarning, match="failed on min01: the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 1 of 2 minima"),
+    ):
+        _relax(monkeypatch, tmp_path, model, [LJ5_MINIMUM, far])
+
+    kept, failed = read(tmp_path / "toy" / "toy_reconverged_minima.extxyz", index=":")
+    assert (kept.info["error"], failed.info["error"]) == ("none", "relaxation")
+    assert kept.info["held_minimum"]
+    assert kept.info["drift"] < 1e-3
+    assert np.isnan(failed.info["drift"])
+
+
+def _stationary_point() -> Atoms:
+    """Build the bipyramid as the benchmark reads a reference stationary point."""
+    return Atoms(
+        SYMBOLS,
+        LJ5_MINIMUM,
+        info={
+            "molecule": "toy",
+            "kind": "minimum",
+            "label": "min00",
+            "ref_energy_ev": 0.0,
+        },
+    )
+
+
+@pytest.mark.parametrize("failing", ["energy", "forces"])
+def test_energy_and_forces_fail_apart(failing: str) -> None:
+    """
+    Either can fail without the other, voiding only its own metric.
+
+    Parameters
+    ----------
+    failing
+        The one that raises.
+    """
+    with pytest.warns(UserWarning, match=f"{failing} failed on min00: the model"):
+        results, errors = calc._evaluate(
+            _Raising(failing=(failing,)), [_stationary_point()], "toy points"
+        )
+    (atoms,) = results
+    energy, forces = atoms.info["mlip_energy_ev"], atoms.arrays["mlip_forces"]
+    assert np.isnan(energy) == (failing == "energy")
+    assert np.isnan(forces).all() == (failing == "forces")
+    if failing == "forces":
+        assert energy == pytest.approx(LJ5_MINIMUM_ENERGY, abs=1e-4)
+    assert errors == 1
+
+
+def test_single_points_the_model_raised_on_fail_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    The points are written, then the run fails.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    _use_toy(monkeypatch.setattr, tmp_path, None)
+    monkeypatch.setattr(calc, "_stationary_points", lambda *_: [_stationary_point()])
+    model = _ModelOf(_Raising(failing=("forces",)))
+
+    with (
+        pytest.warns(UserWarning, match="forces failed on min00"),
+        pytest.raises(RuntimeError, match="raised on 1 of 1 stationary points"),
+    ):
+        calc.test_stationary_points(("toy", model))
+
+    (record,) = read(tmp_path / "toy" / "toy_stationary_points.extxyz", index=":")
+    assert np.isfinite(record.info["mlip_energy_ev"])
+
+
+def test_hessians_the_model_raised_on_fail_the_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    The Hessian records are written, the failure on them, then the run fails.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    _use_toy(monkeypatch.setattr, tmp_path, None)
+    monkeypatch.setattr(calc, "_stationary_points", lambda *_: [_stationary_point()])
+    monkeypatch.setattr(calc, "_hessian_dir", lambda: tmp_path)
+    monkeypatch.setattr(calc, "_reference_hessian", lambda *_: np.eye(15))
+
+    with (
+        pytest.warns(UserWarning, match="hessians: failed on min00"),
+        pytest.raises(RuntimeError, match="raised on 1 of 1 Hessians"),
+    ):
+        calc.test_hessians(("toy", _ModelOf(_Raising())))
+
+    (record,) = read(tmp_path / "toy" / "toy_hessians.extxyz", index=":")
+    assert record.info["failure"] == "RuntimeError"
+
+
+def test_an_archive_that_differs_from_the_release_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    A downloaded archive must be byte for byte the one the benchmark was built on.
+
+    A release's assets can be replaced under the same tag. One that differs is
+    removed, with what it unpacked, so that the next run downloads it again.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory, standing in for ml-peg's download cache.
+    """
+    content = b"the release"
+    archive, stamp, unpacked = (
+        tmp_path / "data.zip",
+        tmp_path / "data.zip.extracted",
+        tmp_path / "data",
+    )
+    monkeypatch.setattr(calc, "download_github_data", lambda **_: tmp_path)
+
+    def downloaded(data: bytes) -> None:
+        """Leave the archive, its stamp and what it unpacked, as ml-peg does."""
+        archive.write_bytes(data)
+        stamp.write_text("unpacked")
+        unpacked.mkdir(exist_ok=True)
+        (unpacked / "min.data").write_text("0.0")
+
+    digest = hashlib.sha256(content).hexdigest()
+    monkeypatch.setattr(calc, "ARCHIVE_SHA256", {"data": digest})
+    downloaded(content)
+    assert calc._download("data") == unpacked
+
+    downloaded(b"not the release")
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        calc._download("data")
+    assert not archive.exists()
+    assert not stamp.exists()
+    assert not unpacked.exists()
+
+
+def test_the_mock_model_runs_the_saddles_without_error(tmp_path: Path) -> None:
+    """
+    ml-peg's mock model, zero everywhere, finds no saddle, and raises nowhere.
+
+    Its runs must complete, or the analysis, which takes its reference from the
+    mock's outputs, never runs. In a fresh process, as it runs real Sella.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory.
+    """
+    calc._run_in_fresh_process(_reconverge_with_the_mock, str(tmp_path))
+    assert "sella" not in sys.modules
+
+
+def _reconverge_with_the_mock(out: str) -> None:
+    """
+    Reconverge the pentamer saddle under the mock model into ``out``, and check it.
+
+    Parameters
+    ----------
+    out
+        Folder for the outputs.
+    """
+    network = _toy_network([LJ5_MINIMUM], (LJ5_SADDLE,))
+    _use_toy(setattr, Path(out), network)
+    calc._reconverge_transition_states("mock", _ModelOf(MockCalculator()), Path(out))
+
+    folder = Path(out) / "mock"
+    (record,) = read(folder / "toy_reconverged_saddles.extxyz", index=":")
+    info = record.info
+    assert (info["converged"], info["failure"], info["error"]) == (
+        False,
+        "not_first_order",
+        "none",
+    )
+    for name in ("saddle_endpoints", "failed_saddle_searches"):
+        assert (folder / f"toy_{name}.extxyz").exists()
+
+
+def test_the_mock_model_runs_the_points_and_hessians_without_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    The mock model evaluates every point and Hessian, zero as they are.
+
+    Parameters
+    ----------
+    monkeypatch
+        Pytest monkeypatch fixture.
+    tmp_path
+        Pytest temporary directory.
+    """
+    _use_toy(monkeypatch.setattr, tmp_path, None)
+    monkeypatch.setattr(calc, "_stationary_points", lambda *_: [_stationary_point()])
+    monkeypatch.setattr(calc, "_hessian_dir", lambda: tmp_path)
+    monkeypatch.setattr(calc, "_reference_hessian", lambda *_: np.eye(15))
+    mock = ("mock", _ModelOf(MockCalculator()))
+
+    calc.test_stationary_points(mock)
+    calc.test_hessians(mock)
+
+    (point,) = read(tmp_path / "mock" / "toy_stationary_points.extxyz", index=":")
+    assert point.info["mlip_energy_ev"] == 0.0
+    (record,) = read(tmp_path / "mock" / "toy_hessians.extxyz", index=":")
+    assert record.info["failure"] == "none"

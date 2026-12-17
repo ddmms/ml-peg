@@ -11,11 +11,15 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
+    REACTION_MODE,
+    SETTLED_FORCE,
     compare_hessians,
     has_reaction_mode,
     hessian_failed,
     internal_basis,
+    internal_curvatures,
     is_first_order,
+    is_minimum,
     match_modes,
     ratio_agreement,
     reaction_curvature,
@@ -25,13 +29,19 @@ from ml_peg.analysis.landscapes.stationary_points.hessian_metrics import (
     stiffness_vs_dft,
 )
 from ml_peg.analysis.landscapes.stationary_points.records import (
+    CONNECTIVITY,
     LANDSCAPE17_MINIMA,
     LANDSCAPE17_TRANSITION_STATES,
+    RELAXATION,
     SAME_STRUCTURE,
+    SEARCH,
     check_reference_counts,
     complete_records,
     connectivity_fraction,
+    converged_fraction,
+    drift_metric,
     drift_summary,
+    raised,
     read_by_id,
 )
 
@@ -131,10 +141,24 @@ def _failed_structure() -> Atoms:
     return failed
 
 
-def test_only_a_structure_without_eigenvalues_counts_as_failed() -> None:
+def test_a_structure_without_eigenvalues_counts_as_failed() -> None:
     """A failed record is flagged, and one carrying eigenvalues is not."""
     assert hessian_failed(_failed_structure())
     assert not hessian_failed(_structure(REFERENCE_EIGENVALUES, REFERENCE_EIGENVALUES))
+
+
+def test_a_failure_the_calculation_recorded_wins_over_eigenvalues() -> None:
+    """
+    A structure recorded as failed counts as failed, whatever it carries.
+
+    Matrices from an earlier run can still be on disk beside a record that says
+    this run failed there, and comparing them would score the earlier run.
+    """
+    atoms = _structure(REFERENCE_EIGENVALUES, REFERENCE_EIGENVALUES)
+    atoms.info["failure"] = "RuntimeError"
+    assert hessian_failed(atoms)
+    atoms.info["failure"] = "none"
+    assert not hessian_failed(atoms)
 
 
 @pytest.mark.parametrize(
@@ -349,6 +373,71 @@ def test_first_order_rule(curvatures: list[float], first_order: bool) -> None:
     assert is_first_order(np.array(curvatures)) is first_order
 
 
+@pytest.mark.parametrize(
+    ("max_force", "curvatures", "held"),
+    [
+        (1e-3, [0.01, 0.5, 30.0], True),
+        (SETTLED_FORCE, [0.01, 0.5, 30.0], True),
+        # A direction this flat is noise, not a way down.
+        (1e-3, [-REACTION_MODE, 0.5, 30.0], True),
+        # A downhill direction: a second-order point, not a minimum.
+        (1e-3, [-0.2, 0.5, 30.0], False),
+        # Force left over, as on an atom L-BFGS-B holds at a coordinate bound.
+        (1.0, [0.01, 0.5, 30.0], False),
+        # Flat in every direction, as ml-peg's mock model is everywhere.
+        (0.0, [0.0, 0.0, 0.0], False),
+        (0.0, [0.0, 0.0, REACTION_MODE], False),
+        # The model could not be evaluated there.
+        (np.nan, [0.01, 0.5, 30.0], False),
+    ],
+)
+def test_minimum_rule(max_force: float, curvatures: list[float], held: bool) -> None:
+    """
+    A minimum has no force left, no way down, and curves somewhere.
+
+    Parameters
+    ----------
+    max_force
+        Largest force on any atom, in eV/A.
+    curvatures
+        Internal curvatures, ascending, in eV/A^2.
+    held
+        The expected verdict.
+    """
+    assert is_minimum(max_force, np.array(curvatures)) is held
+
+
+def test_a_structure_without_curvatures_is_no_minimum() -> None:
+    """A Hessian the model could not give means no verdict of a minimum."""
+    assert is_minimum(0.0, None) is False
+
+
+def test_internal_curvatures_leave_out_rigid_body_motion() -> None:
+    """A Hessian made only of translation and rotation curves nowhere internally."""
+    atoms = _tetrahedron()
+    rigid = np.array(_rigid_motions(atoms, np.zeros(3))).T
+    curvatures = internal_curvatures(5.0 * rigid @ rigid.T, atoms)
+    assert curvatures.shape == (3 * len(atoms) - 6,)
+    np.testing.assert_allclose(curvatures, 0.0, atol=1e-10)
+
+
+def test_internal_curvatures_are_those_of_the_internal_motion() -> None:
+    """Curvatures put on internal modes come back, ascending."""
+    atoms = _tetrahedron()
+    basis = internal_basis(atoms)
+    wanted = np.array([-0.2, 0.5, 1.0, 2.0, 3.0, 30.0])
+    curvatures = internal_curvatures(basis @ np.diag(wanted[::-1]) @ basis.T, atoms)
+    np.testing.assert_allclose(curvatures, wanted, atol=1e-10)
+
+
+def test_a_hessian_with_a_nan_has_no_curvatures() -> None:
+    """The model failing to give a Hessian leaves nothing to judge by."""
+    atoms = _tetrahedron()
+    hessian = _random_hessian(3 * len(atoms))
+    hessian[0, 0] = np.nan
+    assert internal_curvatures(hessian, atoms) is None
+
+
 def test_internal_basis_excludes_rigid_body_motion() -> None:
     """Internal motion: 3N-6 orthonormal directions, none moving the whole molecule."""
     atoms = _tetrahedron()
@@ -516,6 +605,42 @@ def test_a_missing_structure_voids_the_records() -> None:
         assert complete_records(found, ["a_min00", "a_min01"], "model") is None
 
 
+def test_a_record_without_a_field_its_metrics_read_voids_the_records() -> None:
+    """
+    A field missing from a record leaves the model's records missing, not raising.
+
+    Otherwise one model's outputs from an older protocol would stop the analysis
+    for every model.
+    """
+    complete, partial = Atoms("H", info={"drift": 0.1}), Atoms("H")
+    found = {"a_min00": complete, "a_min01": partial}
+    with pytest.warns(UserWarning, match="a_min01 lacks drift"):
+        assert (
+            complete_records(found, ["a_min00", "a_min01"], "model", ("drift",)) is None
+        )
+    assert complete_records({"a_min00": complete}, ["a_min00"], "model", ("drift",))
+
+
+def test_a_required_array_counts_as_present() -> None:
+    """Forces are stored per atom, as an array rather than in the info."""
+    atoms = Atoms("H")
+    atoms.arrays["mlip_forces"] = np.zeros((1, 3))
+    records = complete_records(
+        {"a_min00": atoms}, ["a_min00"], "model", ("mlip_forces",)
+    )
+    assert records == (atoms,)
+
+
+def test_raised_names_the_stages_the_model_raised_in() -> None:
+    """Only an error in one of the stages asked about counts."""
+    records = [
+        Atoms("H", info={"error": "none"}),
+        Atoms("H", info={"error": CONNECTIVITY}),
+    ]
+    assert raised(records, (SEARCH, CONNECTIVITY))
+    assert not raised(records, (SEARCH,))
+
+
 def test_unread_records_stay_unread() -> None:
     """Records that could not be read are passed on as missing."""
     assert complete_records(None, ["a_min00"], "model") is None
@@ -647,6 +772,71 @@ def test_failing_a_structure_never_improves_the_drift(
             assert drift_summary(failed, statistic, CAP, FAILED) >= before
 
 
+def _reconverged(drift: float, error: str = "none") -> Atoms:
+    """
+    Build a reconverged structure's record.
+
+    Parameters
+    ----------
+    drift
+        How far it moved, in Å; NaN if the protocol did not reach it.
+    error
+        The stage the model raised in, "none" if it did not.
+
+    Returns
+    -------
+    Atoms
+        A one-atom stand-in with the record's info.
+    """
+    return Atoms("H", info={"drift": drift, "error": error})
+
+
+def test_converged_counts_what_the_protocol_reached() -> None:
+    """Every structure counts, one not reached against the model."""
+    records = [_reconverged(0.01), _reconverged(np.nan), _reconverged(0.2)]
+    assert converged_fraction(records, RELAXATION) == 2 / 3
+
+
+@pytest.mark.parametrize(
+    ("stage", "error", "voided"),
+    [
+        (RELAXATION, RELAXATION, True),
+        (SEARCH, SEARCH, True),
+        # A saddle whose descents raised was still reached.
+        (SEARCH, CONNECTIVITY, False),
+    ],
+)
+def test_an_error_voids_coverage_and_drift_only_from_its_own_stage(
+    stage: str, error: str, voided: bool
+) -> None:
+    """
+    A structure the model raised at is no result, rather than one not reached.
+
+    Parameters
+    ----------
+    stage
+        The stage the metrics depend on.
+    error
+        The stage the model raised in.
+    voided
+        Whether the metrics should be NaN.
+    """
+    records = [_reconverged(0.01), _reconverged(0.05, error=error)]
+    fraction = converged_fraction(records, stage)
+    drift = drift_metric(records, stage, np.median, CAP, FAILED)
+    assert bool(np.isnan(fraction)) is voided
+    assert bool(np.isnan(drift)) is voided
+    if not voided:
+        assert (fraction, drift) == (1.0, pytest.approx(0.03))
+
+
+def test_drift_metric_counts_a_structure_not_reached_as_failed() -> None:
+    """The drift metric is ``drift_summary`` of the records' drifts."""
+    records = [_reconverged(0.01), _reconverged(np.nan), _reconverged(0.6)]
+    assert drift_metric(records, RELAXATION, np.max, CAP, FAILED) == FAILED
+    assert drift_metric(records, RELAXATION, np.median, CAP, FAILED) == CAP
+
+
 def test_a_failure_value_at_or_below_the_cap_is_refused() -> None:
     """A failure must read as worse than any drift, or failing could pay."""
     with pytest.raises(ValueError, match="above the cap"):
@@ -654,7 +844,11 @@ def test_a_failure_value_at_or_below_the_cap_is_refused() -> None:
 
 
 def _saddle_record(
-    molecule: str, label: str, preserved: bool, drift: float = 0.0
+    molecule: str,
+    label: str,
+    preserved: bool,
+    drift: float = 0.0,
+    error: str = "none",
 ) -> Atoms:
     """
     Build a saddle record carrying whether its connection was preserved.
@@ -669,6 +863,8 @@ def _saddle_record(
         Whether the model's saddle joins the reference's two minima.
     drift
         How far the saddle moved from the reference's, in Å.
+    error
+        The stage the model raised in, "none" if it did not.
 
     Returns
     -------
@@ -677,7 +873,11 @@ def _saddle_record(
     """
     atoms = Atoms("H")
     atoms.info.update(
-        molecule=molecule, label=label, connectivity_preserved=preserved, drift=drift
+        molecule=molecule,
+        label=label,
+        connectivity_preserved=preserved,
+        drift=drift,
+        error=error,
     )
     return atoms
 
@@ -704,6 +904,33 @@ def test_a_saddle_that_moved_off_the_reference_preserves_no_connection() -> None
         _saddle_record("aspirin", "ts1_2_0", True, drift=SAME_STRUCTURE),
     ]
     assert connectivity_fraction(records, frozenset()) == 1 / 3
+
+
+@pytest.mark.parametrize("stage", [SEARCH, CONNECTIVITY])
+def test_a_connection_the_model_raised_on_voids_connectivity(stage: str) -> None:
+    """
+    An error in the search or at its endpoints leaves connectivity unknown.
+
+    Parameters
+    ----------
+    stage
+        Where the model raised.
+    """
+    records = [
+        _saddle_record("aspirin", "ts0_1_0", True),
+        _saddle_record("aspirin", "ts1_2_0", False, error=stage),
+    ]
+    assert np.isnan(connectivity_fraction(records, frozenset()))
+
+
+def test_an_excluded_saddle_raising_leaves_connectivity_alone() -> None:
+    """A saddle that counts neither way cannot void the others either."""
+    records = [
+        _saddle_record("aspirin", "ts0_1_0", True),
+        _saddle_record("azobenzene", "ts0_1_0", False, error=SEARCH),
+    ]
+    excluded = frozenset({("azobenzene", "ts0_1_0")})
+    assert connectivity_fraction(records, excluded) == 1.0
 
 
 def test_a_saddle_without_the_reaction_mode_counts_as_no_agreement() -> None:

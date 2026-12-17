@@ -15,7 +15,10 @@ transition states.
 Every benchmark here asks for the model in float64. That matters rather than being a
 preference: the saddle search takes its curvature from finite differences of
 forces, which in float32 are dominated by noise. Some backends cannot run in float64
-and ignore the request, so their results here are in float32.
+and ignore the request, so their results here are in float32. Such a model is
+held to the same criteria, and can lose minima to its precision: L-BFGS-B stops
+once the energy no longer changes at that precision, which on these molecules
+can leave more force than a minimum may keep.
 
 Every benchmark here needs topsearch and Sella, both in the ``topsearch``
 dependency group (``uv sync --group topsearch``), and is skipped without them.
@@ -48,8 +51,8 @@ Metrics
    DFT forces are zero there to within the reference's convergence (an RMS of
    2.6 meV/Å), so there is no reference to compare against. What the model
    reports is the residual: how far from stationary the DFT geometry is under
-   this model, as an RMSE over every force component. It predicts whether the
-   structure will survive
+   this model, as an RMSE over every force component. It is reported but not
+   scored (see Scoring). It predicts whether the structure will survive
    reconvergence, and it is not interchangeable with the RMSD on reconvergence
    below -- a model can disagree sharply along a stiff direction and barely
    move, or mildly along a soft one and travel far.
@@ -62,9 +65,12 @@ Metrics
    direction of negative curvature, and a model may have no saddle nearby at
    all. Saddles converged is the fraction of the 67 for which Sella reaches a
    first-order saddle within its step budget, and Minima converged the fraction
-   of the 29 minima whose relaxation ends at a minimum. The distances are taken
-   over every reference structure, a failure counting as worse than any
-   distance (see Scoring).
+   of the 29 minima whose relaxation converges and ends at a minimum of the
+   model: no atom has more than 1e-2 eV/Å of force left, and with translations
+   and rotations projected out, the model's Hessian there has no curvature
+   below −1e-3 eV/Å² and some above +1e-3 eV/Å², so a surface flat in every
+   direction holds no minimum. The distances are taken over every reference
+   structure, a failure counting as worse than any distance (see Scoring).
 
 3. Connectivity preserved
 
@@ -118,21 +124,24 @@ Metrics
 Scoring
 -------
 
-Force RMSE, Stiffness error, Soft mode curvature error, Reaction modes present
-and Reaction mode curvature carry half the weight of the other metrics. They
-depend on the level of theory a model was trained at: a model trained at
-another level is neither stationary at these geometries nor curved like these
-Hessians, even if it reproduces its own level perfectly. Normal mode overlap
-keeps full weight, as mode directions barely depend on the level: the four
-molecular MACE models tested score 0.990 to 0.995 against the ωB97X/6-31G(d)
-Hessians of Landscape17 v2 and 0.998 to 1.000 against these.
+Stiffness error, Soft mode curvature error, Reaction modes present and
+Reaction mode curvature carry half the weight of the other metrics. They depend
+on the level of theory a model was trained at: a model trained at another level
+is not curved like these Hessians, even if it reproduces its own level
+perfectly. Normal mode overlap keeps full weight, as mode directions barely
+depend on the level: the four molecular MACE models tested score 0.990 to 0.995
+against the ωB97X/6-31G(d) Hessians of Landscape17 v2 and 0.998 to 1.000
+against these.
 
 Reaction mode overlap is reported but not scored. It is taken over the saddles
 where the model has the reaction mode, so scoring it would reward a model for
 losing the mode at its hardest saddles: mace-mp-0a's 0.984 is over 2 of the
-67.
+67. Force RMSE is not scored either: its target is no force at all, so a model
+with zero force everywhere would score it perfectly. The reconverged RMSDs
+measure what that force does to the structure, which no such model can fake.
 
-No scored metric counts a failure as better than a miss. The drift metrics are taken over every reference structure, each
+No scored metric counts a failure as better than a miss. The drift metrics are
+taken over every reference structure, each
 drift capped at 0.34 Å, their *bad*, and a relaxation or search that did not
 converge counted as 0.5 Å, beyond it: failing a structure never improves them,
 and a drift metric above 0.34 Å shows failures. Reaction mode curvature counts
@@ -140,13 +149,16 @@ a saddle where the model does not have the reaction mode as 0. Minima
 converged, Saddles converged and Reaction modes present say how many such
 structures there are.
 
-A model whose outputs of one kind are incomplete -- a structure missing, or a
-file that cannot be read -- scores NaN on every metric built on them, rather
-than being scored on the structures it has. The reference itself, the mock
-model's outputs, must hold as many structures of each molecule as Landscape17
-v3 (29 minima and 67 transition states in all), or the analysis stops;
-otherwise a model with the same gap as the reference would be scored on the
-rest.
+Models whose run failed or was interrupted are not read: they score NaN, and
+the app reports why. A model whose outputs of one
+kind are incomplete -- a structure missing, a file that cannot be read, or a
+record without a field its metrics read -- scores NaN on every metric built on
+them, rather than being scored on the structures it has. The reference itself,
+the mock model's outputs, is read only once the mock's run completed at the
+current protocol, and must hold as many structures of each molecule as
+Landscape17 v3 (29 minima and 67 transition states in all), or the analysis
+stops; otherwise a model with the same gap as the reference would be scored on
+the rest.
 
 The thresholds come from the reference wherever it supplies one:
 
@@ -155,7 +167,7 @@ The thresholds come from the reference wherever it supplies one:
   reference's own relative energies: 12.6 meV/atom at the stationary points.
   *Good* is 1 meV/atom, a judgement call: about half a kcal/mol over the
   largest molecule, azobenzene (24 atoms).
-* **Forces.** *Good* is the reference's own residual force, 2.6 meV/Å: its
+* **Forces** (unscored). *Good* is the reference's own residual force, 2.6 meV/Å: its
   geometries are converged until no force component exceeds 1e-3 eV/Å at the
   minima and 1e-2 eV/Å at the transition states. *Bad* is 129 meV/Å, the RMS
   of the analytic forces ωB97M-V/def2-TZVPD feels at the same structures
@@ -183,9 +195,13 @@ The thresholds come from the reference wherever it supplies one:
   mode at all 67 saddles, and unlike a search, this snapshot at the DFT geometry
   needs no room for a saddle lost elsewhere. *Bad* is 0, a model with none.
 * **Mode overlaps** (Reaction mode overlap unscored). *Good* is 0.99,
-  an 8° misalignment. *Bad* is 0.33, what a model that knows nothing scores:
-  the reference eigenvalues on modes pointing in random directions, through the
-  same projection and matching, give 0.33 on both overlaps, a 71° misalignment.
+  an 8° misalignment. *Bad* is what a model that knows nothing scores. The
+  reference eigenvalues on modes pointing in random directions, through the
+  same projection and matching, give 0.33 on both overlaps, a 71°
+  misalignment. A model predicting a constant energy has a zero Hessian, whose
+  modes are the projection's own basis; on these Hessians they align better
+  than random, at 0.426, so Normal mode overlap's *bad* is 0.43. A zero Hessian
+  has no reaction mode, so Reaction mode overlap keeps 0.33.
 * **Stiffness.** *Good* is 2%, a judgement call, about 1% in frequency. *Bad*
   is 20%. An error
   that scales the whole Hessian scales every frequency by its square root, so
@@ -213,9 +229,10 @@ The settings are fixed in ``calc_stationary_points.py``:
   step moves each atom by its force, read in Å, and a model with a hole within
   that reach can fall into it. A relaxation that scipy does not report as
   converged (the iteration limit, or a line search that could go no further),
-  or whose end point topsearch's curvature check does not accept as a minimum,
-  has not converged: it counts against Minima converged, and as a failure in
-  the minima drift.
+  or whose end point is not a minimum of the model (see Metrics), has not
+  converged: it counts against Minima converged, and as a failure in the
+  minima drift. scipy's report alone is not enough: L-BFGS-B stops an atom at
+  a coordinate bound and reports convergence whatever force is left on it.
 * Transition states are refined by Sella (first order, internal coordinates)
   within 150 steps, until no atom has more than 1e-2 eV/Å of force left,
   starting from the model's Hessian (central differences, 1e-3 Å steps). The
@@ -229,8 +246,8 @@ The settings are fixed in ``calc_stationary_points.py``:
   budget of 200 iterations that more than half of the descents use up. Its
   first step is the same too, so a hole within its reach can lose the
   connection. Each endpoint is then relaxed as the minima are, and has reached
-  a minimum when no atom has more than 1e-2 eV/Å of force left and topsearch's
-  curvature check accepts it as one; it is identified with the nearest
+  a minimum when it is one of the model's, as for the minima; it is identified
+  with the nearest
   reference minimum within 0.3 Å, and connectivity is credited only when both
   endpoints reach minima, from a saddle within 0.3 Å of the reference's. A
   saddle not reached within the budget, or not first order, counts against
@@ -241,10 +258,17 @@ The settings are fixed in ``calc_stationary_points.py``:
   ωB97M-V, includes dispersion through its VV10 term: a model trained without
   it, such as mace-mp-0a (PBE), is compared as it is.
 
-A model error on a structure is warned about and recorded rather than stopping
-the run: in a minimum's relaxation or a saddle search, settling the saddle's
-endpoints included, it counts as one not converged, and anywhere else it voids
-that model's metrics that depend on the structure.
+A model error on a structure is warned about and recorded where it happened,
+and the run carries on with the rest. Once everything else is written, the run
+fails, so that ml-peg's run log records it: the analysis leaves the model out
+until it is rerun, and ``--skip-completed`` reruns it. An error is no result,
+so outputs read without a log still score NaN on the metrics it feeds: in a
+relaxation, Minima converged and the minima RMSDs; in a saddle search, Saddles
+converged, the saddle RMSDs and Connectivity preserved; in the descents from a
+saddle found, or their endpoints, Connectivity preserved alone, the saddle
+kept; in a single point, the energy or force metric that failed; in a Hessian,
+every Hessian metric. A relaxation or search that runs out of steps is the
+model's result, not an error, and still counts against it.
 
 Benchmark speed
 ---------------

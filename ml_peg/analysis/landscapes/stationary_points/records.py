@@ -3,24 +3,28 @@ Read one model's stationary point outputs by structure id.
 
 ``read_by_id`` reads a model's records of one kind, and ``complete_records``
 returns them in the reference's order only if they are exactly the reference's
-structures: each present once, and no others. Otherwise each returns None, with
-a warning, so that a model's incomplete outputs are never scored on the subset
-that happens to exist, and a gap cannot shift one structure's value onto another.
+structures, each present once, no others, and each carrying the fields its
+metrics read. Otherwise each returns None, with a warning, so that a model's
+incomplete outputs are never scored on the subset that happens to exist, and a
+gap cannot shift one structure's value onto another.
 
 The reference is itself a set of outputs, the mock's, so ``check_reference_counts``
 checks it against Landscape17's per-molecule counts first.
 
 A complete set of records can still hold structures the protocol did not reach,
-recorded with a NaN drift; ``drift_summary`` counts those against the model.
-``connectivity_fraction`` leaves out the saddles whose connection no search can
-be expected to show, and counts a connection only from a saddle that stayed
-within ``SAME_STRUCTURE`` of the reference's.
+recorded with a NaN drift; ``drift_summary`` counts those against the model. One
+where the model raised is no result either way: ``converged_fraction``,
+``drift_metric`` and ``connectivity_fraction`` are NaN for a model that raised
+in a stage they depend on. ``connectivity_fraction`` also leaves out the
+saddles whose connection no search can be expected to show, and counts a
+connection only from a saddle that stayed within ``SAME_STRUCTURE`` of the
+reference's.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from warnings import warn
 
@@ -50,6 +54,10 @@ LANDSCAPE17_TRANSITION_STATES = {
 # endpoint and the reference minimum it reached, and a reconverged saddle and the
 # reference saddle it started from (see ``connectivity_fraction``).
 SAME_STRUCTURE = 0.3
+# The stages the calculation records in a structure's ``error`` when the model
+# raised there, "none" where it did not: relaxing a reference minimum, searching
+# for a reference saddle, and descending from a saddle found to its minima.
+RELAXATION, SEARCH, CONNECTIVITY = "relaxation", "search", "connectivity"
 
 
 def structure_id(molecule: str, label: str) -> str:
@@ -105,7 +113,10 @@ def read_by_id(directory: Path, pattern: str) -> dict[str, Atoms] | None:
 
 
 def complete_records(
-    found: dict[str, Atoms] | None, expected: list[str], description: str
+    found: dict[str, Atoms] | None,
+    expected: list[str],
+    description: str,
+    required: Sequence[str] = (),
 ) -> tuple[Atoms, ...] | None:
     """
     Put one model's records in the reference's order, if they match it exactly.
@@ -118,13 +129,17 @@ def complete_records(
         Every reference structure's id, in the order to return them.
     description
         The model and the kind of output, for the warning.
+    required
+        Fields every record must carry, in its info or its per-atom arrays:
+        those the metrics built on the records read.
 
     Returns
     -------
     tuple[ase.atoms.Atoms, ...] | None
-        One record per expected id; None, with a warning, if any is missing or
-        a record is not in the reference, which would mean the reference
-        itself is incomplete.
+        One record per expected id; None, with a warning, if any is missing, a
+        record is not in the reference, which would mean the reference itself
+        is incomplete, or a record lacks a required field, as one written by
+        an older protocol can.
     """
     if found is None:
         return None
@@ -139,7 +154,40 @@ def complete_records(
             stacklevel=2,
         )
         return None
+    for key in expected:
+        atoms = found[key]
+        absent = [f for f in required if f not in atoms.info and f not in atoms.arrays]
+        if absent:
+            warn(
+                f"{description}: {key} lacks {', '.join(absent)}; "
+                "the metrics built on these records are NaN",
+                stacklevel=2,
+            )
+            return None
     return tuple(found[key] for key in expected)
+
+
+def raised(records: Sequence[Atoms], stages: Collection[str]) -> bool:
+    """
+    Get whether the model raised at any record in one of the given stages.
+
+    The calculation records the stage that raised in each record's ``error``,
+    "none" where nothing did. An error is not a result: the metrics it touches
+    are NaN, rather than counting the structure as one the model failed.
+
+    Parameters
+    ----------
+    records
+        One model's records of one kind.
+    stages
+        The stages whose errors count.
+
+    Returns
+    -------
+    bool
+        True if any record's ``error`` is one of ``stages``.
+    """
+    return any(atoms.info["error"] in stages for atoms in records)
 
 
 def check_reference_counts(
@@ -180,6 +228,66 @@ def check_reference_counts(
             f"{description} differ from the expected counts: {'; '.join(wrong)}. "
             "Please rerun the mock calculation."
         )
+
+
+def converged_fraction(records: Sequence[Atoms], stage: str) -> float:
+    """
+    Get the fraction of a model's reference structures its reconvergence reached.
+
+    One reached records a drift, and one not reached a NaN one (see
+    ``drift_summary``). A structure where the model raised in ``stage`` was
+    neither, so the fraction is then NaN rather than counting it as not reached.
+
+    Parameters
+    ----------
+    records
+        One model's records of one kind, each carrying ``drift`` and ``error``.
+    stage
+        The stage whose errors void the fraction: ``RELAXATION`` for minima,
+        ``SEARCH`` for saddles.
+
+    Returns
+    -------
+    float
+        The fraction; NaN if the model raised in ``stage`` anywhere.
+    """
+    if raised(records, (stage,)):
+        return np.nan
+    return float(np.mean([np.isfinite(atoms.info["drift"]) for atoms in records]))
+
+
+def drift_metric(
+    records: Sequence[Atoms],
+    stage: str,
+    statistic: Callable[[np.ndarray], float],
+    cap: float,
+    failed: float,
+) -> float:
+    """
+    Summarise a model's drift, unless it raised somewhere in ``stage``.
+
+    Parameters
+    ----------
+    records
+        One model's records of one kind, each carrying ``drift`` and ``error``.
+    stage
+        The stage whose errors void the summary, as for ``converged_fraction``.
+    statistic
+        The summary to take, such as ``numpy.median``.
+    cap
+        The drift metrics' bad threshold, in Å.
+    failed
+        What a structure not reached counts as, in Å.
+
+    Returns
+    -------
+    float
+        ``drift_summary`` of the drifts; NaN if the model raised in ``stage``.
+    """
+    if raised(records, (stage,)):
+        return np.nan
+    drifts = [atoms.info["drift"] for atoms in records]
+    return drift_summary(drifts, statistic, cap, failed)
 
 
 def drift_summary(
@@ -240,23 +348,35 @@ def connectivity_fraction(
     search to be matched at all. One further away is another transition
     state, which may join the same two minima by another path.
 
+    A saddle where the model raised, in the search or at its endpoints, has no
+    known connection, so the fraction is NaN rather than counting it as lost.
+
     Parameters
     ----------
     records
         One model's saddle records, each carrying its ``molecule``, ``label``,
-        ``connectivity_preserved`` and ``drift``.
+        ``connectivity_preserved``, ``drift`` and ``error``.
     excluded
         ``(molecule, label)`` of each saddle to leave out.
 
     Returns
     -------
     float
-        The fraction of the remaining saddles.
+        The fraction of the remaining saddles; NaN if the model raised at any.
     """
     kept = [
-        bool(atoms.info["connectivity_preserved"])
-        and atoms.info["drift"] < SAME_STRUCTURE
+        atoms
         for atoms in records
         if (atoms.info["molecule"], atoms.info["label"]) not in excluded
     ]
-    return float(np.mean(kept))
+    if raised(kept, (SEARCH, CONNECTIVITY)):
+        return np.nan
+    return float(
+        np.mean(
+            [
+                bool(atoms.info["connectivity_preserved"])
+                and atoms.info["drift"] < SAME_STRUCTURE
+                for atoms in kept
+            ]
+        )
+    )

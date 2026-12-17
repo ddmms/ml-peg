@@ -2,8 +2,8 @@
 Per-structure Hessian metrics for the Landscape17 stationary points.
 
 Each function compares the model's Hessian eigenvalues with the reference's at
-one DFT structure and returns one number; ``is_first_order`` is the rule the
-saddle searches judge their own results by. They live apart from
+one DFT structure and returns one number; ``is_first_order`` and ``is_minimum``
+are the rules the searches judge their own results by. They live apart from
 ``analyse_stationary_points.py`` because that module reads the calculation
 outputs as soon as it is imported, and skips without them. These read nothing,
 so their tests run anywhere, CI included.
@@ -20,11 +20,15 @@ from scipy.optimize import linear_sum_assignment
 
 def hessian_failed(atoms: Atoms) -> bool:
     """
-    Get whether the calculation recorded the model's Hessian here as failed.
+    Get whether the model's Hessian here is missing or recorded as failed.
 
-    ``calc_stationary_points.py`` writes such a structure with its labels and
-    NaN overlaps but no eigenvalues. The metrics below return NaN for it rather
-    than raising, and the analysis voids that model's Hessian metrics.
+    ``calc_stationary_points.py`` records a failure on the structure, with its
+    labels, and saves no matrix for it, so the analysis gives it no
+    eigenvalues. The recorded failure is read as well, rather than inferred: a
+    run interrupted between writing the records and the matrices leaves the
+    earlier run's matrices beside them. The metrics below return NaN for such a
+    structure rather than raising, and the analysis voids that model's Hessian
+    metrics.
 
     Parameters
     ----------
@@ -34,9 +38,12 @@ def hessian_failed(atoms: Atoms) -> bool:
     Returns
     -------
     bool
-        True if the structure carries no model eigenvalues.
+        True if the structure records a failure or carries no model eigenvalues.
     """
-    return "model_eigenvalues" not in atoms.info
+    return (
+        atoms.info.get("failure", "none") != "none"
+        or "model_eigenvalues" not in atoms.info
+    )
 
 
 # A second downhill direction is allowed if it is at most this fraction as steep
@@ -87,7 +94,9 @@ def has_reaction_mode(atoms: Atoms) -> bool:
 # paracetamol ts0_1_0 has a second mode of -0.0008 against -0.458, a ratio of
 # 0.002, and is accepted; mace-mh-1-omol's at malonaldehyde ts0_2_0, -0.013
 # against -0.065, a ratio of 0.2, is not. It judges a structure a search has
-# reached; has_reaction_mode asks something else, of the DFT geometry.
+# reached; has_reaction_mode asks something else, of the DFT geometry. It and
+# SETTLED_FORCE below decide what the calculation records, so changing either
+# means bumping CALC_VERSION in calc_stationary_points.py.
 REACTION_MODE = 1e-3
 SECOND_MODE_RATIO = 0.1
 
@@ -110,6 +119,83 @@ def is_first_order(curvatures: np.ndarray) -> bool:
     """
     lowest = curvatures[0]
     return bool(lowest < -REACTION_MODE and curvatures[1] >= SECOND_MODE_RATIO * lowest)
+
+
+# A structure the model holds as a minimum has no atom with more than this
+# force left, in eV/A (see ``is_minimum``): the tolerance the reference's
+# transition states are converged to, and the saddle searches accept a saddle
+# at. It judges where a relaxation ended, not how far it travelled. The MACE
+# models end their reference minima with at most 5.3e-5 eV/A left, and a saddle
+# endpoint that runs out of steps creeping along a soft torsion with up to
+# 2.2e-4, while one whose atoms collapse onto each other carries more than
+# 1 eV/A. A model run in float32 can stop with more: L-BFGS-B ends once the
+# energy stops changing at that precision, which on molecules this size can
+# leave 5e-3 to 2e-2 eV/A, so such a model may lose minima to its precision.
+SETTLED_FORCE = 1e-2
+
+
+def internal_curvatures(hessian: np.ndarray, atoms: Atoms) -> np.ndarray | None:
+    """
+    Get a structure's curvatures with translation and rotation projected out.
+
+    Parameters
+    ----------
+    hessian
+        The model's Cartesian Hessian at the structure, in eV/Å².
+    atoms
+        The structure.
+
+    Returns
+    -------
+    numpy.ndarray | None
+        Internal curvatures in eV/Å², ascending; None if the Hessian is not
+        finite, as when the model could not evaluate the structure.
+    """
+    hessian = np.asarray(hessian, dtype=float)
+    if not np.all(np.isfinite(hessian)):
+        return None
+    basis = internal_basis(atoms)
+    return np.linalg.eigvalsh(basis.T @ (0.5 * (hessian + hessian.T)) @ basis)
+
+
+def is_minimum(max_force: float, curvatures: np.ndarray | None) -> bool:
+    """
+    Get whether the model holds a structure as a minimum.
+
+    topsearch's ``check_valid_minimum`` is not used. It looks at no force, and
+    L-BFGS-B can report convergence with one left: on an atom it holds at a
+    coordinate bound, whose outward force it projects away, or once the energy
+    stops changing. At a bound the check accepts the structure without looking
+    at all. Elsewhere it keeps translation and rotation in and ignores the six
+    lowest eigenvalues, so a downhill direction as steep as -1 eV/Å² can hide
+    among them once a little force lifts the rotations' curvatures off zero: a
+    linear Ar3 chain under slight tension, nudged 1e-4 Å off its line, has two
+    of -0.21 eV/Å² and passes it.
+
+    A potential flat in every direction has no downhill direction either, but
+    holds nothing in place: ml-peg's mock model, which is zero everywhere,
+    would otherwise leave every reference minimum where it is, with no drift.
+
+    Parameters
+    ----------
+    max_force
+        Largest force on any atom, in eV/Å.
+    curvatures
+        Internal curvatures, ascending, in eV/Å², as ``internal_curvatures``
+        gives them; None if the model's Hessian could not be taken.
+
+    Returns
+    -------
+    bool
+        True if no atom has more than ``SETTLED_FORCE`` left, no curvature is
+        below ``-REACTION_MODE``, and some curvature is above ``REACTION_MODE``.
+    """
+    return bool(
+        max_force <= SETTLED_FORCE
+        and curvatures is not None
+        and curvatures[0] >= -REACTION_MODE
+        and curvatures[-1] > REACTION_MODE
+    )
 
 
 def reaction_overlap(atoms: Atoms) -> float:
