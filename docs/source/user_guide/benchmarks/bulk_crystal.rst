@@ -1346,7 +1346,7 @@ Materials discovery (WBM)
 Summary
 -------
 
-Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are stable against the Materials Project convex hull. ASE L-BFGS relaxes the atoms and cell together using the Fréchet cell filter. The force threshold is 0.05 eV/Å and the limit is 500 steps.
+Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are stable against the Materials Project convex hull. The same relaxations are compared with the PBE(+U) relaxed structures, as in Matbench Discovery. ASE L-BFGS relaxes the atoms and cell together using the Fréchet cell filter. The force threshold is 0.05 eV/Å and the limit is 500 steps.
 
 Negative curvature can send L-BFGS uphill. ``GuardedLBFGS`` gives an update zero weight when the dot product of the displacement and the change in gradient is at most ``1e-12``.
 
@@ -1373,7 +1373,7 @@ Across 81 models with published formation energies on Matbench Discovery, the me
 Metrics
 -------
 
-A relaxation fails if it raises an error or returns a non-finite result. A finite result at the step limit still counts as a prediction.
+A relaxation fails if it raises an error or returns a non-finite result. For metrics 5-8, a relaxation that ends with a singular cell also fails. A finite result at the step limit still counts as a prediction.
 
 Convergence alone does not guarantee a physical structure. Without the curvature check, ``mace-omat-0`` expanded ``wbm-4-23419`` until every atom was beyond the model's 6 Å cutoff and the forces vanished. With the check, the number of crystals that expanded to more than four times their initial volume fell from 15 to 1.
 
@@ -1393,11 +1393,31 @@ Convergence alone does not guarantee a physical structure. Without the curvature
 
    Percentage of structures whose relaxation failed.
 
-On this sample the estimated standard error of F1 is about 0.004 for the best models. Click a metric to compare the model's energies above the hull with PBE(+U). The plot shows the failure count and omits failed predictions. Hover over a point for its WBM ID.
+5. RMSD AUC
+
+   Mean of max(1 - RMSD / 0.05, 0) over all structures, where the RMSD of the atomic positions relative to the PBE(+U) structure is found with pymatgen's ``StructureMatcher`` (``stol=1``, without rescaling the cells) and normalised by (V / n)\ :sup:`1/3`. Unmatched structures and failed relaxations score 0. This is the area under the cumulative distribution of the RMSDs up to 0.05, divided by 0.05. As the positions are compared in fractional coordinates, lattice errors within the matcher's tolerances (20% in length, 5° in angle) do not raise the RMSD; the volume plot shows them.
+
+6. Symmetry match
+
+   Percentage of the relaxed structures with the space group of the PBE(+U) structure, found with spglib at ``symprec`` = 0.01 Å. Failed relaxations, and structures whose symmetry spglib cannot find, count as mismatches, while Matbench Discovery leaves them out. Structures whose PBE(+U) symmetry is unknown are left out of metrics 6-8. Space-group changes that keep the number of symmetry operations are in neither metric 7 nor 8. Not included in the score.
+
+7. Symmetry decrease
+
+   Percentage of the relaxed structures whose space group differs from the PBE(+U) one and has fewer symmetry operations. Not included in the score.
+
+8. Symmetry increase
+
+   Percentage of the relaxed structures whose space group differs from the PBE(+U) one and has more symmetry operations. Not included in the score.
+
+On this sample the estimated standard error of F1 is about 0.004 for the best models, and of RMSD AUC about 0.003. Click metrics 1-4 to compare the model's energies above the hull with PBE(+U). The plot shows the failure count and omits failed predictions. Click metrics 5-8 to compare the volumes per atom. Relaxed structures whose reduced lattice lengths differ from PBE(+U) by more than a factor of 2 cannot match within the matcher's tolerances, and blown-up, collapsed or squashed cells crash it, so they count as unmatched without running it. The plot omits them and failed relaxations, and shows how many it omits. Hover over a point for its WBM ID.
+
+For ``mace-mpa-0``, the RMSD AUC from these L-BFGS relaxations is 0.732, against 0.733 from the FIRE relaxations submitted to Matbench Discovery for the same 10,000 crystals.
 
 **Score thresholds**
 
 Classifying every structure as stable gives F1 = 0.26. The lower threshold of 0.6 requires substantially better predictions. The MAE thresholds of 10 and 50 meV/atom follow the Alexandria convex hull benchmark. For comparison, known metastable inorganic crystals have a median energy above the hull of 15 meV/atom and a 90th percentile of 67 meV/atom (Sun *et al.*). The failure-rate score falls to zero at 10% because failing on one crystal in ten limits screening across the periodic table.
+
+Without any relaxation, the unrelaxed structures score an RMSD AUC of 0.52 and a symmetry match of 83%, about as high as the best models, so the symmetry metrics only show whether a model breaks or raises the symmetry of the prototype, and only the RMSD AUC is scored. Its thresholds of 0.6 and 0.85 span the range of current models in Matbench Discovery.
 
 Benchmark speed
 ---------------
@@ -1407,7 +1427,7 @@ Slow. Relaxing 10,000 crystals with ``mace-omat-0`` took about 14 minutes on Vip
 Data availability
 -----------------
 
-The input archive contains the initial structures, relaxed PBE(+U) reference energies and corrected hull distances. The sampling script is ``ml_peg/calcs/bulk_crystal/materials_discovery/prepare_inputs.py``.
+The input archive contains the initial structures, relaxed PBE(+U) reference energies and corrected hull distances. A second archive contains the PBE(+U) relaxed structures. The sampling script is ``ml_peg/calcs/bulk_crystal/materials_discovery/prepare_inputs.py``.
 
 * WBM dataset: H.-C. Wang *et al.*, Predicting stable crystalline compounds using chemical similarity, npj Comput. Mater. 7, 12 (2021).
 * Hull distances and unique prototypes: J. Riebesell *et al.*, A framework to evaluate machine learning crystal stability predictions, Nat. Mach. Intell. 7, 836 (2025).

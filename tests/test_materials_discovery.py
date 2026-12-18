@@ -49,6 +49,10 @@ def test_discovery_metrics() -> None:
         "DAF": 0,
         "Energy above hull MAE": 1,
         "Failed relaxations": 1,
+        "RMSD AUC": 1,
+        "Symmetry match": 0,
+        "Symmetry decrease": 0,
+        "Symmetry increase": 0,
     }
     precision, recall = 1 / 2, 1 / 3
     assert metrics == pytest.approx(
@@ -69,6 +73,108 @@ def test_discovery_metrics() -> None:
     assert metrics.pop("Failed relaxations") == 100
     assert metrics.pop("Energy above hull MAE") == 5000
     assert np.isnan(list(metrics.values())).all()
+
+
+def test_compare_structure() -> None:
+    """Test RMSD and symmetry of distorted, identical and scaled structures."""
+    ref = bulk("NaCl", "rocksalt", a=5.6, cubic=True)
+    assert analysis.symmetry(ref) == (225, 192)
+    distorted = ref.copy()
+    distorted.positions[0] += [0.05, 0.0, 0.0]
+    # pymatgen's RMSD of this displacement, normalised by (V / n) ** (1 / 3) = 2.8 Å
+    assert analysis.structure_rmsd(distorted, ref) == pytest.approx(
+        0.05 / 8 / 2.8, rel=1e-6
+    )
+    assert analysis.symmetry(distorted)[1] < 192
+    assert analysis.structure_rmsd(ref.copy(), ref) == pytest.approx(0, abs=1e-8)
+    assert analysis.symmetry(Atoms("Cu", cell=np.zeros((3, 3)))) == (0, 0)
+
+    # Below symprec, the symmetry is kept
+    slightly_distorted = ref.copy()
+    slightly_distorted.positions[0] += [0.005, 0.0, 0.0]
+    assert analysis.symmetry(slightly_distorted) == (225, 192)
+
+    # Cells are not rescaled, so a 30% larger cell (beyond ltol = 0.2) does not match.
+    # Blown-up, collapsed or squashed cells are not compared, as they crash the matcher
+    for scales, comparable in (
+        ((1.3, 1.3, 1.3), True),
+        ((1.9, 1.0, 1.0), True),
+        ((2.1, 1.0, 1.0), False),
+        ((1e-4, 1e-4, 1e-4), False),
+        ((1e8, 1e8, 1e8), False),
+        ((1e-3, 1e3, 1), False),
+    ):
+        scaled = ref.copy()
+        scaled.set_cell(np.diag(scales) @ ref.cell, scale_atoms=True)
+        assert analysis.comparable_lattices(scaled, ref) == comparable, scales
+        if comparable:
+            assert np.isnan(analysis.structure_rmsd(scaled, ref))
+        # The lattice vectors are compared after reduction, in any order and basis
+        scaled.set_cell(scaled.cell[[2, 0, 1]] + [[0, 0, 0], [0, 0, 0], [2, 0, 0]])
+        assert analysis.comparable_lattices(scaled, ref) == comparable, scales
+    sheared = ref.copy()
+    sheared.set_cell(ref.cell + [[0, 0, 0], [0, 0, 0], ref.cell[0] * 2])
+    assert analysis.comparable_lattices(sheared, ref)
+    assert analysis.structure_rmsd(sheared, ref) == pytest.approx(0, abs=1e-8)
+
+
+def test_geo_opt_metrics() -> None:
+    """Test the RMSD AUC and symmetry percentages, with failures as mismatches."""
+    rmsd = np.array([0.0, 0.025, 0.01, 0.1, np.nan, 0.0, 0.0])
+    # The same space group with another number of operations (a supercell) matches
+    sym_pred = [
+        (225, 48),
+        (123, 16),
+        (166, 12),
+        (225, 48),
+        (0, 0),
+        (225, 48),
+        (225, 96),
+    ]
+    # The PBE symmetry of the sixth structure is unknown, so it is only in the RMSD AUC
+    sym_ref = [
+        (225, 48),
+        (225, 48),
+        (225, 48),
+        (123, 16),
+        (225, 48),
+        (0, 0),
+        (225, 192),
+    ]
+    assert analysis.geo_opt_metrics(
+        rmsd, np.array(sym_pred), np.array(sym_ref)
+    ) == pytest.approx(
+        {
+            "RMSD AUC": (1 + 0.5 + 0.8 + 0 + 0 + 1 + 1) / 7,
+            "Symmetry match": 200 / 6,
+            "Symmetry decrease": 200 / 6,
+            "Symmetry increase": 100 / 6,
+        }
+    )
+
+
+def test_load_relaxed_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The relaxed structures must be the sample, in sample order."""
+    folder = tmp_path / prepare_inputs.RELAXED_ARCHIVE_NAME
+    folder.mkdir()
+    structures = []
+    for mat_id in ("wbm-1", "wbm-2"):
+        atoms = bulk("NaCl", "rocksalt", a=5.6)
+        atoms.info["mat_id"] = mat_id
+        structures.append(atoms)
+    write(folder / "relaxed.extxyz", structures)
+    monkeypatch.setattr(analysis, "download_s3_data", lambda **kwargs: tmp_path)
+    # The atoms may be in another order
+    swapped = [atoms[::-1] for atoms in structures]
+    loaded = analysis.load_relaxed_reference(swapped)
+    assert [atoms.info["mat_id"] for atoms in loaded] == ["wbm-1", "wbm-2"]
+    other = structures[1].copy()
+    other.symbols[0] = "K"
+    for inputs in (structures[::-1], structures[:1], [structures[0], other]):
+        with pytest.raises(ValueError, match="do not match the benchmark sample"):
+            analysis.load_relaxed_reference(inputs)
 
 
 def test_remove_element_offsets() -> None:
@@ -272,9 +378,26 @@ def test_evaluate_models(tmp_path, monkeypatch):
         outputs.append(atoms)
     wrong = outputs[0].copy()
     wrong.info["dft_energy"] = 0
-    sparse = outputs[:6] + [atoms.copy() for atoms in outputs[6:]]
+    sparse = outputs[:5] + [atoms.copy() for atoms in outputs[5:]]
     for atoms in sparse[6:]:
         atoms.calc = SinglePointCalculator(atoms, energy=np.nan)
+    # A singular cell with a finite energy fails the structure metrics only
+    sparse[5].cell[1] = sparse[5].cell[0]
+    sparse[5].calc = SinglePointCalculator(
+        sparse[5], energy=outputs[5].get_potential_energy()
+    )
+    # The PBE(+U) structures differ from the inputs in a slightly larger cell, and in
+    # one displaced atom that breaks the symmetry of each NaCl structure
+    relaxed = []
+    for atoms in structures:
+        ref = atoms.copy()
+        ref.set_cell(ref.cell * 1.01, scale_atoms=True)
+        if len(ref) == 2:
+            ref.positions[0] += [0.05, 0.0, 0.0]
+        relaxed.append(ref)
+    rmsd_nacl = analysis.structure_rmsd(outputs[1], relaxed[1])
+    assert 0 < rmsd_nacl < analysis.RMSD_CUTOFF
+    auc_nacl = 1 - rmsd_nacl / analysis.RMSD_CUTOFF
     runs = {
         "complete": outputs,
         "shuffled": outputs[::-1],
@@ -295,13 +418,44 @@ def test_evaluate_models(tmp_path, monkeypatch):
     monkeypatch.setattr(analysis, "OUT_PATH", tmp_path / "data")
     monkeypatch.setattr(analysis, "N_STRUCTURES", len(structures))
     monkeypatch.setattr(analysis, "MODELS", [*runs, "not_run"])
+    monkeypatch.setattr(analysis, "load_relaxed_reference", lambda inputs: relaxed)
 
     with pytest.warns(UserWarning, match="Skipping incomplete outputs") as warnings:
-        scores, plots = analysis.evaluate_models()
+        scores, plots, volume_plots = analysis.evaluate_models()
     assert len(warnings) == 4
-    assert scores.pop("sparse") == {"Failed relaxations": 90}
-    assert plots.keys() == scores.keys() == {"complete", "shuffled"}
+    # Structures are scored without a usable offset fit, and failures count as 0
+    # Of the first 6 structures, the 2 NaCl ones lose the PBE symmetry
+    assert scores.pop("sparse") == pytest.approx(
+        {
+            "Failed relaxations": 90,
+            "RMSD AUC": (3 + 2 * auc_nacl) / 60,
+            "Symmetry match": 300 / 60,
+            "Symmetry decrease": 0,
+            "Symmetry increase": 200 / 60,
+        }
+    )
+    sparse_volumes = volume_plots.pop("sparse")
+    assert sparse_volumes["point_meta"]["mat_id"] == [f"wbm-{idx}" for idx in range(5)]
+    assert sparse_volumes["meta"] == {"omitted": 55}
+    assert plots.keys() == scores.keys() == volume_plots.keys()
+    assert plots.keys() == {"complete", "shuffled"}
     assert scores["complete"] == scores["shuffled"]
+    assert scores["complete"] | {"RMSD AUC": 0} == pytest.approx(
+        scores["complete"]
+        | {
+            "RMSD AUC": 0,
+            "Symmetry match": 200 / 3,
+            "Symmetry decrease": 0,
+            "Symmetry increase": 100 / 3,
+        }
+    )
+    assert scores["complete"]["RMSD AUC"] == pytest.approx((2 + auc_nacl) / 3)
+    for key, images in (("ref", relaxed), ("pred", structures)):
+        volumes = [atoms.get_volume() / len(atoms) for atoms in images]
+        np.testing.assert_allclose(volume_plots["complete"][key], volumes, rtol=1e-12)
+    assert volume_plots["complete"]["point_meta"]["mat_id"] == [
+        atoms.info["mat_id"] for atoms in structures
+    ]
     ref = np.array([atoms.info["e_above_hull"] for atoms in structures]) * 1000
     expected = ref.copy()
     expected[2] += 40
@@ -329,10 +483,11 @@ def test_evaluate_models(tmp_path, monkeypatch):
 
 
 def test_discovery_plot(tmp_path, monkeypatch):
-    """Read the combined plot once and send each metric to the clicked model."""
+    """Read each combined plot once and send each metric to the clicked model."""
     monkeypatch.setattr(app, "DATA_PATH", tmp_path)
-    path = tmp_path / "figure_e_hull_density.json"
-    path.touch()
+    paths = [tmp_path / f"figure_{name}_density.json" for name in ("e_hull", "volume")]
+    for path in paths:
+        path.touch()
     models = ["first", "second", "stale"]
     reads = []
 
@@ -349,14 +504,15 @@ def test_discovery_plot(tmp_path, monkeypatch):
         app, "plot_from_table_cell", lambda **kwargs: captured.update(kwargs)
     )
     rows = [
-        {"id": model, "Stability F1": score}
+        {"id": model, "Stability F1": score, "RMSD AUC": score}
         for model, score in zip(models, [0.8, 0, "NaN"], strict=True)
     ]
     page = SimpleNamespace(
         table_id="test", metrics=analysis.DEFAULT_THRESHOLDS, original_data=rows
     )
     app.MaterialsDiscoveryApp.register_callbacks(page)
-    assert reads == [path]
+    assert set(app.STRUCTURE_METRICS) < page.metrics.keys()
+    assert reads == paths
     assert captured["cell_to_plot"].keys() == {"first", "second"}
     for model in captured["cell_to_plot"]:
         plots = captured["cell_to_plot"][model]
@@ -365,6 +521,9 @@ def test_discovery_plot(tmp_path, monkeypatch):
             {"name": name, "visible": True, "showlegend": False}
             for name in [None, model]
         ]
+        for metric, graph in plots.items():
+            plot = "volume" if metric in app.STRUCTURE_METRICS else "e_hull"
+            assert graph.id.endswith(f"figure_{plot}_density"), metric
 
 
 def test_build_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -393,22 +552,40 @@ def test_build_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         index=summary["material_id"].iloc[20:],
         name="bucket",
     )
-    atoms_file = io.BytesIO()
-    with zipfile.ZipFile(atoms_file, "w") as zip_file:
-        for mat_id in summary["material_id"]:
-            extxyz = io.StringIO()
-            write(extxyz, bulk("Cu"), format="extxyz")
-            zip_file.writestr(f"{mat_id}.extxyz", extxyz.getvalue())
+    atoms_files = {}
+    for url, lattice_constant in (
+        (prepare_inputs.INITIAL_ATOMS_URL, 3.6),
+        (prepare_inputs.RELAXED_ATOMS_URL, 3.7),
+    ):
+        atoms_file = io.BytesIO()
+        with zipfile.ZipFile(atoms_file, "w") as zip_file:
+            for mat_id in summary["material_id"]:
+                extxyz = io.StringIO()
+                atoms = bulk("Cu", a=lattice_constant)
+                atoms.info["source_id"] = mat_id
+                atoms.calc = SinglePointCalculator(atoms, energy=-3.0)
+                write(extxyz, atoms, format="extxyz")
+                zip_file.writestr(f"{mat_id}.extxyz", extxyz.getvalue())
+        atoms_files[url] = atoms_file.getvalue()
     files = {
         prepare_inputs.SUMMARY_URL: gzip.compress(summary.to_csv(index=False).encode()),
         prepare_inputs.AUDIT_URL: gzip.compress(audit.to_csv().encode()),
-        prepare_inputs.INITIAL_ATOMS_URL: atoms_file.getvalue(),
+        **atoms_files,
     }
     monkeypatch.setattr(prepare_inputs, "download", files.__getitem__)
 
-    with zipfile.ZipFile(prepare_inputs.build_archive(tmp_path)) as zip_file:
-        zip_file.extractall(tmp_path)
+    for archive in prepare_inputs.build_archive(tmp_path):
+        with zipfile.ZipFile(archive) as zip_file:
+            zip_file.extractall(tmp_path)
     structures = read(tmp_path / "materials_discovery/structures.extxyz", index=":")
+    relaxed = read(
+        tmp_path / f"{prepare_inputs.RELAXED_ARCHIVE_NAME}/relaxed.extxyz", index=":"
+    )
+    # The relaxed structures of the same entries, in the same order
+    assert [atoms.info for atoms in relaxed] == [
+        {"mat_id": atoms.info["mat_id"]} for atoms in structures
+    ]
+    assert {atoms.cell[0, 1] for atoms in relaxed} == {3.7 / 2}
     infos = pd.DataFrame([atoms.info for atoms in structures]).set_index("mat_id")
     rows = summary.set_index("material_id").loc[infos.index]
     assert len(infos) == 10
