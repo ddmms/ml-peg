@@ -11,3 +11,6 @@ citations:
   - bibtex_key: sahoo2025insights
     role: inspired_by
     detail: ML water density profiles at metal surfaces
+  - bibtex_key: schran2021machine
+    role: reference_method
+    detail: RDF analysis

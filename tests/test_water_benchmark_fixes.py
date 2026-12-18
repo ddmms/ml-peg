@@ -225,36 +225,49 @@ def test_metal_water_failed_md_raises_then_retries(tmp_path, monkeypatch):
     assert not marker.exists()
 
 
-def test_metal_water_scores_completed_runs_only(tmp_path, monkeypatch):
-    """Failed systems are left out of the scores and counted by stable runs."""
+def test_metal_water_failure_scores_nan_and_counts_stable_runs(tmp_path, monkeypatch):
+    """A model failing any system scores NaN, and stable runs counts completions."""
     from ml_peg.analysis.surfaces.metal_water_interfaces import (
         analyse_metal_water_interfaces as analysis,
     )
 
-    monkeypatch.setattr(analysis, "MODELS", ["ok", "half", "none", "unrun"])
+    monkeypatch.setattr(analysis, "MODELS", ["ok", "half", "unrun"])
     monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
     for system in ("A", "B"):
-        for model in ("ok", "half", "none"):
+        for model in ("ok", "half"):
             (tmp_path / system / model).mkdir(parents=True)
     curve = {"O": (np.arange(3.0), np.ones(3))}
-    failed = dict.fromkeys(["none", "unrun"], md.FAILED)
     per_system = {
-        "A": {"ref": curve, "ok": curve, "half": curve} | failed,
-        "B": {"ref": curve, "ok": curve, "half": md.FAILED} | failed,
+        "A": {"ref": curve, "ok": curve, "half": curve, "unrun": md.FAILED},
+        "B": {"ref": curve, "ok": curve, "half": md.FAILED, "unrun": md.FAILED},
     }
     with pytest.warns(UserWarning):
         merged = analysis.merge_systems(per_system)
     assert set(merged["ok"]) == {"A O", "B O"}
-    assert set(merged["half"]) == set(merged["ref_half"]) == {"A O"}
-    assert merged["none"] == md.FAILED
+    assert merged["half"] == md.FAILED
     assert analysis.stable_runs(per_system) == {
         "ok": 100.0,
         "half": 50.0,
-        "none": 0.0,
         "unrun": None,
     }
     # A complete run also stores the frame at the first production step
     assert analysis.EXPECTED_FRAMES == analysis.RUN_STEPS // analysis.TRAJ_EVERY + 1
+
+
+def test_metal_water_references_checked_before_loading(tmp_path, monkeypatch):
+    """A missing reference skips the analysis, and an altered pickle is rejected."""
+    from ml_peg.analysis.surfaces.metal_water_interfaces import (
+        analyse_metal_water_interfaces as analysis,
+    )
+
+    monkeypatch.setattr(analysis, "DATA_PATH", tmp_path)
+    with pytest.raises(pytest.skip.Exception, match="init.xyz is missing"):
+        analysis.require_references("Pt111")
+    for name in analysis.REFERENCE_FILES:
+        (tmp_path / "Pt111" / name).parent.mkdir(exist_ok=True)
+        (tmp_path / "Pt111" / name).write_bytes(b"not the published file")
+    with pytest.raises(ValueError, match="does not match the published reference"):
+        analysis.require_references("Pt111")
 
 
 def test_staged_references_cover_what_the_analyses_read(tmp_path):

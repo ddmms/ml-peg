@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 import pickle
 from warnings import warn
@@ -24,6 +25,7 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.surfaces.metal_water_interfaces.calc_metal_water_interfaces import (
+    REFERENCE_FILES,
     RUN_STEPS,
     SYSTEMS,
     TRAJ_EVERY,
@@ -47,13 +49,54 @@ DATA_PATH = CALC_PATH / "references"
 # Production frames of a complete run, including the one at its first step
 EXPECTED_FRAMES = RUN_STEPS // TRAJ_EVERY + 1
 
+# SHA-256 prefixes of the published reference pickles, checked before unpickling
+REFERENCE_SHA256 = {
+    "Ag111/rdf_reference.pkl": "c3cf3aad3226a6e514cdb1d51d5cf93a",
+    "Ag111/density_profile_reference.pkl": "4eb510b62caa2f8ab7d4e9d4529fb96d",
+    "Au111/rdf_reference.pkl": "86e3f5cf043be304da51186f19ce1983",
+    "Au111/density_profile_reference.pkl": "dcec31eda492f93b7fffa4b0d00b89f6",
+    "Pd111/rdf_reference.pkl": "00a8fbad1dac36776b961f39f3fd08a7",
+    "Pd111/density_profile_reference.pkl": "dc29a967e44b1c96c31c10fb5acf1b67",
+    "Pt111/rdf_reference.pkl": "c2600aa1e5a181903719236ec801bcdc",
+    "Pt111/density_profile_reference.pkl": "dff8b5091cddbaf970c27190bc86ec5f",
+    "Rh111/rdf_reference.pkl": "92010e47a87e45511eb9f37b091e1d5a",
+    "Rh111/density_profile_reference.pkl": "a5c716b656a602738bc58d5369e9d3e5",
+}
+
+
+def require_references(system: str) -> Path:
+    """
+    Check a system's staged references, skipping if any is missing.
+
+    Parameters
+    ----------
+    system
+        Name of the metal surface.
+
+    Returns
+    -------
+    Path
+        Directory holding the system's references.
+    """
+    data_path = DATA_PATH / system
+    for name in REFERENCE_FILES:
+        path = data_path / name
+        if not path.is_file():
+            pytest.skip(
+                f"{path} is missing: run the metal_water_interfaces calculation, "
+                "which stages the references"
+            )
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if not digest.startswith(REFERENCE_SHA256.get(f"{system}/{name}", "")):
+            raise ValueError(f"{path} does not match the published reference")
+    return data_path
+
 
 def merge_systems(per_system: dict[str, dict]) -> dict[str, dict]:
     """
-    Combine per-system curves, keeping only the systems each model completed.
+    Combine per-system curves, labelling each curve with its system.
 
-    Each model is scored against its own reference (``ref_<model>``), restricted to
-    the systems it completed. A model that completed none is marked failed.
+    A model that failed on any system is marked failed, so its scores are NaN.
 
     Parameters
     ----------
@@ -63,23 +106,19 @@ def merge_systems(per_system: dict[str, dict]) -> dict[str, dict]:
     Returns
     -------
     dict[str, dict]
-        Curves keyed by e.g. ``"Pt111 O-H"``, plus a reference for each model.
+        Curves for the reference and all models, keyed by e.g. ``"Pt111 O-H"``.
     """
-    merged = {"ref": {}}
+    merged = {}
     for system, created in per_system.items():
-        ref = {f"{system} {key}": curve for key, curve in created["ref"].items()}
-        merged["ref"].update(ref)
-        for name in MODELS:
-            if created[name] == md.FAILED:
+        for name, curves in created.items():
+            if curves == md.FAILED:
                 warn(f"{name} failed on {system}", stacklevel=2)
-                continue
-            merged.setdefault(name, {}).update(
-                {f"{system} {key}": curve for key, curve in created[name].items()}
-            )
-            merged.setdefault(f"ref_{name}", {}).update(ref)
-    for name in MODELS:
-        merged.setdefault(name, md.FAILED)
-        merged.setdefault(f"ref_{name}", merged["ref"])
+            if curves == md.FAILED or merged.get(name) == md.FAILED:
+                merged[name] = md.FAILED
+            else:
+                merged.setdefault(name, {}).update(
+                    {f"{system} {key}": curve for key, curve in curves.items()}
+                )
     return merged
 
 
@@ -121,8 +160,7 @@ def create_density_profiles(system: str) -> dict[str, dict]:
     dict[str, dict]
         O and H density profiles for the reference and all models.
     """
-    data_path = DATA_PATH / system
-    md.require_reference_data(data_path)
+    data_path = require_references(system)
     info = read(data_path / "init.xyz").info
     with open(data_path / "density_profile_reference.pkl", "rb") as f_in:
         profiles = {"ref": pickle.load(f_in)}
@@ -162,7 +200,7 @@ def created_rdfs() -> dict[str, dict]:
         {
             system: md.create_rdfs(
                 MODELS,
-                DATA_PATH / system,
+                require_references(system),
                 CALC_PATH / system,
                 RDF_CURVE_PATH / system,
                 expected_frames=EXPECTED_FRAMES,
@@ -191,7 +229,7 @@ def rdf_scores(created_rdfs: dict[str, dict]) -> dict[str, list]:
         created_rdfs,
         MODELS,
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: f"ref_{m}",
+        ref_key=lambda m: "ref",
     )
 
 
@@ -246,7 +284,7 @@ def build_rdf_interactive_data(
         ylabel="g(r)",
         xlabel="Distance (nm)",
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: f"ref_{m}",
+        ref_key=lambda m: "ref",
         xlim=[0, 0.6],
     )
 
@@ -306,7 +344,7 @@ def density_scores(created_density: dict[str, dict]) -> dict[str, list]:
         created_density,
         MODELS,
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: f"ref_{m}",
+        ref_key=lambda m: "ref",
     )
 
 
@@ -361,7 +399,7 @@ def build_density_interactive_data(
         ylabel="Density",
         xlabel="z from surface (Å)",
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: f"ref_{m}",
+        ref_key=lambda m: "ref",
         xlim=[0, 35],
     )
 

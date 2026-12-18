@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from warnings import warn
 
 from dash import Input, Output, callback, dcc
 from dash.html import Div
@@ -37,10 +38,14 @@ class MetalWaterInterfacesApp(BaseApp):
 
         # Pre-generated bar figures for each model-metric pair, from @cell_to_bar
         for metric in METRICS:
+            path = DATA_PATH / f"{metric}_bar.json"
             try:
-                with open(DATA_PATH / f"{metric}_bar.json") as f:
+                with open(path) as f:
                     interactive_data = json.load(f)
             except FileNotFoundError:
+                continue
+            except json.JSONDecodeError as exc:
+                warn(f"Skipping unreadable {path}: {exc}", stacklevel=2)
                 continue
 
             for model_name, model_data in interactive_data.get("models", {}).items():

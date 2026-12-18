@@ -584,9 +584,10 @@ The first two metrics are curve similarity scores, as for the copper water inter
 For each curve ``f``, the model curve is interpolated onto the reference grid and the
 score is ``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100
 corresponds to perfect agreement. Each is the mean score over all curves of that type
-and the systems whose MD completed; a model that completes none scores NaN. A run fails
-if its MD raises or does not finish, if its final positions are not finite, or if its
-atoms spread over more than the cell height along z (atoms escaping across the vacuum).
+and all five systems, so a model whose MD fails on any system scores NaN for both. A
+run fails if its MD raises or does not finish, if its final positions are not finite,
+or if its atoms spread over more than the cell height along z (atoms escaping across the
+vacuum).
 
 1. Density score
 
@@ -603,6 +604,21 @@ RDFs computed from the AIMD of [1].
 3. Stable runs
 
 Percentage of the five systems whose MD completed.
+
+Thresholds
+----------
+
+The thresholds are provisional:
+
+* Density and RDF scores. ``good`` is 100 (identical curves). The sampling noise of the
+  40 ps reference trajectories has not been measured yet, so ``good`` does not yet allow
+  for it. ``bad`` is 80, a 20% normalised curve error, as for the copper water
+  interface: at that level, peak positions or layer populations are visibly wrong.
+* Stable runs. ``good`` is 100. ``bad`` is 60: a model that fails on two of the five
+  surfaces cannot be relied on for MD of metal/water interfaces.
+
+Once the reference noise is measured (scoring one half of each AIMD trajectory against
+the other), ``good`` will be set to that noise floor.
 
 Computational cost
 ------------------

@@ -40,7 +40,10 @@ def stage_reference_data(
     """
     destination.mkdir(parents=True, exist_ok=True)
     for name in filenames:
-        shutil.copyfile(source / name, destination / name)
+        # Copy then rename, so an interrupted copy never replaces a good file
+        partial = destination / f".{name}.partial"
+        shutil.copyfile(source / name, partial)
+        partial.replace(destination / name)
 
 
 def _trajectory_end(path: Path, step: int, atom_count: int) -> int:
