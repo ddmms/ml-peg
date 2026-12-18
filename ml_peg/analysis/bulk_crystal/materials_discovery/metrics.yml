@@ -5,7 +5,13 @@
 # energy above the hull of known inorganic crystals (15 meV/atom); bad approaches its
 # 90th percentile (67 meV/atom) (Sun et al., Sci. Adv. 2, e1600225, 2016). Failed
 # relaxations: a model failing for one structure in ten cannot screen across the
-# periodic table.
+# periodic table. RMSD AUC: in Matbench Discovery, current models on all WBM structures
+# with unique prototypes range from 0.6 to 0.83, and their symmetry matches PBE for at
+# most 82% of the structures at symprec = 0.01 Å. The unrelaxed structures of this
+# sample score 0.52 and 83%, so RMSD AUC is bad at 0.6, just above doing nothing, and
+# good at 1, where every structure agrees with PBE(+U), as for the F1 score. The
+# symmetry metrics are not scored: doing nothing matches the symmetry about as well as
+# the best models.
 metrics:
   Stability F1:
     good: 1.0
@@ -32,3 +38,30 @@ metrics:
     unit: "%"
     tooltip: "Share of relaxations that raised an error or returned non-finite results. Finite predictions count even at the step limit"
     level_of_theory: PBE(+U)
+  RMSD AUC:
+    good: 1.0
+    bad: 0.6
+    unit: null
+    tooltip: "Mean of max(1 - RMSD / 0.05, 0) over all structures, with the RMSD of the atomic positions relative to the PBE(+U) relaxed structure normalised by (V / n)^(1/3). Lattice errors within the matcher's tolerances (20% in length, 5° in angle) do not raise the RMSD. Unmatched structures and failed relaxations score 0"
+    level_of_theory: PBE(+U)
+  Symmetry match:
+    good: 85.0
+    bad: 70.0
+    unit: "%"
+    tooltip: "Percentage of the relaxed structures with the space group of the PBE(+U) relaxed structure (spglib, symprec = 0.01 Å). Failed relaxations count as mismatches. Not scored, as the unrelaxed structures match for 83%"
+    level_of_theory: PBE(+U)
+    weight: 0
+  Symmetry decrease:
+    good: 5.0
+    bad: 25.0
+    unit: "%"
+    tooltip: "Percentage of the relaxed structures whose space group differs from the PBE(+U) one and has fewer symmetry operations. Not scored"
+    level_of_theory: PBE(+U)
+    weight: 0
+  Symmetry increase:
+    good: 5.0
+    bad: 25.0
+    unit: "%"
+    tooltip: "Percentage of the relaxed structures whose space group differs from the PBE(+U) one and has more symmetry operations. Not scored"
+    level_of_theory: PBE(+U)
+    weight: 0

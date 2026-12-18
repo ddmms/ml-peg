@@ -12,11 +12,15 @@ Each structure has:
 * ``e_above_hull``: its energy above the Materials Project convex hull, with
   MP2020 energy corrections applied to all entries.
 
-The expected path on the ML-PEG S3 bucket is
-``inputs/bulk_crystal/materials_discovery/materials_discovery.zip``. This script
-documents its provenance and can regenerate it in the ML-PEG cache. It downloads
-about 110 MB. The ``mat_id`` values in the archive define the sample, since a seed is
-not guaranteed to give the same draw across NumPy and pandas versions.
+A second archive holds the PBE(+U) relaxed structures, in the same order, to score
+the structures relaxed by the models.
+
+The expected paths on the ML-PEG S3 bucket are
+``inputs/bulk_crystal/materials_discovery/materials_discovery.zip`` and
+``inputs/bulk_crystal/materials_discovery/materials_discovery_relaxed.zip``. This
+script documents their provenance and can regenerate them in the ML-PEG cache. It
+downloads about 260 MB. The ``mat_id`` values in the archive define the sample, since a
+seed is not guaranteed to give the same draw across NumPy and pandas versions.
 
 Run with::
 
@@ -29,6 +33,7 @@ import io
 from pathlib import Path
 import zipfile
 
+from ase import Atoms
 from ase.io import read, write
 import numpy as np
 import pandas as pd
@@ -37,6 +42,7 @@ import requests
 from ml_peg.calcs.utils.utils import BENCHMARK_DATA_DIR
 
 ARCHIVE_NAME = "materials_discovery"
+RELAXED_ARCHIVE_NAME = "materials_discovery_relaxed"
 N_STRUCTURES = 10_000
 SEED = 0
 E_HULL_COLUMN = "e_above_hull_mp2020_corrected_ppd_mp"
@@ -44,6 +50,7 @@ E_HULL_COLUMN = "e_above_hull_mp2020_corrected_ppd_mp"
 FIGSHARE = "https://api.figshare.com/v2/file/download"
 SUMMARY_URL = f"{FIGSHARE}/71653870"  # 2026-11-19-wbm-summary.csv.gz
 INITIAL_ATOMS_URL = f"{FIGSHARE}/48169597"  # 2024-08-04-wbm-initial-atoms.extxyz.zip
+RELAXED_ATOMS_URL = f"{FIGSHARE}/48169600"  # 2024-08-04-wbm-relaxed-atoms.extxyz.zip
 AUDIT_URL = (
     "https://raw.githubusercontent.com/LongHuynh-vn/matbench-mag-outliers/"
     "b0003ea189b859eb3a15fdc37de3b0abd0813015/results/rerun_starter_manifest.csv.gz"
@@ -62,8 +69,12 @@ structures.extxyz
     e_above_hull  energy above the Materials Project hull with MP2020 corrections
                   (eV/atom)
 
+relaxed.extxyz (in {RELAXED_ARCHIVE_NAME}.zip)
+    PBE(+U) relaxed structures, in the same order, with only mat_id in their info.
+
 WBM summary: {SUMMARY_URL}
 Initial structures: {INITIAL_ATOMS_URL}
+Relaxed structures: {RELAXED_ATOMS_URL}
 Audit: {AUDIT_URL}
 
 References: H.-C. Wang et al., npj Comput. Mater. 7, 12 (2021),
@@ -130,19 +141,65 @@ def select_entries(summary: pd.DataFrame, audit: pd.Series) -> pd.DataFrame:
     return unique[unique.index.isin(picked)]
 
 
-def build_archive(out_dir: Path = BENCHMARK_DATA_DIR) -> Path:
+def read_zipped_structures(url: str, mat_ids: list[str]) -> list[Atoms]:
     """
-    Download the WBM data and pack the selected structures into the archive.
+    Download zipped WBM structures and read the selected ones.
+
+    Parameters
+    ----------
+    url
+        Source URL of the zip with one extxyz file per structure.
+    mat_ids
+        WBM IDs of the structures to read.
+
+    Returns
+    -------
+    list[Atoms]
+        Structures, in the order of ``mat_ids``, with only ``mat_id`` in their info.
+    """
+    structures = []
+    with zipfile.ZipFile(io.BytesIO(download(url))) as zip_file:
+        for mat_id in mat_ids:
+            with zip_file.open(f"{mat_id}.extxyz") as file:
+                atoms = read(io.TextIOWrapper(file), format="extxyz")
+            atoms.info = {"mat_id": mat_id}
+            atoms.calc = None  # The relaxed structures come with their PBE(+U) energy
+            structures.append(atoms)
+    return structures
+
+
+def write_archive(path: Path, files: dict[str, list[Atoms]]) -> None:
+    """
+    Write structures and the README to a zip archive.
+
+    Parameters
+    ----------
+    path
+        Path of the archive, whose stem names the folder it extracts to.
+    files
+        Structures by extxyz file name.
+    """
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zip_file:
+        zip_file.writestr(f"{path.stem}/README.txt", README)
+        for name, structures in files.items():
+            extxyz = io.StringIO()
+            write(extxyz, structures, format="extxyz")
+            zip_file.writestr(f"{path.stem}/{name}", extxyz.getvalue())
+
+
+def build_archive(out_dir: Path = BENCHMARK_DATA_DIR) -> tuple[Path, Path]:
+    """
+    Download the WBM data and pack the selected structures into the archives.
 
     Parameters
     ----------
     out_dir
-        Directory in which to write the archive. Default is the ML-PEG cache.
+        Directory in which to write the archives. Default is the ML-PEG cache.
 
     Returns
     -------
-    Path
-        Path to the archive.
+    tuple[Path, Path]
+        Paths to the archives of the unrelaxed and PBE(+U) relaxed structures.
     """
     summary, audit = (
         pd.read_csv(
@@ -152,29 +209,24 @@ def build_archive(out_dir: Path = BENCHMARK_DATA_DIR) -> Path:
     )
     selected = select_entries(summary, audit["bucket"])
 
-    structures = []
-    with zipfile.ZipFile(io.BytesIO(download(INITIAL_ATOMS_URL))) as zip_file:
-        for entry in selected.itertuples():
-            mat_id = entry.Index
-            with zip_file.open(f"{mat_id}.extxyz") as file:
-                atoms = read(io.TextIOWrapper(file), format="extxyz")
-            atoms.info = {
-                "mat_id": mat_id,
-                "dft_energy": entry.uncorrected_energy_from_cse,
-                "e_above_hull": getattr(entry, E_HULL_COLUMN),
-            }
-            structures.append(atoms)
+    mat_ids = list(selected.index)
+    structures = read_zipped_structures(INITIAL_ATOMS_URL, mat_ids)
+    for atoms, entry in zip(structures, selected.itertuples(), strict=True):
+        atoms.info |= {
+            "dft_energy": entry.uncorrected_energy_from_cse,
+            "e_above_hull": getattr(entry, E_HULL_COLUMN),
+        }
 
-    extxyz = io.StringIO()
-    write(extxyz, structures, format="extxyz")
     out_dir.mkdir(parents=True, exist_ok=True)
     archive = out_dir / f"{ARCHIVE_NAME}.zip"
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        zip_file.writestr(f"{ARCHIVE_NAME}/README.txt", README)
-        zip_file.writestr(f"{ARCHIVE_NAME}/structures.extxyz", extxyz.getvalue())
-
-    print(f"Written {archive}")
-    return archive
+    relaxed_archive = out_dir / f"{RELAXED_ARCHIVE_NAME}.zip"
+    write_archive(archive, {"structures.extxyz": structures})
+    write_archive(
+        relaxed_archive,
+        {"relaxed.extxyz": read_zipped_structures(RELAXED_ATOMS_URL, mat_ids)},
+    )
+    print(f"Written {archive} and {relaxed_archive}")
+    return archive, relaxed_archive
 
 
 if __name__ == "__main__":
