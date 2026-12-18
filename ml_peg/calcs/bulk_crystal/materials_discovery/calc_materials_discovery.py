@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import file_digest
 from io import StringIO
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 from warnings import warn
 
@@ -17,6 +18,10 @@ import numpy as np
 import pytest
 from tqdm import tqdm
 
+from ml_peg.calcs.bulk_crystal.materials_discovery.prepare_inputs import (
+    ARCHIVE_NAME,
+    RELAXED_ARCHIVE_NAME,
+)
 from ml_peg.calcs.utils.run_log import model_config
 from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
@@ -57,9 +62,14 @@ class GuardedLBFGS(LBFGS):
             history.rho[-1] = 0.0
 
 
-def get_data_path() -> Path:
+def get_data_path(archive: str = ARCHIVE_NAME) -> Path:
     """
-    Download the benchmark inputs.
+    Download a benchmark input archive.
+
+    Parameters
+    ----------
+    archive
+        Name of the archive. Default is the unrelaxed structures.
 
     Returns
     -------
@@ -68,11 +78,42 @@ def get_data_path() -> Path:
     """
     return (
         download_s3_data(
-            key="inputs/bulk_crystal/materials_discovery/materials_discovery.zip",
-            filename="materials_discovery.zip",
+            key=f"inputs/bulk_crystal/materials_discovery/{archive}.zip",
+            filename=f"{archive}.zip",
         )
-        / "materials_discovery"
+        / archive
     )
+
+
+def get_pbe_relaxed_path(structures: list[Atoms]) -> Path:
+    """
+    Download the PBE(+U) relaxed structures, the reference of the structure metrics.
+
+    Parameters
+    ----------
+    structures
+        Unrelaxed benchmark structures, in sample order.
+
+    Returns
+    -------
+    Path
+        Path to the relaxed structures, in sample order.
+
+    Raises
+    ------
+    ValueError
+        If the archive holds other structures, compositions or another order than
+        the sample.
+    """
+    path = get_data_path(RELAXED_ARCHIVE_NAME) / "relaxed.extxyz"
+    relaxed = read(path, index=":")
+    if len(relaxed) != len(structures) or any(
+        ref.info["mat_id"] != atoms.info["mat_id"]
+        or not np.array_equal(np.sort(ref.numbers), np.sort(atoms.numbers))
+        for ref, atoms in zip(relaxed, structures, strict=False)
+    ):
+        raise ValueError("The relaxed structures do not match the benchmark sample")
+    return path
 
 
 def relax(atoms: Atoms) -> bool:
@@ -175,6 +216,7 @@ def test_materials_discovery(mlip: tuple[str, Any]) -> None:
     calc = model.get_calculator(precision="high")
     inputs = get_data_path() / "structures.extxyz"
     structures = read(inputs, index=":")
+    pbe_relaxed = get_pbe_relaxed_path(structures)
 
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
@@ -207,4 +249,6 @@ def test_materials_discovery(mlip: tuple[str, Any]) -> None:
             atoms.info["converged"] = False
         write(partial_path, atoms, append=True)
 
+    # The analysis reads the reference structures from the outputs of the mock model
+    copyfile(pbe_relaxed, write_dir / "pbe_relaxed.extxyz")
     partial_path.replace(write_dir / "structures.extxyz")

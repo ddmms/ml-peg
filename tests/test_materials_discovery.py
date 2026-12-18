@@ -153,28 +153,27 @@ def test_geo_opt_metrics() -> None:
     )
 
 
-def test_load_relaxed_reference(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_get_pbe_relaxed_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The relaxed structures must be the sample, in sample order."""
-    folder = tmp_path / prepare_inputs.RELAXED_ARCHIVE_NAME
-    folder.mkdir()
     structures = []
     for mat_id in ("wbm-1", "wbm-2"):
         atoms = bulk("NaCl", "rocksalt", a=5.6)
         atoms.info["mat_id"] = mat_id
         structures.append(atoms)
-    write(folder / "relaxed.extxyz", structures)
-    monkeypatch.setattr(analysis, "download_s3_data", lambda **kwargs: tmp_path)
+    write(tmp_path / "relaxed.extxyz", structures)
+    archives = []
+    monkeypatch.setattr(
+        calc, "get_data_path", lambda archive: archives.append(archive) or tmp_path
+    )
     # The atoms may be in another order
     swapped = [atoms[::-1] for atoms in structures]
-    loaded = analysis.load_relaxed_reference(swapped)
-    assert [atoms.info["mat_id"] for atoms in loaded] == ["wbm-1", "wbm-2"]
+    assert calc.get_pbe_relaxed_path(swapped) == tmp_path / "relaxed.extxyz"
+    assert archives == [prepare_inputs.RELAXED_ARCHIVE_NAME]
     other = structures[1].copy()
     other.symbols[0] = "K"
     for inputs in (structures[::-1], structures[:1], [structures[0], other]):
         with pytest.raises(ValueError, match="do not match the benchmark sample"):
-            analysis.load_relaxed_reference(inputs)
+            calc.get_pbe_relaxed_path(inputs)
 
 
 def test_remove_element_offsets() -> None:
@@ -225,7 +224,7 @@ class MockModel:
 @pytest.fixture
 def structures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Atoms]:
     """Write benchmark inputs and redirect the outputs."""
-    monkeypatch.setattr(calc, "get_data_path", lambda: tmp_path)
+    monkeypatch.setattr(calc, "get_data_path", lambda archive=None: tmp_path)
     monkeypatch.setattr(calc, "OUT_PATH", tmp_path / "outputs")
     structures = [
         bulk("Cu", "fcc", a=3.8, cubic=True),
@@ -235,6 +234,10 @@ def structures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Atoms]:
     for mat_id, atoms in zip("abc", structures, strict=True):
         atoms.info = {"mat_id": mat_id, "dft_energy": -0.1, "e_above_hull": 0.05}
     write(tmp_path / "structures.extxyz", structures)
+    relaxed = [Atoms(atoms.symbols, cell=atoms.cell, pbc=True) for atoms in structures]
+    for atoms, unrelaxed in zip(relaxed, structures, strict=True):
+        atoms.info["mat_id"] = unrelaxed.info["mat_id"]
+    write(tmp_path / "relaxed.extxyz", relaxed)
     return structures
 
 
@@ -246,7 +249,14 @@ def test_calc_resumes(
     calc.test_materials_discovery(("model", MockModel()))
     out_dir = tmp_path / "outputs" / "model"
     complete = (out_dir / "structures.extxyz").read_text()
-    assert [path.name for path in out_dir.iterdir()] == ["structures.extxyz"]
+    # The PBE(+U) relaxed structures are staged for the analysis
+    assert sorted(path.name for path in out_dir.iterdir()) == [
+        "pbe_relaxed.extxyz",
+        "structures.extxyz",
+    ]
+    assert (out_dir / "pbe_relaxed.extxyz").read_bytes() == (
+        tmp_path / "relaxed.extxyz"
+    ).read_bytes()
     results = read(out_dir / "structures.extxyz", index=":")
     assert [atoms.info["converged"] for atoms in results] == [True, False, True]
     assert all(
@@ -381,6 +391,8 @@ def test_evaluate_models(tmp_path, monkeypatch):
     sparse = outputs[:5] + [atoms.copy() for atoms in outputs[5:]]
     for atoms in sparse[6:]:
         atoms.calc = SinglePointCalculator(atoms, energy=np.nan)
+    # A failed relaxation may leave a cell without a volume
+    sparse[6].cell[2] = 0
     # A singular cell with a finite energy fails the structure metrics only
     sparse[5].cell[1] = sparse[5].cell[0]
     sparse[5].calc = SinglePointCalculator(
@@ -395,6 +407,10 @@ def test_evaluate_models(tmp_path, monkeypatch):
         if len(ref) == 2:
             ref.positions[0] += [0.05, 0.0, 0.0]
         relaxed.append(ref)
+    pbe_path = tmp_path / "mock" / "pbe_relaxed.extxyz"
+    pbe_path.parent.mkdir()
+    write(pbe_path, relaxed)
+    relaxed = read(pbe_path, index=":")
     rmsd_nacl = analysis.structure_rmsd(outputs[1], relaxed[1])
     assert 0 < rmsd_nacl < analysis.RMSD_CUTOFF
     auc_nacl = 1 - rmsd_nacl / analysis.RMSD_CUTOFF
@@ -409,7 +425,7 @@ def test_evaluate_models(tmp_path, monkeypatch):
         "sparse": sparse,
     }
     for name, images in {"mock": structures, **runs}.items():
-        (tmp_path / name).mkdir()
+        (tmp_path / name).mkdir(exist_ok=True)
         write(tmp_path / name / "structures.extxyz", images)
     path = tmp_path / "truncated" / "structures.extxyz"
     path.write_text(path.read_text()[:-20])
@@ -418,7 +434,6 @@ def test_evaluate_models(tmp_path, monkeypatch):
     monkeypatch.setattr(analysis, "OUT_PATH", tmp_path / "data")
     monkeypatch.setattr(analysis, "N_STRUCTURES", len(structures))
     monkeypatch.setattr(analysis, "MODELS", [*runs, "not_run"])
-    monkeypatch.setattr(analysis, "load_relaxed_reference", lambda inputs: relaxed)
 
     with pytest.warns(UserWarning, match="Skipping incomplete outputs") as warnings:
         scores, plots, volume_plots = analysis.evaluate_models()
@@ -466,6 +481,14 @@ def test_evaluate_models(tmp_path, monkeypatch):
             atoms.info["mat_id"] for atoms in structures
         ]
 
+    # Other or missing PBE(+U) relaxed structures
+    write(pbe_path, relaxed[::-1])
+    with pytest.raises(pytest.skip.Exception, match="not the structures.*Rerun mock"):
+        analysis.evaluate_models()
+    pbe_path.unlink()
+    with pytest.raises(pytest.skip.Exception, match="pbe_relaxed.*Rerun mock"):
+        analysis.evaluate_models()
+    write(pbe_path, relaxed)
     mock = tmp_path / "mock/structures.extxyz"
     text = mock.read_text()
     for broken in (text.replace("dft_energy=", "other="), "truncated\n"):

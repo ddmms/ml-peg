@@ -1350,7 +1350,7 @@ Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are 
 
 Negative curvature can send L-BFGS uphill. ``GuardedLBFGS`` gives an update zero weight when the dot product of the displacement and the change in gradient is at most ``1e-12``.
 
-The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces.
+The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces. The PBE(+U) relaxed structures are copied to the outputs as ``pbe_relaxed.extxyz``, and the analysis reads those of the mock model.
 
 The sample comes from the unique prototypes in Matbench Discovery. It excludes compounds containing ytterbium because the reference calculations used a Yb\ :sup:`2+` pseudopotential, while Yb is trivalent in most compounds (see `pymatgen issue 2968 <https://github.com/materialsproject/pymatgen/issues/2968>`_).
 
@@ -1417,7 +1417,7 @@ For ``mace-mpa-0``, the RMSD AUC from these L-BFGS relaxations is 0.732, against
 
 Classifying every structure as stable gives F1 = 0.26. The lower threshold of 0.6 requires substantially better predictions. The MAE thresholds of 10 and 50 meV/atom follow the Alexandria convex hull benchmark. For comparison, known metastable inorganic crystals have a median energy above the hull of 15 meV/atom and a 90th percentile of 67 meV/atom (Sun *et al.*). The failure-rate score falls to zero at 10% because failing on one crystal in ten limits screening across the periodic table.
 
-Without any relaxation, the unrelaxed structures score an RMSD AUC of 0.52 and a symmetry match of 83%, about as high as the best models, so the symmetry metrics only show whether a model breaks or raises the symmetry of the prototype, and only the RMSD AUC is scored. Its thresholds of 0.6 and 0.85 span the range of current models in Matbench Discovery.
+Without any relaxation, the unrelaxed structures score an RMSD AUC of 0.52 and a symmetry match of 83%, about as high as the best models, so the symmetry metrics only show whether a model breaks or raises the symmetry of the prototype, and only the RMSD AUC is scored. Its lower threshold of 0.6 lies just above this baseline, so a model only scores by moving the structures towards PBE(+U). Its upper threshold of 1, like that of F1, is agreement with PBE(+U) for every structure. Current models in Matbench Discovery reach 0.6 to 0.83 on all WBM structures with unique prototypes.
 
 Benchmark speed
 ---------------
