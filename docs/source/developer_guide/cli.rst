@@ -151,12 +151,6 @@ whose results have all been deleted is run again, but deleting only some is not
 detected, so delete a model's ``run_log`` directory along with any of its
 results removed by hand.
 
-OC20NEB checks each reaction separately. With ``--skip-completed``, it reuses
-a full band with a reference trajectory and finite results for the current model
-definition and protocol, even if the force target was missed. Interrupted
-reactions restart from their endpoints. Older results without the model and
-protocol information in their header are recalculated once.
-
 Benchmarks run through ``mlipx``, such as S30L, are not resumed: each runs every
 model in a single test, so ``--skip-completed`` cannot skip individual models.
 Their run logs are still recorded per model, so ``ml_peg status`` reports them.

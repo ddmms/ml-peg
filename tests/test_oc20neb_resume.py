@@ -42,9 +42,9 @@ def test_resume_reactions(tmp_path, monkeypatch):
         oc20.test_oc20neb("test", SimpleNamespace(getoption=lambda _: resume))
         return set(calls)
 
-    names = {"finished", "failed", "partial", "missing", "truncated"}
+    names = {"finished", "failed", "partial", "missing", "truncated", "broken", "ref"}
     for name in names:
-        write(inputs / f"{name}.xyz", [atoms, atoms])
+        write(inputs / f"{name}.xyz", [atoms] * 10)
     assert run() == names
     with pytest.raises(pytest.skip.Exception, match="already completed"):
         run()
@@ -56,6 +56,8 @@ def test_resume_reactions(tmp_path, monkeypatch):
         result.write_text(f"{header}\n{row}\n")
     (out / "missing-dft.xyz").unlink()
     write(folder / "truncated-neb-band.extxyz", [atoms] * 2)
+    (folder / "broken-neb-band.extxyz").write_text("1\n")
+    write(out / "ref-dft.xyz", [atoms] * 2)
     assert run() == names - {"finished"}
 
     monkeypatch.setattr(oc20, "CALC_VERSION", oc20.CALC_VERSION + 1)

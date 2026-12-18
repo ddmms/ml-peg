@@ -55,10 +55,12 @@ def _completed(prefix: Path, header: str) -> bool:
             title == header
             and len(values) == 3
             and np.isfinite(values).all()
-            and reference.stat().st_size > 0
-            and len(read(band, ":", format="extxyz")) == N_IMAGES + 2
+            and all(
+                len(read(path, ":", format="extxyz")) == N_IMAGES + 2
+                for path in (band, reference)
+            )
         )
-    except (OSError, ValueError, IndexError):
+    except (OSError, ValueError, IndexError, RuntimeError):
         return False
 
 
@@ -78,6 +80,7 @@ def test_oc20neb(model_name: str, pytestconfig: pytest.Config) -> None:
     data_path = download_s3_data(key=S3_KEY, filename=S3_FILENAME) / "OC20NEB"
     reactions = [path.stem for path in data_path.glob("*.xyz")]
     calc = MODELS[model_name]
+    # A model-wide run log cannot identify which reactions predate a config change.
     digest = model_config(model_name)["config_sha256"]
     header = (
         f"#Barrier [eV] | delta E [eV] | Max force [eV/Å] | v{CALC_VERSION} {digest}"
@@ -139,8 +142,11 @@ def test_oc20neb(model_name: str, pytestconfig: pytest.Config) -> None:
             write(out_dir / f"{reaction}-neb-band.extxyz", [initial, final])
             neb.results = {"barrier": np.nan, "delta_E": np.nan, "max_force": np.nan}
 
-        write(OUT_PATH / f"{reaction}-dft.xyz", dft_traj, format="extxyz")
+        # Stage the shared reference in the model directory to avoid writer collisions.
         tmp = neb.results_file.with_suffix(".tmp")
+        write(tmp, dft_traj, format="extxyz")
+        tmp.replace(OUT_PATH / f"{reaction}-dft.xyz")
+
         with open(tmp, "w", encoding="utf8") as out:
             print(header, file=out)
             print(*neb.results.values(), file=out)
