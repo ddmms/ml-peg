@@ -603,3 +603,16 @@ def test_continue_after_md_failure(tmp_path, monkeypatch):
         )
 
     assert attempted == ["a-gas", "a-liq", "b-gas", "b-liq"]
+
+
+def test_md_completion_rate_header_only(tmp_path):
+    """Reject logs without usable MD samples."""
+    (tmp_path / "a-liq.log").write_text("Liquid simulation\n")
+    (tmp_path / "a-gas.log").write_text("Gas simulation\n")
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(0.0)
+
+    write_test_log(tmp_path / "a-liq.log", "liq")
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(0.0)
+
+    write_test_log(tmp_path / "a-gas.log", "gas")
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(100.0)

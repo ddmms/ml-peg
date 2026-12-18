@@ -14,6 +14,9 @@ from warnings import warn
 
 import pytest
 
+from ml_peg.analysis.molecular_dynamics.thermodynamic_properties.utils import (
+    has_usable_md_row,
+)
 from ml_peg.calcs.molecular_dynamics.thermodynamic_properties.utils import (
     get_available_cas,
     get_config_path,
@@ -105,15 +108,18 @@ def stage_precomputed_results(
 
     out_dir.mkdir(exist_ok=True, parents=True)
 
-    missing_logs = [
-        path for path in log_files if not path.is_file() or path.stat().st_size == 0
+    invalid_logs = [
+        path
+        for path, phase in zip(log_files, phases, strict=True)
+        if not has_usable_md_row(path, phase)
     ]
-    if missing_logs:
-        for path in missing_logs:
+
+    if invalid_logs:
+        for path in invalid_logs:
             (out_dir / path.with_suffix(".failed").name).touch()
         warn(
-            f"Skipping {model_name}, {cas}: missing or empty "
-            f"{', '.join(path.name for path in missing_logs)}",
+            f"Skipping {model_name}, {cas}: missing or invalid "
+            f"{', '.join(path.name for path in invalid_logs)}",
             stacklevel=2,
         )
         return False

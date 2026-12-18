@@ -615,9 +615,8 @@ def md_completion_rate(model_path: Path) -> float:
 
     completed = sum(
         all(
-            (model_path / f"{cas}-{phase}.log").is_file()
-            and (model_path / f"{cas}-{phase}.log").stat().st_size > 0
-            and not (model_path / f"{cas}-{phase}.failed").exists()
+            not (model_path / f"{cas}-{phase}.failed").exists()
+            and has_usable_md_row(model_path / f"{cas}-{phase}.log", phase)
             for phase in phases
         )
         for cas in attempted
@@ -1000,3 +999,34 @@ def detailed_results_factory(models, out_path):
                 json.dump(results, f, indent=2)
 
     return detailed_results_output
+
+
+def has_usable_md_row(path: Path, phase: str) -> bool:
+    """
+    Check whether a simulation log contains at least one valid MD sample.
+
+    A sample is considered valid if its timestamp and all properties
+    required for the corresponding phase are present and finite.
+
+    Parameters
+    ----------
+    path
+        Path to the simulation log file.
+    phase
+        Simulation phase, either 'liq' or 'gas'.
+
+    Returns
+    -------
+    bool
+        True if the log contains at least one valid sample, False
+        otherwise, including if the log file does not exist.
+    """
+    if not path.is_file():
+        return False
+
+    properties = (
+        ["t", "density", "volume", "Epot", "Ekin"] if phase == "liq" else ["t", "Epot"]
+    )
+
+    values, _ = read_properties_from_log(path, properties)
+    return bool(values["t"].size)
