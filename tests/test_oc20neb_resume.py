@@ -5,9 +5,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ase import Atoms
+from ase.calculators.singlepoint import SinglePointCalculator
 from ase.io import write
+import numpy as np
 import pytest
 
+from ml_peg.analysis.nebs.OC20NEB import analyse_OC20NEB as analysis
 from ml_peg.calcs.nebs.OC20NEB import calc_OC20NEB as oc20
 
 
@@ -65,3 +68,25 @@ def test_resume_reactions(tmp_path, monkeypatch):
     monkeypatch.setattr(oc20, "model_config", lambda _: {"config_sha256": "different"})
     assert run() == names
     assert run(resume=False) == names
+
+
+def test_interrupted_analysis(tmp_path, monkeypatch):
+    """Score a model only when it covers the full set of reference reactions."""
+    monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
+    monkeypatch.setattr(analysis, "OUT_PATH", tmp_path / "assets")
+    monkeypatch.setattr(analysis, "MODELS", ["test"])
+    folder = tmp_path / "test"
+    folder.mkdir()
+    atoms = Atoms("Cu", info={"DFT_energy": 0.0})
+    atoms.calc = SinglePointCalculator(atoms, energy=0.0)
+    for name in ("a", "b"):
+        write(tmp_path / f"{name}-dft.xyz", [atoms] * 10)
+        write(folder / f"{name}-neb-band.extxyz", [atoms] * 10)
+        (folder / f"{name}-neb-results.dat").write_text("# results\n1 0 0.01\n")
+
+    complete = analysis.oc20neb_stats.__wrapped__()["test"]
+    assert complete["metrics"]["all_barrier"]["mae"] == 1
+    (folder / "b-neb-results.dat").unlink()
+    partial = analysis.oc20neb_stats.__wrapped__()["test"]
+    assert partial["metrics"]["all_barrier"]["mae"] is None
+    assert np.isnan(partial["unconverged"])

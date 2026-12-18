@@ -325,21 +325,15 @@ def oc20neb_stats() -> dict[str, dict[str, float]]:
             point["pred"] for point in metrics_data["converged_barrier"]["points"]
         ]
 
-        # Calculate MAEs
-        for metric_key in METRIC_LABELS.keys():
-            if metric_key != "fmax":
-                ref_vals = metrics_data[metric_key]["ref"]
-                pred_vals = metrics_data[metric_key]["pred"]
-
-            if pred_vals:
-                metrics_data[metric_key]["mae"] = mae(ref_vals, pred_vals)
+        # An interrupted rerun can leave a subset of the reference reactions.
+        forces = metrics_data["fmax"]["pred"]
+        complete = len(forces) == len(ref_data)
+        for key, metric in metrics_data.items():
+            if complete and key != "fmax" and metric["pred"]:
+                metric["mae"] = mae(metric["ref"], metric["pred"])
 
         unconverged_percentage = (
-            np.sum([fmax > FMAX for fmax in metrics_data["fmax"]["pred"]])
-            / len(metrics_data["fmax"]["pred"])
-            * 100
-            if metrics_data["fmax"]["pred"]
-            else np.nan
+            100 * np.mean(np.asarray(forces) > FMAX) if complete and forces else np.nan
         )
 
         stats[model_name] = {
