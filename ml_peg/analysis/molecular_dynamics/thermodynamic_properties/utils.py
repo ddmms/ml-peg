@@ -730,7 +730,9 @@ def _get_metrics(
     return results
 
 
-def build_table_factory(out_path, default_tooltips, default_thresholds, d3_model_names):
+def build_table_factory(
+    out_path, default_tooltips, default_thresholds, d3_model_names, default_weights=None
+):
     """
     Create the thermodynamic properties metrics table fixture.
 
@@ -744,6 +746,9 @@ def build_table_factory(out_path, default_tooltips, default_thresholds, d3_model
         Thresholds for the benchmark metrics.
     d3_model_names
         Mapping of model names including dispersion corrections.
+    default_weights
+        Default weights for the benchmark metrics. Metrics with zero
+        weight are reported but do not contribute to the benchmark score.
 
     Returns
     -------
@@ -757,6 +762,7 @@ def build_table_factory(out_path, default_tooltips, default_thresholds, d3_model
         metric_tooltips=default_tooltips,
         thresholds=default_thresholds,
         mlip_name_map=d3_model_names,
+        weights=default_weights,
     )
     def metrics(
         get_metrics: dict[str, dict[str, float]],

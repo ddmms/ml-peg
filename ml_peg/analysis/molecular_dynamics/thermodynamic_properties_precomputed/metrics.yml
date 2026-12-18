@@ -1,63 +1,67 @@
 metrics:
   density_MAE:
     good: 0.0
-    bad: 0.05
+    bad: 75.0
     unit: g/L
     tooltip: "Mean absolute error in liquid density"
     level_of_theory: Experimental
 
   density_MAZE:
-    good: 1.0
-    bad: 3.0
+    good: 0.8
+    bad: 4.0
     unit: dimensionless
     tooltip: "Mean absolute density error normalized by simulation uncertainty"
     level_of_theory: Experimental
+    weight: 0
 
   evaporation_enthalpy_MAE:
     good: 0.0
-    bad: 0.70
+    bad: 10.0
     unit: kJ/mol
     tooltip: "Mean absolute error in evaporation enthalpy"
     level_of_theory: Experimental
 
   evaporation_enthalpy_MAZE:
-    good: 1.0
-    bad: 3.0
+    good: 0.8
+    bad: 4.0
     unit: dimensionless
     tooltip: "Mean absolute evaporation enthalpy error normalized by simulation uncertainty"
     level_of_theory: Experimental
+    weight: 0
 
   compressibility_MAE:
     good: 0.0
-    bad: 0.70
+    bad: 0.75
     unit: 1/GPa
     tooltip: "Mean absolute error in isothermal compressibility"
     level_of_theory: Experimental
 
   compressibility_MAZE:
-    good: 1.0
-    bad: 3.0
+    good: 0.8
+    bad: 4.0
     unit: dimensionless
     tooltip: "Mean absolute compressibility error normalized by simulation uncertainty"
     level_of_theory: Experimental
+    weight: 0
 
   alpha_MAE:
     good: 0.0
-    bad: 0.004
+    bad: 0.75
     unit: 1e-3/K
     tooltip: "Mean absolute error in thermal expansion coefficient"
     level_of_theory: Experimental
 
   alpha_MAZE:
-    good: 1.0
-    bad: 3.0
+    good: 0.8
+    bad: 4.0
     unit: dimensionless
     tooltip: "Mean absolute thermal-expansion error normalized by simulation uncertainty"
     level_of_theory: Experimental
+    weight: 0
 
   stability:
     good: 100.0
     bad: 0.0
     unit: "%"
     tooltip: "Percentage of attempted systems for which both liquid and gas simulations completed successfully"
-    level_of_theory: null
+    level_of_theory: Reference-free

@@ -66,7 +66,7 @@ alpha_results = property_fixture_factory("alpha", INFO, OUT_PATH, MODELS)
 get_metrics = get_metrics_factory(MODELS, CALC_PATH)
 
 metrics = build_table_factory(
-    OUT_PATH, DEFAULT_TOOLTIPS, DEFAULT_THRESHOLDS, D3_MODEL_NAMES
+    OUT_PATH, DEFAULT_TOOLTIPS, DEFAULT_THRESHOLDS, D3_MODEL_NAMES, DEFAULT_WEIGHTS
 )
 
 detailed_results_output = detailed_results_factory(MODELS, OUT_PATH)
