@@ -187,12 +187,22 @@ Data availability
 
 Input structures and reference data:
 
-* Caleman et al., Force Field Benchmark of Organic Liquids: Density,
-  Enthalpy of Vaporization, Heat Capacities, Surface Tension, Isothermal
-  Compressibility, Volumetric Expansion Coefficient, and Dielectric
-  Constant. J. Chem. Theory Comput. 8, 61–74 (2012).
-  https://doi.org/10.1021/ct200731v
+.. [Caleman2012] Carl Caleman, Paul J. van Maaren, Minyan Hong,
+   Jochen S. Hub, Luciano T. Costa, and David van der Spoel,
+   **Force Field Benchmark of Organic Liquids: Density,
+   Enthalpy of Vaporization, Heat Capacities, Surface Tension,
+   Isothermal Compressibility, Volumetric Expansion Coefficient,
+   and Dielectric Constant**.
+   Journal of Chemical Theory and Computation 8 (1), 61–74 (2012).
+   https://doi.org/10.1021/ct200731v
 
+Benchmark methodology and analysis:
+
+.. [smith2026transferable] Imogen Daisy Smith and Marcello Sega,
+   **Towards more accurate transferable machine-learned interatomic
+   potentials: chemistry-dependent errors in organic liquid
+   thermodynamics**. arXiv:2612.28723 [physics.chem-ph] (2026).
+   https://doi.org/10.48550/arXiv.2612.28723
 
 Polymer densities
 =================

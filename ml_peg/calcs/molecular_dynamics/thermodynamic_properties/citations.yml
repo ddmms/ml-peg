@@ -9,3 +9,6 @@ contributors:
 citations:
   - bibtex_key: Caleman2012
     role: reference_data
+
+  - bibtex_key: smith2026transferable
+    role: benchmark_method
