@@ -105,12 +105,14 @@ def stage_precomputed_results(
 
     out_dir.mkdir(exist_ok=True, parents=True)
 
-    missing_logs = [path for path in log_files if not path.is_file()]
+    missing_logs = [
+        path for path in log_files if not path.is_file() or path.stat().st_size == 0
+    ]
     if missing_logs:
         for path in missing_logs:
             (out_dir / path.with_suffix(".failed").name).touch()
         warn(
-            f"Skipping {model_name}, {cas}: missing "
+            f"Skipping {model_name}, {cas}: missing or empty "
             f"{', '.join(path.name for path in missing_logs)}",
             stacklevel=2,
         )

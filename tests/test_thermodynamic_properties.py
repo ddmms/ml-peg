@@ -473,14 +473,14 @@ def test_md_completion_rate(tmp_path):
     assert np.isnan(utils.md_completion_rate(tmp_path))
 
     # Both phases completed
-    (tmp_path / "a-liq.log").touch()
-    (tmp_path / "a-gas.log").touch()
+    write_test_log(tmp_path / "a-liq.log", "liq")
+    write_test_log(tmp_path / "a-gas.log", "gas")
     assert utils.md_completion_rate(tmp_path) == pytest.approx(100.0)
 
     # Failed liquid simulation with a partial log
-    (tmp_path / "b-liq.log").touch()
+    write_test_log(tmp_path / "b-liq.log", "liq")
+    write_test_log(tmp_path / "b-gas.log", "gas")
     (tmp_path / "b-liq.failed").touch()
-    (tmp_path / "b-gas.log").touch()
     assert utils.md_completion_rate(tmp_path) == pytest.approx(50.0)
 
     # Missing precomputed gas simulation
@@ -490,6 +490,21 @@ def test_md_completion_rate(tmp_path):
     # Previously failed simulation successfully restarted
     (tmp_path / "b-liq.failed").unlink()
     assert utils.md_completion_rate(tmp_path) == pytest.approx(200.0 / 3)
+
+    # Empty logs do not constitute completed simulations
+    (tmp_path / "c-gas.failed").unlink()
+    (tmp_path / "a-liq.log").unlink()
+    (tmp_path / "b-liq.log").unlink()
+    (tmp_path / "a-gas.log").unlink()
+    (tmp_path / "b-gas.log").unlink()
+    (tmp_path / "a-liq.log").touch()
+    (tmp_path / "a-gas.log").touch()
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(0.0)
+
+    # Both phases completed
+    write_test_log(tmp_path / "a-liq.log", "liq")
+    write_test_log(tmp_path / "a-gas.log", "gas")
+    assert utils.md_completion_rate(tmp_path) == pytest.approx(100.0)
 
 
 def test_precomputed_completion_rate(tmp_path, monkeypatch):
@@ -511,7 +526,7 @@ def test_precomputed_completion_rate(tmp_path, monkeypatch):
     for cas in ("a", "b"):
         for phase in ("liq", "gas"):
             (xyz_path / f"{cas}-{phase}.xyz").touch()
-            (logs_path / f"{cas}-{phase}.log").touch()
+            write_test_log(logs_path / f"{cas}-{phase}.log", phase)
 
     # Simulate a failed gas calculation for molecule a
     (logs_path / "a-gas.log").unlink()
@@ -530,7 +545,7 @@ def test_precomputed_completion_rate(tmp_path, monkeypatch):
     assert utils.md_completion_rate(model_path) == pytest.approx(50.0)
 
     # Restore the missing simulation and stage again
-    (logs_path / "a-gas.log").touch()
+    write_test_log(logs_path / "a-gas.log", "gas")
 
     assert precomputed.stage_precomputed_results("model", "a", config_path, logs_path)
 

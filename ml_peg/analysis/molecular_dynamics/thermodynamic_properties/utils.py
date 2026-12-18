@@ -616,6 +616,7 @@ def md_completion_rate(model_path: Path) -> float:
     completed = sum(
         all(
             (model_path / f"{cas}-{phase}.log").is_file()
+            and (model_path / f"{cas}-{phase}.log").stat().st_size > 0
             and not (model_path / f"{cas}-{phase}.failed").exists()
             for phase in phases
         )
