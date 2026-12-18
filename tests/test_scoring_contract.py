@@ -139,6 +139,26 @@ def test_model_missing_only_some_metrics_scores_nan(x, y):
     assert scored[1]["Score"] == "NaN"
 
 
+@pytest.mark.parametrize(
+    "invalid", [None, np.nan, np.inf, -np.inf, 2**63, -(2**63) - 1]
+)
+def test_clean_table_data_preserves_large_finite_floats(invalid):
+    """A finite MAE beyond int64 scores zero and still counts in the mean."""
+    rows = [
+        {"MLIP": "A", "MAE": 1e24, "F1": 1.0},
+        {"MLIP": "B", "MAE": 10.0, "F1": 1.0},
+        {"MLIP": "C", "MAE": invalid, "F1": 1.0},
+    ]
+    thresholds = {"MAE": {"good": 10, "bad": 50, "unit": "meV/atom"}}
+    rows = calc_table_scores(rows, thresholds=thresholds)
+    clean_table_data(rows)
+
+    assert rows[0]["MAE"] == 1e24
+    assert rows[0]["Score"] == 0.5
+    assert rows[1]["Score"] == 1.0
+    assert rows[2]["MAE"] == rows[2]["Score"] == "NaN"
+
+
 def test_clean_table_data_handles_rows_with_different_keys():
     """Rows need not share keys, and a key a row lacks counts as missing."""
     rows = [
