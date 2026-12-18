@@ -1,0 +1,13 @@
+implementers:
+  - name: "Janosh Riebesell"
+    github: "janosh"
+
+contributors:
+  - name: "Joseph Hart"
+    github: "joehart2001"
+
+citations:
+  - bibtex_key: wang-2021-wbm
+    role: reference_data
+  - bibtex_key: matbench-discovery
+    role: benchmark_method
