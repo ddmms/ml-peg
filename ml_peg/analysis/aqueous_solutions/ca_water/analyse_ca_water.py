@@ -3,7 +3,8 @@ Analyse the Ca2+ in water benchmark.
 
 Each model's trajectory is compared with each reference trajectory through the
 Ca-O coordination number (CN) and the Ca-O and Ca-H radial distribution functions
-(RDFs). The PBE-D3 metrics are scored by default.
+(RDFs). The PBE-D3 metrics are scored by default; the r2SCAN and CCSD(T) metrics
+have zero weight.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from ml_peg.calcs.aqueous_solutions.ca_water.calc_ca_water import (
     EQUIL_STEPS,
     REFERENCE_FILES,
     RUN_STEPS,
+    TIMESTEP,
     TRAJ_EVERY,
 )
 from ml_peg.models import current_models
@@ -57,22 +59,28 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
 
-# Reference trajectories, by the label used in metric names and plot legends.
-# TODO: add the Δ-CCSD(T) reference
-REFERENCE_TRAJECTORIES = {
-    "PBE-D3": REFERENCE_FILES[1],
-    "r2SCAN": REFERENCE_FILES[2],
-}
+# Time between model frames (fs)
+MODEL_FRAME_INTERVAL = TRAJ_EVERY * TIMESTEP
 
-# Each reference trajectory is the last 600 ps of a longer run, saved every 250 fs
-# as for the models. Its first 100 ps are discarded, as the models' equilibration
-# is, leaving the same 500 ps for analysis.
-REF_DISCARD_FRAMES = EQUIL_STEPS // TRAJ_EVERY
+# Reference trajectories, by the label used in metric names and plot legends, with
+# the time between their frames (fs). Each is the last 600 ps of a longer run. Its
+# first 100 ps are discarded, as the models' equilibration is, leaving the same
+# 500 ps for analysis.
+# The CCSD(T) run has 197 water molecules in an 18.22 Å box at 300 K, unlike the
+# models' 125 in a 15.577 Å box at 298 K, so its metrics have zero weight.
+REFERENCE_TRAJECTORIES = {
+    "PBE-D3": (REFERENCE_FILES[1], MODEL_FRAME_INTERVAL),
+    "r2SCAN": (REFERENCE_FILES[2], MODEL_FRAME_INTERVAL),
+    "CCSD(T)": (REFERENCE_FILES[3], 1000.0),
+}
 
 ANG_TO_NM = 0.1
 
-# RDF grid, as in the bulk water benchmark
+# RDF grid, as in the bulk water benchmark, up to half the edge of the models'
+# 15.577 Å box, so that a reference run in a larger box is compared on the same
+# range
 RDF_BINS = 150
+RDF_R_MAX = 15.577 / 2  # Å
 
 # The g(r) is
 # smoothed before its first minimum is found, because beyond the first peak it is
@@ -131,7 +139,7 @@ def ca_rdfs(frames: list[Atoms]) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     trj = to_mdtraj(frames)
     symbols = np.array(frames[0].get_chemical_symbols())
     ca = np.flatnonzero(symbols == "Ca")
-    r_max = trj.unitcell_lengths[0].min() / 2
+    r_max = min(RDF_R_MAX * ANG_TO_NM, trj.unitcell_lengths[0].min() / 2)
     rdfs = {}
     for partner in ("O", "H"):
         pairs = trj.topology.select_pairs(ca, np.flatnonzero(symbols == partner))
@@ -214,7 +222,12 @@ def first_minimum(r: np.ndarray, g_r: np.ndarray) -> float:
     return float(r[peak + int(np.argmin(window))])
 
 
-def analyse_trajectory(traj_path: Path, label: str, start: int = 0) -> dict:
+def analyse_trajectory(
+    traj_path: Path,
+    label: str,
+    frame_interval: float | None = None,
+    discard_equilibration: bool = False,
+) -> dict:
     """
     Compute the RDFs and Ca-O coordination number of a trajectory.
 
@@ -226,8 +239,11 @@ def analyse_trajectory(traj_path: Path, label: str, start: int = 0) -> dict:
         Trajectory to analyse.
     label
         Label to identify the trajectory in warnings.
-    start
-        Number of initial frames to discard. Default is 0.
+    frame_interval
+        Time between frames (fs). Default is the time between model frames.
+    discard_equilibration
+        Whether to discard the first 100 ps, as for a reference trajectory that
+        includes its equilibration. Default is False.
 
     Returns
     -------
@@ -236,8 +252,13 @@ def analyse_trajectory(traj_path: Path, label: str, start: int = 0) -> dict:
         the first minimum of that g(r), and the mean coordination number within
         it, with its uncertainty.
     """
+    if frame_interval is None:
+        frame_interval = TRAJ_EVERY * TIMESTEP
+    start = 0
+    if discard_equilibration:
+        start = round(EQUIL_STEPS * TIMESTEP / frame_interval)
     frames = read(traj_path, f"{start}:")
-    expected_frames = RUN_STEPS // TRAJ_EVERY
+    expected_frames = round(RUN_STEPS * TIMESTEP / frame_interval)
     if len(frames) < expected_frames:
         raise ValueError(f"Incomplete trajectory: {len(frames)} of {expected_frames}")
     if not all(np.isfinite(atoms.positions).all() for atoms in frames):
@@ -319,9 +340,12 @@ def references() -> dict[str, dict]:
     require_reference_data(DATA_PATH)
     return {
         label: analyse_trajectory(
-            DATA_PATH / filename, label=label, start=REF_DISCARD_FRAMES
+            DATA_PATH / filename,
+            label=label,
+            frame_interval=frame_interval,
+            discard_equilibration=True,
         )
-        for label, filename in REFERENCE_TRAJECTORIES.items()
+        for label, (filename, frame_interval) in REFERENCE_TRAJECTORIES.items()
     }
 
 

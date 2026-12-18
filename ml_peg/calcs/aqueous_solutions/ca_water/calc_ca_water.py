@@ -29,6 +29,7 @@ REFERENCE_FILES = (
     "init.xyz",
     "reference_pbe_d3.extxyz",
     "reference_r2scan.extxyz",
+    "reference_ccsdt.extxyz",
 )
 
 # Set MD parameters

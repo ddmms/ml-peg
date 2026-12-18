@@ -31,7 +31,7 @@ class CaWaterApp(BaseApp):
         )
         # Every reference is plotted in each figure
         column_to_plot = {}
-        for reference in ("PBE-D3", "r2SCAN"):
+        for reference in ("PBE-D3", "r2SCAN", "CCSD(T)"):
             column_to_plot[f"RDF score ({reference})"] = rdf_plot
             column_to_plot[f"CN error ({reference})"] = cn_plot
         plot_from_table_column(
@@ -55,7 +55,8 @@ def get_app() -> CaWaterApp:
         description=(
             "Hydration structure of a Ca2+ ion in water from 500 ps of NVT MD at "
             "298 K: the Ca-O coordination number and Ca-O and Ca-H RDFs, against "
-            "PBE-D3 (scored) and r2SCAN (zero weight) reference trajectories."
+            "PBE-D3 (scored), and r2SCAN and CCSD(T) (zero weight) reference "
+            "trajectories."
         ),
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "ca_water_metrics_table.json",

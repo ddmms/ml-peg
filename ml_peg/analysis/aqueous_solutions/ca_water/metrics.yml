@@ -1,8 +1,8 @@
 # Each metric is calculated against each reference. The PBE-D3 metrics are scored by
-# default; the r2SCAN metrics have zero weight, and can be scored instead by changing
-# the weights or filtering by reference method.
+# default; the r2SCAN and CCSD(T) metrics have zero weight, and can be scored instead
+# by changing the weights or filtering by reference method. The CCSD(T) reference was
+# run in a larger box (197 water molecules) than the models (125).
 # RDF thresholds follow the bulk water benchmark: 100 is exact agreement, 80 is 20% normalised curve error.
-# TODO: add the Δ-CCSD(T) metrics once that reference is rebuilt with the new model.
 metrics:
   CN error (PBE-D3):
     good: 0.2
@@ -31,4 +31,18 @@ metrics:
     unit: null
     tooltip: "Similarity of the Ca-O and Ca-H RDFs to the r2SCAN reference (100 = identical curves, 80 = 20% normalised curve error)"
     level_of_theory: r2SCAN
+    weight: 0
+  CN error (CCSD(T)):
+    good: 0.2
+    bad: 0.5
+    unit: null
+    tooltip: "Absolute error in the Ca-O coordination number against the CCSD(T) reference, each counted within the first minimum of its own Ca-O g(r). Reference CN = 7.65 (first minimum 3.27 Å), from 197 water molecules in an 18.22 Å box at 300 K"
+    level_of_theory: CCSD(T)
+    weight: 0
+  RDF score (CCSD(T)):
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Similarity of the Ca-O and Ca-H RDFs to the CCSD(T) reference (100 = identical curves, 80 = 20% normalised curve error), from 197 water molecules in an 18.22 Å box at 300 K"
+    level_of_theory: CCSD(T)
     weight: 0

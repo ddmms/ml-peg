@@ -133,7 +133,8 @@ Summary
 -------
 
 Performance in reproducing the hydration structure of a Ca\ :sup:`2+` ion in water,
-compared to molecular dynamics with reference MLIPs at the PBE-D3 and r2SCAN levels.
+compared to molecular dynamics with reference MLIPs at the PBE-D3, r2SCAN and
+CCSD(T) levels.
 The system is one Ca\ :sup:`2+` ion and 125 water molecules in a 15.577 Å cubic box.
 
 Metrics
@@ -164,9 +165,22 @@ Same as (1), but compared to the r2SCAN reference. Not scored by default.
 
 Same as (2), but compared to the r2SCAN reference. Not scored by default.
 
+5. CN error (CCSD(T))
+
+Same as (1), but compared to the CCSD(T) reference. Not scored by default.
+
+6. RDF score (CCSD(T))
+
+Same as (2), but compared to the CCSD(T) reference. Not scored by default.
+
 .. note::
 
-    A Δ-CCSD(T) reference will be added.
+    The CCSD(T) reference was run with 197 water molecules in an 18.22 Å box at
+    300 K, rather than the 125 water molecules in a 15.577 Å box at 298 K used for
+    the models and the other references. Smaller boxes favour lower Ca-O
+    coordination numbers [3]_, so the CCSD(T) metrics include a finite-size
+    difference as well as the model error. Its RDFs are compared up to 7.79 Å, half
+    the edge of the models' box.
 
 Benchmark speed
 ---------------
@@ -186,8 +200,12 @@ Reference data:
 
 * NVT MD trajectories (600 ps) at 298 K, run with a PBE-D3 MACE model and an
   unpublished r2SCAN MACE model. The PBE-D3 model was trained on the dataset of
-  O'Neill et al. [3]_. The trajectories are analysed in the same way as the model
-  trajectories, giving coordination numbers of 6.00 (PBE-D3) and 6.85 (r2SCAN).
+  O'Neill et al. [3]_.
+* An NVT MD trajectory (the last 600 ps of a 1.5 ns run, frames 1 ps apart) at
+  300 K of one Ca\ :sup:`2+` ion and 197 water molecules, run in LAMMPS with the
+  MP2 + Δ-CCSD(T) MACE model of O'Neill et al. [3]_.
+* The trajectories are analysed in the same way as the model trajectories, giving
+  coordination numbers of 6.00 (PBE-D3), 6.85 (r2SCAN) and 7.65 (CCSD(T)).
 
 Tool and computational resource disclosure
 ------------------------------------------
