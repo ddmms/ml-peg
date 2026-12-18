@@ -192,6 +192,18 @@ The common fields are:
    misnamed option raises rather than being quietly dropped — see
    `Checking a new entry`_.
 
+``backend``
+   Omit this key to use the native calculator. Setting
+   ``backend: symmetrix`` selects the experimental Symmetrix
+   evaluator for compatible ``mace_mp``, ``mace_off``, ``mace_polar`` or
+   ``NequIPCalculator`` entries. Polar requires ``kwargs.model: polar-1-m``
+   and full periodicity.
+   Keep ``kwargs.model`` and any MACE-MP ``kwargs.head``.
+   Remove native-only options such as ``compile`` or ``enable_cueq`` and their
+   ``performance_kwargs`` entries. The backend participates in the run digest
+   because spline interpolation can change results. See
+   :ref:`symmetrix-foundation` for installation and validation.
+
 ``performance_kwargs``
    Optional list of names in ``kwargs`` that select *how* a result is computed
    rather than *what* is computed, such as an accelerated kernel. They are
