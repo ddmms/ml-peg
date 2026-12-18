@@ -217,9 +217,12 @@ Reference data:
   [3]_.
 * Each reference trajectory is the whole run after 100 ps of equilibration, with
   frames 1 ps apart. The references are longer than the models' 500 ps, so that
-  they add little sampling noise to the comparison. They are analysed in the same
-  way as the model trajectories, giving coordination numbers of 6.00 (PBE-D3),
+  they add little sampling noise to the comparison. They are analysed once, in the
+  same way as the model trajectories, giving coordination numbers of 6.00 (PBE-D3),
   6.83 (r2SCAN) and 7.65 (CCSD(T)).
+* The benchmark data contain the results of that analysis for each reference (the
+  Ca-O and Ca-H RDFs, the Ca-O running coordination number, its first minimum,
+  and the mean coordination number with its uncertainty), not the trajectories.
 
 Tool and computational resource disclosure
 ------------------------------------------

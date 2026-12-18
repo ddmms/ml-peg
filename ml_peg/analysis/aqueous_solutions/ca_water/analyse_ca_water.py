@@ -1,15 +1,18 @@
 """
 Analyse the Ca2+ in water benchmark.
 
-Each model's trajectory is compared with each reference trajectory through the
-Ca-O coordination number (CN) and the Ca-O and Ca-H radial distribution functions
-(RDFs). Each reference is MD with an MLIP trained at its level of theory. The
+Each model's trajectory is compared with each reference through the Ca-O
+coordination number (CN) and the Ca-O and Ca-H radial distribution functions
+(RDFs). Each reference is MD with an MLIP trained at its level of theory, analysed
+once with ``analyse_frames`` and stored as JSON (see ``reference_to_json``). The
 CCSD(T) MLIP metrics are scored by default; the PBE-D3 MLIP and r2SCAN MLIP metrics
 have zero weight.
 """
 
 from __future__ import annotations
 
+from dataclasses import asdict
+import json
 from pathlib import Path
 from warnings import warn
 
@@ -58,14 +61,15 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
 
-# Reference trajectories, by the label used in metric names and plot legends. Each
-# is MD with an MLIP (MACE) trained at that level of theory, not ab initio MD. Each
-# is the whole production part of its run (785 ps, 2482 ps and 1430 ps), after
-# 100 ps of equilibration, with frames 1 ps apart: longer than the models' 500 ps,
-# so that the reference adds little noise to the comparison.
+# Reference data, by the label used in metric names and plot legends. Each is
+# computed with analyse_frames from MD with an MLIP (MACE) trained at that level of
+# theory, not ab initio MD: the whole production part of its run (785 ps, 2482 ps
+# and 1430 ps), after 100 ps of equilibration, with frames 1 ps apart. The
+# references are longer than the models' 500 ps, so that they add little noise to
+# the comparison.
 # The CCSD(T) run, scored by default, has 197 water molecules in an 18.22 Å box at
 # 300 K, unlike the models' 125 in a 15.577 Å box at 298 K.
-REFERENCE_TRAJECTORIES = {
+REFERENCE_DATA = {
     "CCSD(T) MLIP": REFERENCE_FILES[3],
     "PBE-D3 MLIP": REFERENCE_FILES[1],
     "r2SCAN MLIP": REFERENCE_FILES[2],
@@ -219,24 +223,18 @@ def first_minimum(r: np.ndarray, g_r: np.ndarray) -> float:
     return float(r[peak + int(np.argmin(window))])
 
 
-def analyse_trajectory(
-    traj_path: Path,
-    label: str,
-    check_length: bool = True,
-) -> dict:
+def analyse_frames(frames: list[Atoms], label: str) -> dict:
     """
     Compute the RDFs and Ca-O coordination number of a trajectory.
 
-    Model and reference trajectories are analysed in the same way.
+    Model and reference trajectories are analysed with this function.
 
     Parameters
     ----------
-    traj_path
-        Trajectory to analyse.
+    frames
+        Frames of the trajectory, with periodic cells.
     label
         Label to identify the trajectory in warnings.
-    check_length
-        Whether to require a complete model production run. Default is True.
 
     Returns
     -------
@@ -245,10 +243,6 @@ def analyse_trajectory(
         the first minimum of that g(r), and the mean coordination number within
         it, with its uncertainty.
     """
-    frames = read(traj_path, ":")
-    expected_frames = RUN_STEPS // TRAJ_EVERY
-    if check_length and len(frames) < expected_frames:
-        raise ValueError(f"Incomplete trajectory: {len(frames)} of {expected_frames}")
     if not all(np.isfinite(atoms.positions).all() for atoms in frames):
         raise ValueError("Non-finite positions in trajectory")
 
@@ -267,6 +261,79 @@ def analyse_trajectory(
         "r_cut": r_cut,
         # Mean with an autocorrelation-corrected standard error
         "cn": estimate_mean(cn_per_frame, label=label),
+    }
+
+
+def analyse_trajectory(traj_path: Path, label: str) -> dict:
+    """
+    Analyse a model's production trajectory.
+
+    Parameters
+    ----------
+    traj_path
+        Trajectory to analyse.
+    label
+        Label to identify the trajectory in warnings.
+
+    Returns
+    -------
+    dict
+        Results of ``analyse_frames``.
+    """
+    frames = read(traj_path, ":")
+    expected_frames = RUN_STEPS // TRAJ_EVERY
+    if len(frames) < expected_frames:
+        raise ValueError(f"Incomplete trajectory: {len(frames)} of {expected_frames}")
+    return analyse_frames(frames, label=label)
+
+
+def reference_to_json(result: dict) -> dict:
+    """
+    Convert the results of ``analyse_frames`` into JSON-serialisable reference data.
+
+    Parameters
+    ----------
+    result
+        Results of ``analyse_frames`` for a reference trajectory.
+
+    Returns
+    -------
+    dict
+        The same data, with arrays as lists.
+    """
+    return {
+        "rdfs": {
+            pair: {"r": r.tolist(), "g": g_r.tolist()}
+            for pair, (r, g_r) in result["rdfs"].items()
+        },
+        "ca_o": {key: values.tolist() for key, values in result["ca_o"].items()},
+        "r_cut": result["r_cut"],
+        "cn": asdict(result["cn"]),
+    }
+
+
+def reference_from_json(data: dict) -> dict:
+    """
+    Convert reference data read from JSON back into the results of ``analyse_frames``.
+
+    Parameters
+    ----------
+    data
+        Reference data, as written by ``reference_to_json``.
+
+    Returns
+    -------
+    dict
+        Reference curves and values, in the form returned by ``analyse_frames``.
+    """
+    return {
+        "rdfs": {
+            pair: (np.array(curve["r"]), np.array(curve["g"]))
+            for pair, curve in data["rdfs"].items()
+        },
+        "ca_o": {key: np.array(values) for key, values in data["ca_o"].items()},
+        "r_cut": data["r_cut"],
+        "cn": TimeSeriesEstimate(**data["cn"]),
     }
 
 
@@ -318,7 +385,7 @@ def absolute_error(ref: np.ndarray, pred: np.ndarray) -> float:
 @pytest.fixture
 def references() -> dict[str, dict]:
     """
-    Analyse the reference trajectories staged by the calculation.
+    Load the reference data staged by the calculation.
 
     Returns
     -------
@@ -326,10 +393,11 @@ def references() -> dict[str, dict]:
         Reference curves and values, by reference label.
     """
     require_reference_data(DATA_PATH)
-    return {
-        label: analyse_trajectory(DATA_PATH / filename, label=label, check_length=False)
-        for label, filename in REFERENCE_TRAJECTORIES.items()
-    }
+    references = {}
+    for label, filename in REFERENCE_DATA.items():
+        with open(DATA_PATH / filename, encoding="utf8") as file:
+            references[label] = reference_from_json(json.load(file))
+    return references
 
 
 @pytest.fixture

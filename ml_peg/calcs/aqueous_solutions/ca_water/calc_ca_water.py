@@ -24,12 +24,12 @@ OUT_PATH = Path(__file__).parent / "outputs"
 CALC_VERSION = 1
 
 # Files the analysis reads, staged into the calculation outputs: the starting
-# structure and the production part of each reference trajectory
+# structure and the RDFs and coordination number of each reference trajectory
 REFERENCE_FILES = (
     "init.xyz",
-    "reference_pbe_d3.extxyz",
-    "reference_r2scan.extxyz",
-    "reference_ccsdt.extxyz",
+    "reference_pbe_d3.json",
+    "reference_r2scan.json",
+    "reference_ccsdt.json",
 )
 
 # Set MD parameters
