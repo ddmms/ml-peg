@@ -1,0 +1,50 @@
+# Each metric is calculated against each reference. All three references are MD with
+# MLIPs (MACE models trained at PBE-D3, r2SCAN and MP2 + Δ-CCSD(T)), not ab initio MD;
+# level_of_theory gives the level each MLIP was trained at. The CCSD(T) metrics are scored by
+# default; the PBE-D3 and r2SCAN metrics have zero weight, and can be scored instead
+# by changing the weights or filtering by reference method. The CCSD(T) reference was
+# run in a larger box (197 water molecules) than the models (125).
+# RDF thresholds follow the bulk water benchmark: 100 is exact agreement, 80 is 20% normalised curve error.
+metrics:
+  CN error (CCSD(T) MLIP):
+    good: 0.2
+    bad: 0.5
+    unit: null
+    tooltip: "Absolute error in the Ca-O coordination number against the CCSD(T) MLIP reference, each counted within the first minimum of its own Ca-O g(r). Reference CN = 7.65 (first minimum 3.45 Å), from MD with an MP2 + Δ-CCSD(T) MACE model of 197 water molecules in an 18.22 Å box at 300 K"
+    level_of_theory: CCSD(T)
+    weight: 1
+  RDF score (CCSD(T) MLIP):
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Similarity of the Ca-O and Ca-H RDFs to the CCSD(T) MLIP reference (100 = identical curves, 80 = 20% normalised curve error), from 197 water molecules in an 18.22 Å box at 300 K"
+    level_of_theory: CCSD(T)
+    weight: 1
+  CN error (PBE-D3 MLIP):
+    good: 0.2
+    bad: 0.5
+    unit: null
+    tooltip: "Absolute error in the Ca-O coordination number against the PBE-D3 MLIP reference, each counted within the first minimum of its own Ca-O g(r). Reference CN = 6.00 (first minimum 3.01 Å), from MD with a MACE model trained on PBE-D3 data"
+    level_of_theory: PBE+D3
+    weight: 0
+  RDF score (PBE-D3 MLIP):
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Similarity of the Ca-O and Ca-H RDFs to the PBE-D3 MLIP reference (100 = identical curves, 80 = 20% normalised curve error)"
+    level_of_theory: PBE+D3
+    weight: 0
+  CN error (r2SCAN MLIP):
+    good: 0.2
+    bad: 0.5
+    unit: null
+    tooltip: "Absolute error in the Ca-O coordination number against the r2SCAN MLIP reference, each counted within the first minimum of its own Ca-O g(r). Reference CN = 6.83 (first minimum 3.39 Å), from MD with a MACE model trained on r2SCAN data"
+    level_of_theory: r2SCAN
+    weight: 0
+  RDF score (r2SCAN MLIP):
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Similarity of the Ca-O and Ca-H RDFs to the r2SCAN MLIP reference (100 = identical curves, 80 = 20% normalised curve error)"
+    level_of_theory: r2SCAN
+    weight: 0
