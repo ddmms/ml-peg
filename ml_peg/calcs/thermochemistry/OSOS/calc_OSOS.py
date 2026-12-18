@@ -22,6 +22,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # ground state multiplicities (2S+1)
 ELEMENTS = {"H": 2, "C": 3, "N": 4, "O": 3, "F": 2}
 
@@ -144,6 +147,9 @@ def test_osos(mlip: tuple[str, Any]) -> None:
         results[atoms.info["mol_id"]] = pred
 
         write(write_dir / f"{atoms.info['mol_id']}.xyz", atoms)
+
+    with open(write_dir / "e0s.json", "w") as f:
+        json.dump(e0s, f, indent=2)
 
     with open(write_dir / "tae.json", "w") as f:
         json.dump(results, f, indent=2)
