@@ -7,7 +7,7 @@ contributors: []
 citations:
   - bibtex_key: oneill2026ionpairing
     role: reference_method
-    detail: Training dataset for the PBE-D3 reference MLIP, and the CCSD(T) reference MLIP
+    detail: Training structures for the PBE-D3 reference MLIP (recomputed at PBE-D3), and the CCSD(T) reference MLIP
   - bibtex_key: schran2021machine
     role: reference_method
     detail: RDF analysis

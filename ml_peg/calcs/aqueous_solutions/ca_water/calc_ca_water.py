@@ -24,7 +24,7 @@ OUT_PATH = Path(__file__).parent / "outputs"
 CALC_VERSION = 1
 
 # Files the analysis reads, staged into the calculation outputs: the starting
-# structure and the last 600 ps of each reference trajectory
+# structure and the production part of each reference trajectory
 REFERENCE_FILES = (
     "init.xyz",
     "reference_pbe_d3.extxyz",

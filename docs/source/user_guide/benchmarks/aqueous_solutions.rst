@@ -137,12 +137,21 @@ compared to molecular dynamics with reference MLIPs at the PBE-D3, r2SCAN and
 CCSD(T) levels.
 The system is one Ca\ :sup:`2+` ion and 125 water molecules in a 15.577 Å cubic box.
 
+.. note::
+
+    All three references are molecular dynamics with MLIPs (MACE models trained on
+    PBE-D3, r2SCAN and MP2 + Δ-CCSD(T) data), not ab initio molecular dynamics. Ab
+    initio MD cannot reach the nanosecond timescales needed to sample the exchange of
+    water in the first hydration shell of Ca\ :sup:`2+`. The metrics therefore
+    measure agreement with each reference MLIP, which stands in for its level of
+    theory.
+
 Metrics
 -------
 
-1. CN error (PBE-D3)
+1. CN error (CCSD(T) MLIP)
 
-Absolute error in the Ca-O coordination number compared to the PBE-D3 reference.
+Absolute error in the Ca-O coordination number compared to the CCSD(T) MLIP reference.
 
 Each model runs Langevin NVT molecular dynamics at 298 K. The
 first 100 ps are discarded, and the following 500 ps are analysed. Oxygen atoms are
@@ -150,36 +159,37 @@ counted within the first minimum of the Ca-O g(r) of each model and reference,
 smoothed with a Savitzky-Golay filter. 95 % confidence intervals, from sampling noise
 and accounting for correlation between frames, are shown in the table cell tooltips.
 
-2. RDF score (PBE-D3)
+2. RDF score (CCSD(T) MLIP)
 
-Similarity of the Ca-O and Ca-H radial distribution functions to the PBE-D3 reference.
+Similarity of the Ca-O and Ca-H radial distribution functions to the CCSD(T) MLIP
+reference.
 
 Each RDF is scored as for `Bulk water`_, and the two scores are averaged. A score of
 100 indicates perfect agreement.
 
-3. CN error (r2SCAN)
+3. CN error (PBE-D3 MLIP)
 
-Same as (1), but compared to the r2SCAN reference. Not scored by default.
+Same as (1), but compared to the PBE-D3 MLIP reference. Not scored by default.
 
-4. RDF score (r2SCAN)
+4. RDF score (PBE-D3 MLIP)
 
-Same as (2), but compared to the r2SCAN reference. Not scored by default.
+Same as (2), but compared to the PBE-D3 MLIP reference. Not scored by default.
 
-5. CN error (CCSD(T))
+5. CN error (r2SCAN MLIP)
 
-Same as (1), but compared to the CCSD(T) reference. Not scored by default.
+Same as (1), but compared to the r2SCAN MLIP reference. Not scored by default.
 
-6. RDF score (CCSD(T))
+6. RDF score (r2SCAN MLIP)
 
-Same as (2), but compared to the CCSD(T) reference. Not scored by default.
+Same as (2), but compared to the r2SCAN MLIP reference. Not scored by default.
 
 .. note::
 
-    The CCSD(T) reference was run with 197 water molecules in an 18.22 Å box at
-    300 K, rather than the 125 water molecules in a 15.577 Å box at 298 K used for
+    The CCSD(T) MLIP reference was run with 197 water molecules in an 18.22 Å box
+    at 300 K, rather than the 125 water molecules in a 15.577 Å box at 298 K used for
     the models and the other references. Smaller boxes favour lower Ca-O
-    coordination numbers [3]_, so the CCSD(T) metrics include a finite-size
-    difference as well as the model error. Its RDFs are compared up to 7.79 Å, half
+    coordination numbers [3]_, so the CCSD(T) metrics, which are scored by default,
+    include a finite-size difference as well as the model error. Its RDFs are compared up to 7.79 Å, half
     the edge of the models' box.
 
 Benchmark speed
@@ -194,18 +204,22 @@ Data availability
 Input structures:
 
 * One Ca\ :sup:`2+` ion and 125 water molecules, the starting structure of the
-  reference trajectories.
+  PBE-D3 and r2SCAN reference trajectories.
 
 Reference data:
 
-* NVT MD trajectories (600 ps) at 298 K, run with a PBE-D3 MACE model and an
-  unpublished r2SCAN MACE model. The PBE-D3 model was trained on the dataset of
-  O'Neill et al. [3]_.
-* An NVT MD trajectory (the last 600 ps of a 1.5 ns run, frames 1 ps apart) at
-  300 K of one Ca\ :sup:`2+` ion and 197 water molecules, run in LAMMPS with the
-  MP2 + Δ-CCSD(T) MACE model of O'Neill et al. [3]_.
-* The trajectories are analysed in the same way as the model trajectories, giving
-  coordination numbers of 6.00 (PBE-D3), 6.85 (r2SCAN) and 7.65 (CCSD(T)).
+* NVT MD trajectories at 298 K, run with a PBE-D3 MACE model (785 ps) and an
+  unpublished r2SCAN MACE model (2482 ps). The PBE-D3 model was trained on PBE-D3
+  energies and forces recomputed for the structures of the training set of O'Neill
+  et al. [3]_.
+* An NVT MD trajectory (1430 ps) at 300 K of one Ca\ :sup:`2+` ion and 197 water
+  molecules, run in LAMMPS with the MP2 + Δ-CCSD(T) MACE model of O'Neill et al.
+  [3]_.
+* Each reference trajectory is the whole run after 100 ps of equilibration, with
+  frames 1 ps apart. The references are longer than the models' 500 ps, so that
+  they add little sampling noise to the comparison. They are analysed in the same
+  way as the model trajectories, giving coordination numbers of 6.00 (PBE-D3),
+  6.83 (r2SCAN) and 7.65 (CCSD(T)).
 
 Tool and computational resource disclosure
 ------------------------------------------

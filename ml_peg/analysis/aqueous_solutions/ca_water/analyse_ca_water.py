@@ -3,7 +3,8 @@ Analyse the Ca2+ in water benchmark.
 
 Each model's trajectory is compared with each reference trajectory through the
 Ca-O coordination number (CN) and the Ca-O and Ca-H radial distribution functions
-(RDFs). The PBE-D3 metrics are scored by default; the r2SCAN and CCSD(T) metrics
+(RDFs). Each reference is MD with an MLIP trained at its level of theory. The
+CCSD(T) MLIP metrics are scored by default; the PBE-D3 MLIP and r2SCAN MLIP metrics
 have zero weight.
 """
 
@@ -37,10 +38,8 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.aqueous_solutions.ca_water.calc_ca_water import (
-    EQUIL_STEPS,
     REFERENCE_FILES,
     RUN_STEPS,
-    TIMESTEP,
     TRAJ_EVERY,
 )
 from ml_peg.models import current_models
@@ -59,19 +58,17 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
 
-# Time between model frames (fs)
-MODEL_FRAME_INTERVAL = TRAJ_EVERY * TIMESTEP
-
-# Reference trajectories, by the label used in metric names and plot legends, with
-# the time between their frames (fs). Each is the last 600 ps of a longer run. Its
-# first 100 ps are discarded, as the models' equilibration is, leaving the same
-# 500 ps for analysis.
-# The CCSD(T) run has 197 water molecules in an 18.22 Å box at 300 K, unlike the
-# models' 125 in a 15.577 Å box at 298 K, so its metrics have zero weight.
+# Reference trajectories, by the label used in metric names and plot legends. Each
+# is MD with an MLIP (MACE) trained at that level of theory, not ab initio MD. Each
+# is the whole production part of its run (785 ps, 2482 ps and 1430 ps), after
+# 100 ps of equilibration, with frames 1 ps apart: longer than the models' 500 ps,
+# so that the reference adds little noise to the comparison.
+# The CCSD(T) run, scored by default, has 197 water molecules in an 18.22 Å box at
+# 300 K, unlike the models' 125 in a 15.577 Å box at 298 K.
 REFERENCE_TRAJECTORIES = {
-    "PBE-D3": (REFERENCE_FILES[1], MODEL_FRAME_INTERVAL),
-    "r2SCAN": (REFERENCE_FILES[2], MODEL_FRAME_INTERVAL),
-    "CCSD(T)": (REFERENCE_FILES[3], 1000.0),
+    "CCSD(T) MLIP": REFERENCE_FILES[3],
+    "PBE-D3 MLIP": REFERENCE_FILES[1],
+    "r2SCAN MLIP": REFERENCE_FILES[2],
 }
 
 ANG_TO_NM = 0.1
@@ -225,8 +222,7 @@ def first_minimum(r: np.ndarray, g_r: np.ndarray) -> float:
 def analyse_trajectory(
     traj_path: Path,
     label: str,
-    frame_interval: float | None = None,
-    discard_equilibration: bool = False,
+    check_length: bool = True,
 ) -> dict:
     """
     Compute the RDFs and Ca-O coordination number of a trajectory.
@@ -239,11 +235,8 @@ def analyse_trajectory(
         Trajectory to analyse.
     label
         Label to identify the trajectory in warnings.
-    frame_interval
-        Time between frames (fs). Default is the time between model frames.
-    discard_equilibration
-        Whether to discard the first 100 ps, as for a reference trajectory that
-        includes its equilibration. Default is False.
+    check_length
+        Whether to require a complete model production run. Default is True.
 
     Returns
     -------
@@ -252,14 +245,9 @@ def analyse_trajectory(
         the first minimum of that g(r), and the mean coordination number within
         it, with its uncertainty.
     """
-    if frame_interval is None:
-        frame_interval = TRAJ_EVERY * TIMESTEP
-    start = 0
-    if discard_equilibration:
-        start = round(EQUIL_STEPS * TIMESTEP / frame_interval)
-    frames = read(traj_path, f"{start}:")
-    expected_frames = round(RUN_STEPS * TIMESTEP / frame_interval)
-    if len(frames) < expected_frames:
+    frames = read(traj_path, ":")
+    expected_frames = RUN_STEPS // TRAJ_EVERY
+    if check_length and len(frames) < expected_frames:
         raise ValueError(f"Incomplete trajectory: {len(frames)} of {expected_frames}")
     if not all(np.isfinite(atoms.positions).all() for atoms in frames):
         raise ValueError("Non-finite positions in trajectory")
@@ -339,13 +327,8 @@ def references() -> dict[str, dict]:
     """
     require_reference_data(DATA_PATH)
     return {
-        label: analyse_trajectory(
-            DATA_PATH / filename,
-            label=label,
-            frame_interval=frame_interval,
-            discard_equilibration=True,
-        )
-        for label, (filename, frame_interval) in REFERENCE_TRAJECTORIES.items()
+        label: analyse_trajectory(DATA_PATH / filename, label=label, check_length=False)
+        for label, filename in REFERENCE_TRAJECTORIES.items()
     }
 
 
