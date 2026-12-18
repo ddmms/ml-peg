@@ -21,6 +21,7 @@ REFERENCE_CATEGORIES = {
     "GGA + U": {"PBE+U", "PBE(+U)"},
     "Meta-GGA": {"RSCAN", "SCAN", "r²SCAN", "TPSS"},
     "Hybrid DFT": {"B3LYP", "ωB97M-D3(BJ)", "B3LYP-D3(BJ)", "wB97X-D3", "ωB97M-V"},
+    "Double-hybrid DFT": {"DSD-BLYP+D3(BJ)"},
     "Nonlocal vdW functionals": {"optB86b+vdW", "optB88-vdW"},
     "Other DFT": {"DFT"},
     "Perturbation theory": {"MP2"},
