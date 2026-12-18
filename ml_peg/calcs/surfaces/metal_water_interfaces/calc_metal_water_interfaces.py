@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from warnings import warn
 
 from ase.constraints import FixAtoms
 from ase.io import read
@@ -86,13 +85,8 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
     # Staged here so the analysis never downloads anything.
     stage_reference_data(data_dir, OUT_PATH / "references" / system, REFERENCE_FILES)
 
+    # Standard H mass (1.008 u), as the reference POMASS was not deposited
     start_config = read(data_dir / "init.xyz")
-
-    # Use the hydrogen mass of the reference AIMD
-    masses = start_config.get_masses()
-    hydrogens = np.array(start_config.get_chemical_symbols()) == "H"
-    masses[hydrogens] = start_config.info["ref_h_mass"]
-    start_config.set_masses(masses)
 
     # Fix bottom layers of slab; a plain list, as fairchem rejects arrays in info
     fix_indices = [int(i) for i in start_config.info["fix_indices"]]
@@ -121,16 +115,16 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
         write_kwargs={"columns": ["symbols", "positions", "momenta"]},
     )
 
-    try:
-        md.run()
-        # Langevin keeps stepping through an explosion, so check the final frame:
-        # NaN persists, and atoms that crossed the vacuum keep moving away.
-        positions = md.struct.positions
-        if not np.isfinite(positions).all() or (
-            np.ptp(positions[:, 2]) > md.struct.cell[2, 2]
-        ):
-            raise RuntimeError("non-finite positions or atoms left the cell along z")
-    except Exception as exc:
-        warn(f"Error running MD for {model_name} on {system}: {exc}", stacklevel=2)
-    else:
-        failed_marker.unlink()
+    # A failure raises, so the run log records it; the marker stays for the analysis
+    md.run()
+    # Langevin keeps stepping through an explosion, so check the final frame:
+    # NaN persists, and atoms that crossed the vacuum keep moving away.
+    positions = md.struct.positions
+    if not np.isfinite(positions).all() or (
+        np.ptp(positions[:, 2]) > md.struct.cell[2, 2]
+    ):
+        raise RuntimeError(
+            f"MD of {model_name} on {system}: non-finite positions or atoms left "
+            "the cell along z"
+        )
+    failed_marker.unlink()

@@ -573,18 +573,20 @@ Metrics
 -------
 
 For each system, each model is used to run Langevin NVT molecular dynamics with a 1 fs
-timestep, at the reference temperature (298 K) and friction (5 ps⁻¹). Hydrogen atoms are
-given the mass used in the reference AIMD and the bottom two metal layers are held
-fixed. The first 10 ps are discarded as equilibration, and the following 40 ps are used
-for analysis, with frames stored every 10 fs.
+timestep, at the reference temperature (298 K) and friction (5 ps⁻¹), with the bottom
+two metal layers held fixed. The reference AIMD did not deposit its hydrogen mass
+(POMASS) or timestep (POTIM), so the standard hydrogen mass (1.008 u) is assumed, and
+the 1 fs timestep is inferred from the trajectory length and the reported 40 ps of
+production. The first 10 ps are discarded as equilibration, and the following 40 ps are
+used for analysis, with frames stored every 10 fs.
 
-Both metrics are curve similarity scores, as for the copper water interface. For each
-curve ``f``, the model curve is interpolated onto the reference grid and the score is
-``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100 corresponds to
-perfect agreement. Each metric is the mean score over all curves of that type and all
-five systems. A model whose MD fails, or does not complete, for any system scores NaN.
-A run also counts as failed if its final positions are not finite, or if its atoms
-spread over more than the cell height along z (atoms escaping across the vacuum).
+The first two metrics are curve similarity scores, as for the copper water interface.
+For each curve ``f``, the model curve is interpolated onto the reference grid and the
+score is ``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100
+corresponds to perfect agreement. Each is the mean score over all curves of that type
+and the systems whose MD completed; a model that completes none scores NaN. A run fails
+if its MD raises or does not finish, if its final positions are not finite, or if its
+atoms spread over more than the cell height along z (atoms escaping across the vacuum).
 
 1. Density score
 
@@ -597,6 +599,10 @@ sum to one), compared to the same profiles computed from the AIMD of [1].
 Radial distribution functions for every element pair (metal-metal, metal-O, metal-H,
 O-O, O-H and H-H), computed up to half the shortest cell length, compared to the same
 RDFs computed from the AIMD of [1].
+
+3. Stable runs
+
+Percentage of the five systems whose MD completed.
 
 Computational cost
 ------------------

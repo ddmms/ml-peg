@@ -1,15 +1,22 @@
 # Score cutoffs are provisional, as for copper_water_interface: 100 is exact
-# agreement, 80 is 20% normalised curve error.
+# agreement, 80 is 20% normalised curve error. Stable runs follows
+# amorphous_carbon_melt_quench.
 metrics:
   density_score:
     good: 100.0
     bad: 80.0
     unit: null
-    tooltip: "Water O and H density profile similarity to RPBE-D3(0) AIMD, mean over the Ag, Au, Pd, Pt and Rh (111) surfaces (100 = identical curves)"
+    tooltip: "Water O and H density profile similarity to RPBE-D3(0) AIMD, mean over the (111) surfaces whose MD completed (100 = identical curves)"
     level_of_theory: RPBE+D3
   rdf_score:
     good: 100.0
     bad: 80.0
     unit: null
-    tooltip: "RDF similarity to RPBE-D3(0) AIMD over all element pairs, mean over the five surfaces (100 = identical curves)."
+    tooltip: "RDF similarity to RPBE-D3(0) AIMD over all element pairs, mean over the surfaces whose MD completed (100 = identical curves)"
     level_of_theory: RPBE+D3
+  stable_runs:
+    good: 100.0
+    bad: 60.0
+    unit: "%"
+    tooltip: "Percentage of the five surfaces whose 50 ps MD completed without crashing, producing non-finite positions or losing atoms across the vacuum"
+    level_of_theory: Reference-free

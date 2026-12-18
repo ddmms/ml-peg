@@ -44,14 +44,16 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 
 # Staged by the calc, one directory per system.
 DATA_PATH = CALC_PATH / "references"
-EXPECTED_FRAMES = RUN_STEPS // TRAJ_EVERY
+# Production frames of a complete run, including the one at its first step
+EXPECTED_FRAMES = RUN_STEPS // TRAJ_EVERY + 1
 
 
 def merge_systems(per_system: dict[str, dict]) -> dict[str, dict]:
     """
-    Combine per-system curves, labelling each curve with its system.
+    Combine per-system curves, keeping only the systems each model completed.
 
-    A model that failed on any system is marked failed overall, so it scores NaN.
+    Each model is scored against its own reference (``ref_<model>``), restricted to
+    the systems it completed. A model that completed none is marked failed.
 
     Parameters
     ----------
@@ -61,20 +63,48 @@ def merge_systems(per_system: dict[str, dict]) -> dict[str, dict]:
     Returns
     -------
     dict[str, dict]
-        Curves for the reference and all models, keyed by e.g. ``"Pt111 O-H"``.
+        Curves keyed by e.g. ``"Pt111 O-H"``, plus a reference for each model.
     """
-    merged = {}
+    merged = {"ref": {}}
     for system, created in per_system.items():
-        for name, curves in created.items():
-            if curves == md.FAILED:
+        ref = {f"{system} {key}": curve for key, curve in created["ref"].items()}
+        merged["ref"].update(ref)
+        for name in MODELS:
+            if created[name] == md.FAILED:
                 warn(f"{name} failed on {system}", stacklevel=2)
-            if curves == md.FAILED or merged.get(name) == md.FAILED:
-                merged[name] = md.FAILED
-            else:
-                merged.setdefault(name, {}).update(
-                    {f"{system} {key}": curve for key, curve in curves.items()}
-                )
+                continue
+            merged.setdefault(name, {}).update(
+                {f"{system} {key}": curve for key, curve in created[name].items()}
+            )
+            merged.setdefault(f"ref_{name}", {}).update(ref)
+    for name in MODELS:
+        merged.setdefault(name, md.FAILED)
+        merged.setdefault(f"ref_{name}", merged["ref"])
     return merged
+
+
+def stable_runs(per_system: dict[str, dict]) -> dict[str, float | None]:
+    """
+    Get the percentage of systems whose MD each model completed.
+
+    Parameters
+    ----------
+    per_system
+        Curves for the reference and all models, keyed by system.
+
+    Returns
+    -------
+    dict[str, float | None]
+        Percentage of completed runs, or None for a model never run.
+    """
+    results = {}
+    for name in MODELS:
+        if not any((CALC_PATH / system / name).exists() for system in per_system):
+            results[name] = None
+            continue
+        done = sum(created[name] != md.FAILED for created in per_system.values())
+        results[name] = 100 * done / len(per_system)
+    return results
 
 
 def create_density_profiles(system: str) -> dict[str, dict]:
@@ -158,7 +188,10 @@ def rdf_scores(created_rdfs: dict[str, dict]) -> dict[str, list]:
         Dictionary of per-pair RDF scores for all models.
     """
     return md.property_scores(
-        created_rdfs, MODELS, errors_fn=aml.compute_all_errors, ref_key=lambda m: "ref"
+        created_rdfs,
+        MODELS,
+        errors_fn=aml.compute_all_errors,
+        ref_key=lambda m: f"ref_{m}",
     )
 
 
@@ -213,7 +246,7 @@ def build_rdf_interactive_data(
         ylabel="g(r)",
         xlabel="Distance (nm)",
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: "ref",
+        ref_key=lambda m: f"ref_{m}",
         xlim=[0, 0.6],
     )
 
@@ -224,18 +257,34 @@ def build_rdf_interactive_data(
 
 
 @pytest.fixture
-def created_density() -> dict[str, dict]:
+def density_per_system() -> dict[str, dict]:
     """
     Create O and H density profiles for all systems and models.
 
     Returns
     -------
     dict[str, dict]
+        Density profiles for the reference and all models, keyed by system.
+    """
+    return {system: create_density_profiles(system) for system in SYSTEMS}
+
+
+@pytest.fixture
+def created_density(density_per_system: dict[str, dict]) -> dict[str, dict]:
+    """
+    Merge the density profiles of all systems.
+
+    Parameters
+    ----------
+    density_per_system
+        Density profiles for the reference and all models, keyed by system.
+
+    Returns
+    -------
+    dict[str, dict]
         Dictionary of density profiles for all models, labelled by system and element.
     """
-    return merge_systems(
-        {system: create_density_profiles(system) for system in SYSTEMS}
-    )
+    return merge_systems(density_per_system)
 
 
 @pytest.fixture
@@ -257,7 +306,7 @@ def density_scores(created_density: dict[str, dict]) -> dict[str, list]:
         created_density,
         MODELS,
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: "ref",
+        ref_key=lambda m: f"ref_{m}",
     )
 
 
@@ -312,7 +361,7 @@ def build_density_interactive_data(
         ylabel="Density",
         xlabel="z from surface (Å)",
         errors_fn=aml.compute_all_errors,
-        ref_key=lambda m: "ref",
+        ref_key=lambda m: f"ref_{m}",
         xlim=[0, 35],
     )
 
@@ -330,7 +379,9 @@ def build_density_interactive_data(
     mlip_name_map=DISPERSION_NAME_MAP,
 )
 def metrics(
-    mean_density_score: dict[str, float], mean_rdf_score: dict[str, float]
+    mean_density_score: dict[str, float],
+    mean_rdf_score: dict[str, float],
+    density_per_system: dict[str, dict],
 ) -> dict[str, dict]:
     """
     Get all metrics.
@@ -341,13 +392,19 @@ def metrics(
         Mean density profile score for all models.
     mean_rdf_score
         Mean RDF score for all models.
+    density_per_system
+        Density profiles for the reference and all models, keyed by system.
 
     Returns
     -------
     dict[str, dict]
         Metric names and values for all models.
     """
-    return {"density_score": mean_density_score, "rdf_score": mean_rdf_score}
+    return {
+        "density_score": mean_density_score,
+        "rdf_score": mean_rdf_score,
+        "stable_runs": stable_runs(density_per_system),
+    }
 
 
 def test_metal_water_interfaces(

@@ -163,11 +163,6 @@ def test_restored_comparison_renderers(module_name):
             "copper_water_interface",
             (),
         ),
-        (
-            "surfaces.metal_water_interfaces.calc_metal_water_interfaces",
-            "metal_water_interfaces",
-            ("Pt111",),
-        ),
     ],
 )
 def test_failed_md_then_successful_retry(
@@ -203,6 +198,63 @@ def test_failed_md_then_successful_retry(
     assert marker.exists()
     calculate(mlip, *system)
     assert not marker.exists()
+
+
+def test_metal_water_failed_md_raises_then_retries(tmp_path, monkeypatch):
+    """A failed MD raises, so the run log records it, and a retry clears the marker."""
+    from unittest.mock import Mock
+
+    from ml_peg.calcs.surfaces.metal_water_interfaces import (
+        calc_metal_water_interfaces as calc,
+    )
+
+    marker = tmp_path / "Pt111" / "model" / "md-failed"
+    atoms = Atoms("CuOH", cell=[10, 10, 10], info={"fix_indices": [0]})
+    monkeypatch.setattr(calc, "OUT_PATH", tmp_path)
+    monkeypatch.setattr(calc, "download_s3_data", lambda **kwargs: tmp_path)
+    monkeypatch.setattr(calc, "stage_reference_data", lambda *args, **kwargs: None)
+    monkeypatch.setattr(calc, "read", lambda path: atoms.copy())
+    dynamics = Mock(struct=atoms)
+    dynamics.run.side_effect = [RuntimeError("interrupted MD"), None]
+    monkeypatch.setattr(calc, "NVT", lambda **kwargs: dynamics)
+    mlip = ("model", Mock())
+    with pytest.raises(RuntimeError, match="interrupted MD"):
+        calc.test_metal_water_interfaces(mlip, "Pt111")
+    assert marker.exists()
+    calc.test_metal_water_interfaces(mlip, "Pt111")
+    assert not marker.exists()
+
+
+def test_metal_water_scores_completed_runs_only(tmp_path, monkeypatch):
+    """Failed systems are left out of the scores and counted by stable runs."""
+    from ml_peg.analysis.surfaces.metal_water_interfaces import (
+        analyse_metal_water_interfaces as analysis,
+    )
+
+    monkeypatch.setattr(analysis, "MODELS", ["ok", "half", "none", "unrun"])
+    monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
+    for system in ("A", "B"):
+        for model in ("ok", "half", "none"):
+            (tmp_path / system / model).mkdir(parents=True)
+    curve = {"O": (np.arange(3.0), np.ones(3))}
+    failed = dict.fromkeys(["none", "unrun"], md.FAILED)
+    per_system = {
+        "A": {"ref": curve, "ok": curve, "half": curve} | failed,
+        "B": {"ref": curve, "ok": curve, "half": md.FAILED} | failed,
+    }
+    with pytest.warns(UserWarning):
+        merged = analysis.merge_systems(per_system)
+    assert set(merged["ok"]) == {"A O", "B O"}
+    assert set(merged["half"]) == set(merged["ref_half"]) == {"A O"}
+    assert merged["none"] == md.FAILED
+    assert analysis.stable_runs(per_system) == {
+        "ok": 100.0,
+        "half": 50.0,
+        "none": 0.0,
+        "unrun": None,
+    }
+    # A complete run also stores the frame at the first production step
+    assert analysis.EXPECTED_FRAMES == analysis.RUN_STEPS // analysis.TRAJ_EVERY + 1
 
 
 def test_staged_references_cover_what_the_analyses_read(tmp_path):
