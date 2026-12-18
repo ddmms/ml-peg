@@ -147,8 +147,9 @@ families:
       float64), and ``overwrite_dtype`` has no effect. The checkpoint is downloaded
       from Hugging Face at the pinned ``revision``. ``TMDNETCalculator`` reads the
       total charge from ``atoms.info["charge"]``, so it must be set on every
-      structure. The model includes its own dispersion correction, and covers H, B,
-      C, N, O, F, Si, P, S, Cl, Br and I.
+      structure. The models include their own dispersion correction. AceFF-2.0
+      covers H, B, C, N, O, F, Si, P, S, Cl, Br and I, and AceFF-2-OMOL adds Na
+      and K.
 
   NequIP and Allegro:
     class_names: [NequIPCalculator]
@@ -200,6 +201,35 @@ models:
             :language: bibtex
             :start-after: % begin aceff %
             :end-before: % end aceff %
+
+  aceff-2-omol:
+    docs_url: https://huggingface.co/Acellera/AceFF-2-OMOL
+    source_url: https://github.com/torchmd/torchmd-net
+    download_url: https://huggingface.co/Acellera/AceFF-2-OMOL/blob/3e4e7e22b87cf0b3fe73d9eb32cc0a9f77e640d6/aceff_v2_omol.ckpt
+    download_notes: >-
+      ``aceff_v2_omol.ckpt``
+    notes: |
+      Trained on the subset of OMol25 that contains only H, B, C, N, O, F, Na, Si,
+      P, S, Cl, K, Br and I: the AceFF-2.0 elements plus Na and K. Unlike
+      AceFF-2.0, it includes a short-range ZBL repulsion term, so it needs
+      TorchMD-Net 3.1.0 or later. Model weights are licensed under CC BY-ND 4.0.
+
+      - **Citation:** Farr et al. (2026).
+        `AceFF: A State-of-the-Art Machine Learning Potential for Small Molecules <https://arxiv.org/abs/2601.00581>`__.
+      - **Citation (dataset):** Levine et al. (2025).
+        `The Open Molecules 2025 (OMol25) Dataset, Evaluations, and Models <https://arxiv.org/abs/2505.08762>`__.
+
+      .. details:: BibTeX
+
+         .. literalinclude:: model_references.bib
+            :language: bibtex
+            :start-after: % begin aceff %
+            :end-before: % end aceff %
+
+         .. literalinclude:: model_references.bib
+            :language: bibtex
+            :start-after: % begin omol25 %
+            :end-before: % end omol25 %
 
   aimnet2:
     docs_url: https://isayevlab.github.io/aimnetcentral/models/guide/

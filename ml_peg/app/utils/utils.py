@@ -564,12 +564,10 @@ def clean_weights(raw_weights: dict[str, float] | None) -> dict[str, float]:
 
 def clean_table_data(rows: list[dict], weights: dict[str, float] | None = None):
     """
-    Ensure data does not exceed int limits, and invalidate affected scores.
+    Mark missing values, non-finite floats and integers outside int64 as NaN.
 
-    A metric that is missing or out of range makes the row's overall score
-    meaningless, so it is set to NaN. Metrics that contribute to no model's score
-    leave it alone, matching `calc_table_scores`: those weighted zero, and those
-    missing for every model.
+    A missing metric also invalidates the row's score unless its weight is zero
+    or it is missing for every model, matching `calc_table_scores`.
 
     Parameters
     ----------
@@ -584,13 +582,15 @@ def clean_table_data(rows: list[dict], weights: dict[str, float] | None = None):
     # risk mutating a row while iterating it. Rows need not share their keys, so
     # take every metric any row has, and treat one a row lacks as missing.
     metrics = {key for row in rows for key in row if key not in RESERVED_TABLE_COLUMNS}
+    int64 = np.iinfo(np.int64)
 
     for row in rows:
         for key in metrics:
             value = row.get(key)
-            if value is None or (
-                isinstance(value, int | float)
-                and (value > np.iinfo(np.int64).max or value < np.iinfo(np.int64).min)
+            if (
+                value is None
+                or (isinstance(value, float) and not np.isfinite(value))
+                or (isinstance(value, int) and not int64.min <= value <= int64.max)
             ):
                 row[key] = "NaN"
 

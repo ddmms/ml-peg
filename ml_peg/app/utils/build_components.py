@@ -1439,9 +1439,16 @@ def build_footer() -> html.Footer:
         if current_year == copyright_first_year
         else f"{copyright_first_year}-{current_year}"
     )
-    copyright_txt = (
-        f"Copyright © {copyright_year_string}, {copyright_owners}. All rights reserved"
-    )
+    copyright_txt = [
+        f"Copyright © {copyright_year_string}, {copyright_owners} and ",
+        html.A(
+            "Contributors",
+            href="https://ddmms.github.io/ml-peg/contributors.html",
+            target="_blank",
+            rel="noopener noreferrer",
+        ),
+        ". All rights reserved",
+    ]
 
     return html.Footer(
         [
