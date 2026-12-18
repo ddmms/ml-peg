@@ -60,7 +60,7 @@ def _completed(prefix: Path, header: str) -> bool:
                 for path in (band, reference)
             )
         )
-    except (OSError, ValueError, IndexError, RuntimeError):
+    except (OSError, ValueError, IndexError, KeyError, RuntimeError):
         return False
 
 

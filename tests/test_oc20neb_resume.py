@@ -63,6 +63,9 @@ def test_resume_reactions(tmp_path, monkeypatch):
     write(out / "ref-dft.xyz", [atoms] * 2)
     assert run() == names - {"finished"}
 
+    (out / "ref-dft.xyz").write_text("1\n\nQq 0 0 0\n")
+    assert run() == {"ref"}
+
     monkeypatch.setattr(oc20, "CALC_VERSION", oc20.CALC_VERSION + 1)
     assert run() == names
     monkeypatch.setattr(oc20, "model_config", lambda _: {"config_sha256": "different"})
