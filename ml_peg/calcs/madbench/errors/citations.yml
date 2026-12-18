@@ -1,0 +1,29 @@
+implementers:
+  - name: "Sofiia Chorna"
+    github: "sofiia-chorna"
+
+citations:
+  - bibtex_key: kaplan2025foundationalpotentialenergysurface
+    role: reference_method
+    detail: MatPES PBE and r2SCAN
+  - bibtex_key: barroso-luque-2024-omat24
+    role: reference_method
+    detail: OMat24 and sAlex
+  - bibtex_key: schmidt-2023-alexandria
+    role: reference_method
+    detail: Alexandria PBE
+  - bibtex_key: deng-2023-chgnet
+    role: reference_method
+    detail: Materials Project relaxation settings used in the MPtrj recipe
+  - bibtex_key: eastman-2023-spice
+    role: reference_data
+    detail: SPICE molecular structures
+  - bibtex_key: moore-2024-mace-off23-data
+    role: reference_data
+    detail: Test split used to select SPICE structures
+  - bibtex_key: huddleston-2023-comp6v2
+    role: reference_data
+    detail: COMP6v2 molecular structures
+  - bibtex_key: blum-2009-gdb13
+    role: reference_data
+    detail: GDB-13 molecular enumeration
