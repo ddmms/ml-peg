@@ -1,0 +1,18 @@
+implementers:
+  - name: "Soon Woo Park"
+    github: "soonwpark"
+
+contributors:
+  - name: "David J. Wales"
+  - name: "Vilmos Neuman"
+
+citations:
+  - bibtex_key: neuman-2026-carbon-landscape
+    role: reference_data
+    detail: Pathway geometries from the 0 GPa MACE database
+  - bibtex_key: clark-2005-castep
+    role: reference_method
+    detail: CASTEP
+  - bibtex_key: furness-2020-r2scan
+    role: reference_method
+    detail: r2SCAN
