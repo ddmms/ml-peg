@@ -73,8 +73,10 @@ def test_resume_reactions(tmp_path, monkeypatch):
     assert run(resume=False) == names
 
 
-def test_interrupted_analysis(tmp_path, monkeypatch):
-    """Score a model only when it covers the full set of reference reactions."""
+@pytest.fixture
+def reaction_outputs(tmp_path, monkeypatch):
+    """Write two complete reactions for analysis."""
+    monkeypatch.setattr(analysis, "N_REACTIONS", 2)
     monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
     monkeypatch.setattr(analysis, "OUT_PATH", tmp_path / "assets")
     monkeypatch.setattr(analysis, "MODELS", ["test"])
@@ -87,9 +89,27 @@ def test_interrupted_analysis(tmp_path, monkeypatch):
         write(folder / f"{name}-neb-band.extxyz", [atoms] * 10)
         (folder / f"{name}-neb-results.dat").write_text("# results\n1 0 0.01\n")
 
+    return folder
+
+
+@pytest.mark.parametrize("missing_reference", [False, True])
+def test_interrupted_analysis(reaction_outputs, missing_reference):
+    """Withhold scores after an interrupted first run or rerun."""
     complete = analysis.oc20neb_stats.__wrapped__()["test"]
     assert complete["metrics"]["all_barrier"]["mae"] == 1
-    (folder / "b-neb-results.dat").unlink()
+    (reaction_outputs / "b-neb-results.dat").unlink()
+    if missing_reference:
+        (reaction_outputs.parent / "b-dft.xyz").unlink()
     partial = analysis.oc20neb_stats.__wrapped__()["test"]
     assert partial["metrics"]["all_barrier"]["mae"] is None
     assert np.isnan(partial["unconverged"])
+
+
+@pytest.mark.parametrize("force", [np.nan, analysis.FMAX])
+def test_unconverged_percentage(reaction_outputs, force):
+    """Failed and threshold reactions count as unconverged in both views."""
+    (reaction_outputs / "b-neb-results.dat").write_text(f"# results\n1 0 {force}\n")
+    stats = analysis.oc20neb_stats.__wrapped__()["test"]
+    points = stats["metrics"]["converged_barrier"]["points"]
+    assert [point["id"] for point in points] == ["a"]
+    assert stats["unconverged"] == 50
