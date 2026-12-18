@@ -2757,11 +2757,17 @@ def test_saddles_are_converged_by_the_stationary_points_sella_search(
     )
 
 
+@pytest.mark.parametrize(
+    "failure", ["collapsed", "steps", "hessians", "force", "not_first_order"]
+)
 def test_failed_saddle_searches_are_written_beside_the_found_file(
-    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     """
     The guesses a search could not converge are kept, and only where there are any.
+
+    Each way a saddle search fails without an error is the model's result, so
+    the start is complete.
 
     Parameters
     ----------
@@ -2769,16 +2775,18 @@ def test_failed_saddle_searches_are_written_beside_the_found_file(
         The toy model's output directory.
     monkeypatch
         Pytest monkeypatch fixture.
+    failure
+        Why the saddle search failed.
     """
     guess = Atoms("Ar3", positions=_triangle())
-    guess.info.update(kind="saddle_guess", guess=1, failure="steps")
+    guess.info.update(kind="saddle_guess", guess=1, tag="0-1", failure=failure)
     _stub(monkeypatch, failed_searches=[guess])
     calc_landscape_search.test_landscape_search((TOY, _toy_model()))
 
     for start in range(len(calc_landscape_search.SEED_OFFSETS)):
         path = _path(out_dir, start, calc_landscape_search.FAILED_SEARCHES_SUFFIX)
         (kept,) = read(path, index=":")
-        assert (kept.info["kind"], kept.info["failure"]) == ("saddle_guess", "steps")
+        assert (kept.info["kind"], kept.info["failure"]) == ("saddle_guess", failure)
         assert (kept.info["molecule"], kept.info["start"]) == (TOY, start)
         assert _path(out_dir, start, FOUND).exists()
 
@@ -2835,6 +2843,104 @@ def test_a_raising_search_writes_a_failure_record_and_no_found_file(
             "raised": True,
         }
     assert not list(out_dir.glob(f"*{FOUND}"))
+
+
+def test_a_saddle_search_that_raised_fails_the_start(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    A saddle search that raised fails its start, though the search carried on.
+
+    The saddle search keeps a guess that raised as a failed one, and the search
+    finishes without it. What that guess would have found is unknown, so the
+    start has no result rather than a missed saddle.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    """
+    guess = Atoms("Ar3", positions=_triangle())
+    guess.info.update(kind="saddle_guess", guess=1, tag="0-1", failure="error")
+    _stub(monkeypatch, failed_searches=[guess])
+    with (
+        pytest.warns(UserWarning, match="saddle search on 0-1 raised"),
+        pytest.raises(RuntimeError, match="raised on 5 of 5 searches"),
+    ):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    record = _failure(out_dir, 0)
+    assert record["raised"] is True
+    assert "saddle search on 0-1 raised" in record["error"]
+    assert not list(out_dir.glob(f"*{FOUND}"))
+
+
+@pytest.mark.parametrize("method", ["function", "gradient", "function_gradient"])
+def test_a_model_error_the_search_carried_on_past_fails_that_start(
+    out_dir: Path, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """
+    An error from the model fails its start, even where the search carried on.
+
+    topsearch skips a connection attempt that raises and finishes the search
+    without it, as the search here does on the first start. The error still
+    reaches the search, and the other starts are unaffected.
+
+    Parameters
+    ----------
+    out_dir
+        The toy model's output directory.
+    monkeypatch
+        Pytest monkeypatch fixture.
+    method
+        The potential's method the search calls.
+    """
+    _stub(monkeypatch)
+    caught: list[Exception] = []
+
+    def search(symbols, start, potential, seed) -> tuple[str, list[Atoms]]:
+        """
+        Pass over an error from the model on the first start, then finish.
+
+        Parameters
+        ----------
+        symbols
+            Chemical symbols.
+        start
+            Starting coordinates.
+        potential
+            Potential to search on.
+        seed
+            Seed for this run.
+
+        Returns
+        -------
+        tuple[str, list[ase.atoms.Atoms]]
+            A stand-in for the network, and no failed guesses.
+        """
+        if seed == calc_landscape_search.SEED_OFFSETS[0]:
+            try:
+                # Beyond FAR, where the toy model raises.
+                getattr(potential, method)(start + FAR + 1)
+            except RuntimeError as exc:
+                caught.append(exc)
+        return "network", []
+
+    monkeypatch.setattr(calc_landscape_search, "_search", search)
+    with (
+        pytest.warns(UserWarning, match="the model failed here"),
+        pytest.raises(RuntimeError, match="raised on 1 of 5 searches"),
+    ):
+        calc_landscape_search.test_landscape_search((TOY, _toy_model()))
+
+    assert len(caught) == 1
+    record = _failure(out_dir, 0)
+    assert record["raised"] is True
+    assert "the model failed here" in record["error"]
+    assert not _path(out_dir, 0, FOUND).exists()
+    assert all(_path(out_dir, start, FOUND).exists() for start in range(1, 5))
 
 
 def test_a_raising_conversion_is_recorded_like_a_raising_search(
@@ -3195,8 +3301,9 @@ def test_a_crash_while_writing_leaves_nothing_at_the_final_path(
         Path(path).write_text("half a frame")
         raise OSError("disk full")
 
-    guesses = [_frame(_chain(), "transition_state", "ts0_1_0")]
-    _stub(monkeypatch, failed_searches=guesses if failed_searches else None)
+    guess = _frame(_chain(), "saddle_guess", "ts0_1_0")
+    guess.info.update(tag="0-1", failure="steps")
+    _stub(monkeypatch, failed_searches=[guess] if failed_searches else None)
     monkeypatch.setattr(calc_landscape_search, "write", crash)
     with pytest.raises(RuntimeError, match="start 0: results not written.*disk full"):
         calc_landscape_search.test_landscape_search((TOY, _toy_model()))

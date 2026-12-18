@@ -544,15 +544,23 @@ The settings are fixed in ``calc_landscape_search.py``:
 
 A search that raises is recorded, the remaining searches run, and then the
 calculation fails, so that ml-peg's run log records the model as failed; the
-next run retries it. So do starts that cannot be read. Every output is written
-whole or not at all, so a run that is stopped part-way can be restarted, and
-repeats only the searches that had not finished: a search that found nothing
-is finished, one that raised is not. A run resumes only searches run under the
-same protocol version and model definition, which it records beside them in
-``search_record.json``. Searches run under any other are cleared first, with
-their checks. Searches without a valid record -- missing, incomplete, or of
-another model -- stop the run rather than be resumed or deleted. The check step
-stops on either, and never clears.
+next run retries it. So do starts that cannot be read. A search that carried on
+past an error counts as raised too: topsearch skips a connection attempt that
+raises, and a saddle search keeps a guess that raised as a failed one, so the
+search could otherwise finish and count what that attempt would have found as
+missed. A saddle search's error may be the model's or Sella's own; either
+counts. An error that recurs on every run fails the start each time, so the
+model stays NaN until its cause is fixed. A saddle search that fails without an
+error -- out of steps or Hessians, collapsed, of the wrong order or with force
+left -- is the model's result. Every output is written whole or not at all, so
+a run that is stopped part-way can be restarted, and repeats only the searches
+that had not finished: a search that found nothing is finished, one that raised
+is not. A run resumes only searches run under the same protocol version and
+model definition, which it records beside them in ``search_record.json``.
+Searches run under any other are cleared first, with their checks. Searches
+without a valid record -- missing, incomplete, or of another model -- stop the
+run rather than be resumed or deleted. The check step stops on either, and
+never clears.
 
 Benchmark speed
 ---------------

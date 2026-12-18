@@ -8,10 +8,12 @@ minima, and how its curvature compares. Nothing here searches for new
 structures -- the companion ``landscape_search`` benchmark asks whether a model
 can find the landscape unaided.
 
-Everything that searches runs in float64, via
-``get_calculator(precision="high")``. That is a requirement, not a
+Every model is requested in float64, via
+``get_calculator(precision="high")``. That matters rather than being a
 preference: the saddle search takes its curvature from finite differences of
-forces, which in float32 are dominated by noise.
+forces, which in float32 are dominated by noise. A backend that cannot run in
+float64 ignores the request and is held to the same criteria at its own
+precision, as the user guide says.
 
 See the Landscapes benchmark documentation for what each test measures and
 why the results are reported as distributions, per molecule.

@@ -13,14 +13,18 @@ is the analysis module's job, which is also where a model inventing structures
 DFT does not have becomes visible.
 
 A start that finishes writes ``<molecule>_start<i>_found.extxyz``, every
-structure it found, and one that fails writes ``<molecule>_start<i>_failed.json``
-saying why: the search found nothing, which is the model's result, or it
-raised, which is no result. One whose results cannot be written leaves neither
-and stops the run, and the model scores NaN until a rerun writes them. A
-success removes the record of an earlier failure only after its own file is in
-place, so a run killed in between can leave both, and the analysis then takes
-the found file. A second step judges each found structure under the same
-model, without moving it, in ``<molecule>_start<i>_checks.npz``. Beside them,
+structure it found, and one that fails writes
+``<molecule>_start<i>_failed.json`` saying why: the search found nothing, which
+is the model's result, or it raised, which is no result. A search that carried
+on past an error counts as raised too: topsearch skips a connection attempt
+that raises, and a saddle search keeps a guess that raised as a failed one, so
+the search can otherwise finish as if that attempt had found nothing. A start
+whose results cannot be written leaves neither and stops the run, and the model
+scores NaN until a rerun writes them. A success removes the record of an
+earlier failure only after its own file is in place, so a run killed in between
+can leave both, and the analysis then takes the found file. A second step
+judges each found structure under the same model, without moving it, in
+``<molecule>_start<i>_checks.npz``. Beside them,
 ``<molecule>_start<i>_failed_saddle_searches.extxyz`` keeps every saddle guess
 that came to nothing, and where Sella left it, for inspection; the analysis
 does not read it.
@@ -262,8 +266,11 @@ class _AseCalculatorPotential(Potential):
     """
     A topsearch potential backed by any ASE calculator.
 
-    The same adapter the stationary points benchmark uses: topsearch supplies
-    the search algorithms, ml-peg supplies the model.
+    The stationary points benchmark's adapter, which keeps its own copy:
+    topsearch supplies the search algorithms, ml-peg supplies the model. This
+    one also notes every error the model raises through it in ``errors``,
+    which ``_search_start`` clears before each start: a search can carry on
+    past one, as topsearch skips a connection attempt that raises.
 
     Parameters
     ----------
@@ -289,6 +296,23 @@ class _AseCalculatorPotential(Potential):
         self.atoms = Atoms(symbols, positions=np.zeros((len(symbols), 3)))
         self.atoms.info.update(charge=CHARGE, spin=SPIN)
         self.atoms.calc = calc
+        self.errors: list[str] = []
+
+    @contextmanager
+    def _noting_errors(self) -> Iterator[None]:
+        """
+        Note any error the model raises in ``errors``, and re-raise it.
+
+        Yields
+        ------
+        None
+            While the model is evaluated.
+        """
+        try:
+            yield
+        except Exception as exc:
+            self.errors.append(_describe(exc))
+            raise
 
     def function(self, position: np.ndarray) -> float:
         """
@@ -304,8 +328,9 @@ class _AseCalculatorPotential(Potential):
         float
             Potential energy in eV.
         """
-        self.atoms.set_positions(position.reshape(-1, 3))
-        return float(self.atoms.get_potential_energy())
+        with self._noting_errors():
+            self.atoms.set_positions(position.reshape(-1, 3))
+            return float(self.atoms.get_potential_energy())
 
     def gradient(self, position: np.ndarray) -> np.ndarray:
         """
@@ -321,8 +346,9 @@ class _AseCalculatorPotential(Potential):
         numpy.ndarray
             Flattened gradient, the negative of the forces.
         """
-        self.atoms.set_positions(position.reshape(-1, 3))
-        return -np.asarray(self.atoms.get_forces(), dtype=float).flatten()
+        with self._noting_errors():
+            self.atoms.set_positions(position.reshape(-1, 3))
+            return -np.asarray(self.atoms.get_forces(), dtype=float).flatten()
 
     def function_gradient(self, position: np.ndarray) -> tuple[float, np.ndarray]:
         """
@@ -338,9 +364,10 @@ class _AseCalculatorPotential(Potential):
         tuple[float, numpy.ndarray]
             Energy in eV and the flattened gradient.
         """
-        self.atoms.set_positions(position.reshape(-1, 3))
-        forces = np.asarray(self.atoms.get_forces(), dtype=float)
-        return float(self.atoms.get_potential_energy()), -forces.flatten()
+        with self._noting_errors():
+            self.atoms.set_positions(position.reshape(-1, 3))
+            forces = np.asarray(self.atoms.get_forces(), dtype=float)
+            return float(self.atoms.get_potential_energy()), -forces.flatten()
 
 
 def _search(
@@ -700,6 +727,41 @@ def _starts(
     return symbols, potential, list(zip(conformers, SEED_OFFSETS, strict=True))
 
 
+def _raise_if_carried_on_past_errors(
+    errors: list[str], failed_searches: list[Atoms]
+) -> None:
+    """
+    Raise if the search carried on past an error, which leaves it no result.
+
+    topsearch skips a connection attempt that raises, and the saddle search
+    keeps a guess that raised as a failed one, so a search can finish after
+    an error. What the attempt would have found is unknown, so the search
+    counts as one that raised rather than as one that found less. The saddle
+    search does not tell the model's errors from Sella's own, so either
+    counts. A saddle search that failed without an error -- out of steps,
+    say -- is the model's result.
+
+    Parameters
+    ----------
+    errors
+        The errors the model raised during the search, described.
+    failed_searches
+        Every saddle guess that came to nothing, as ``_search`` returns them.
+
+    Raises
+    ------
+    RuntimeError
+        If the search carried on past any error.
+    """
+    passed_over = errors + [
+        f"a saddle search on {atoms.info['tag']} raised (see its warning)"
+        for atoms in failed_searches
+        if atoms.info["failure"] == "error"
+    ]
+    if passed_over:
+        raise RuntimeError(f"the search carried on past an error: {passed_over[0]}")
+
+
 def _search_start(
     out_dir: Path,
     molecule: str,
@@ -707,13 +769,14 @@ def _search_start(
     seed: int,
     conformer: Atoms,
     symbols: list[str],
-    potential: Potential,
+    potential: _AseCalculatorPotential,
 ) -> bool:
     """
     Search from one start, and write what it found or why it failed.
 
-    A search or a conversion of its network that raises fails the start, and so
-    does a search that finds nothing at all. A start whose results cannot be
+    A search or a conversion of its network that raises fails the start, as do
+    a search that carried on past an error (``_raise_if_carried_on_past_errors``)
+    and one that finds nothing at all. A start whose results cannot be
     written is not failed but left missing, and the run stops. Both that and a
     success remove any failure record left by an earlier run.
 
@@ -732,7 +795,7 @@ def _search_start(
     symbols
         Chemical symbols.
     potential
-        Potential to search on.
+        Potential to search on, shared by the molecule's starts.
 
     Returns
     -------
@@ -744,10 +807,12 @@ def _search_start(
     RuntimeError
         If the start's results cannot be written.
     """
+    potential.errors.clear()
     try:
         network, failed_searches = _search(
             symbols, conformer.get_positions().flatten(), potential, seed
         )
+        _raise_if_carried_on_past_errors(potential.errors, failed_searches)
         frames = _frames(network, symbols, molecule, seed)
         for atoms in frames + failed_searches:
             atoms.info["start"] = start
