@@ -1,0 +1,9 @@
+ul.benchmark-contributors {
+  columns: 13rem;
+  list-style: none;
+  padding-left: 0;
+}
+
+.benchmark-contributors li {
+  break-inside: avoid;
+}
