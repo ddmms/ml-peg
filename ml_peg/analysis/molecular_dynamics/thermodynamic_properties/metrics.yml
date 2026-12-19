@@ -5,6 +5,7 @@ metrics:
     unit: g/L
     tooltip: "Mean absolute error in liquid density"
     level_of_theory: Experimental
+    weight: 1
 
   density_MAZE:
     good: 0.8
@@ -20,6 +21,7 @@ metrics:
     unit: kJ/mol
     tooltip: "Mean absolute error in evaporation enthalpy"
     level_of_theory: Experimental
+    weight: 1
 
   evaporation_enthalpy_MAZE:
     good: 0.8
@@ -35,6 +37,7 @@ metrics:
     unit: 1/GPa
     tooltip: "Mean absolute error in isothermal compressibility"
     level_of_theory: Experimental
+    weight: 1
 
   compressibility_MAZE:
     good: 0.8
@@ -50,6 +53,7 @@ metrics:
     unit: 1e-3/K
     tooltip: "Mean absolute error in thermal expansion coefficient"
     level_of_theory: Experimental
+    weight: 1
 
   alpha_MAZE:
     good: 0.8
@@ -65,3 +69,4 @@ metrics:
     unit: "%"
     tooltip: "Percentage of attempted systems for which both liquid and gas simulations completed successfully"
     level_of_theory: Reference-free
+    weight: 1
