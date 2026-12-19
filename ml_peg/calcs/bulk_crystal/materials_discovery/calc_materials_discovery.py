@@ -7,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 from shutil import copyfile
 from typing import Any
+from uuid import uuid4
 from warnings import warn
 
 from ase import Atoms
@@ -112,7 +113,14 @@ def stage_pbe_relaxed(structures: list[Atoms]) -> None:
         raise ValueError("The relaxed structures do not match the benchmark sample")
     reference_dir = OUT_PATH / "references"
     reference_dir.mkdir(parents=True, exist_ok=True)
-    copyfile(path, reference_dir / "pbe_relaxed.extxyz")
+    # Every model's run stages this file, so a failed or concurrent copy must not
+    # leave a partial one where the analysis and other runs read it
+    partial_path = reference_dir / f".pbe_relaxed-{uuid4().hex}.extxyz"
+    try:
+        copyfile(path, partial_path)
+        partial_path.replace(reference_dir / "pbe_relaxed.extxyz")
+    finally:
+        partial_path.unlink(missing_ok=True)
 
 
 def relax(atoms: Atoms) -> bool:

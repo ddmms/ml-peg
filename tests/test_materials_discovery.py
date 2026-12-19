@@ -154,7 +154,7 @@ def test_geo_opt_metrics() -> None:
 
 
 def test_stage_pbe_relaxed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The relaxed structures must be the sample, in sample order."""
+    """The relaxed structures must be the sample, and are staged in one step."""
     monkeypatch.setattr(calc, "OUT_PATH", tmp_path / "outputs")
     staged = tmp_path / "outputs" / "references" / "pbe_relaxed.extxyz"
     structures = []
@@ -172,6 +172,19 @@ def test_stage_pbe_relaxed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     calc.stage_pbe_relaxed(swapped)
     assert archives == [prepare_inputs.RELAXED_ARCHIVE_NAME]
     assert staged.read_bytes() == (tmp_path / "relaxed.extxyz").read_bytes()
+
+    def failing_copy(source: Path, target: Path) -> None:
+        """Write part of the file, then fail."""
+        target.write_bytes(source.read_bytes()[:10])
+        raise OSError("disk full")
+
+    # A failed copy keeps the staged file and leaves no partial one behind
+    with monkeypatch.context() as patch:
+        patch.setattr(calc, "copyfile", failing_copy)
+        with pytest.raises(OSError, match="disk full"):
+            calc.stage_pbe_relaxed(swapped)
+    assert staged.read_bytes() == (tmp_path / "relaxed.extxyz").read_bytes()
+    assert list(staged.parent.iterdir()) == [staged]
     staged.unlink()
     other = structures[1].copy()
     other.symbols[0] = "K"
