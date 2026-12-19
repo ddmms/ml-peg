@@ -162,7 +162,7 @@ def lattice_constants_exp() -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_consts_dft.json",
     title="Lattice constants",
-    x_label="PBE-D3(BJ) lattice constant / Å",
+    x_label="PBE-D3 lattice constant / Å",
     y_label="Predicted lattice constant / Å",
     hoverdata={
         "Formula": INFO["name"],
@@ -292,7 +292,7 @@ def metrics(
     """
     return {
         "MAE (Experimental)": lattice_constant_exp_errors,
-        "MAE (PBE-D3(BJ))": lattice_constant_dft_errors,
+        "MAE (PBE-D3)": lattice_constant_dft_errors,
     }
 
 
