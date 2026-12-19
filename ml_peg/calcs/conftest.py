@@ -236,6 +236,9 @@ def already_completed(item: Item) -> bool:
     Results are looked for in ``OUT_PATH/<model>``, or in each directory listed in
     the calculation module's ``RESULT_PATHS``, if it writes them elsewhere.
     """
+    # Some benchmarks check individual outputs inside a single model test.
+    if getattr(item.module, "RESUME_BY_OUTPUT", False):
+        return False
     target = _target(item)
     if target is None:
         return False
