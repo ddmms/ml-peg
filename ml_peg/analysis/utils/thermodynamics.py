@@ -70,6 +70,9 @@ def volume(
     return block_estimate(values, block_size=block_size)
 
 
+# Currently unused by the benchmark, as it only accounts for the
+# classical contribution to cp. Retained for future extensions,
+# with dedicated unit tests.
 def heat_capacity_cp(
     pot_energy,
     kin_energy,
