@@ -13,7 +13,10 @@ from ml_peg.app.base_app import BaseApp
 from ml_peg.app.surfaces.copper_water_interface.app_copper_water_interface import (
     render_subplot_component,
 )
-from ml_peg.app.utils.build_callbacks import plot_from_table_cell
+from ml_peg.app.utils.build_callbacks import (
+    plot_from_table_cell,
+    plot_with_download_controls,
+)
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -55,12 +58,13 @@ class MetalWaterInterfacesApp(BaseApp):
                 for metric_key, figure_data in model_data.get("figures", {}).items():
                     # The comparison sits inside the cell's plot, so selecting
                     # another cell replaces it rather than leaving it behind
+                    graph = dcc.Graph(
+                        id=f"{BENCHMARK_NAME}-figure-bar-{model_name}",
+                        figure=figure_data,
+                    )
                     cell_plots.setdefault(model_name, {})[metric_key] = Div(
                         [
-                            dcc.Graph(
-                                id=f"{BENCHMARK_NAME}-figure-bar-{model_name}",
-                                figure=figure_data,
-                            ),
+                            plot_with_download_controls(graph),
                             Div(id=f"{COMPARISON_ID}-{model_name}"),
                         ]
                     )

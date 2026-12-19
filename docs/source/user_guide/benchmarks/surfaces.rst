@@ -587,11 +587,13 @@ corresponds to perfect agreement. Each is the mean score over all curves of that
 and all five systems, so a model whose MD fails on any system scores NaN for both. A
 run fails if its MD raises, if its final positions are not finite, or if its atoms
 spread over more than the cell height along z (atoms escaping across the vacuum). A run
-counts as complete only if its run log records it as completed and its trajectory holds
-every production step. A model with any run that is missing, still running, stale or
-could not start (for example, its calculator could not be set up) is left blank rather
-than scored. The mock calculation runs no MD: it stages the reference files, and the
-analysis skips until it has completed.
+counts as complete only if its run log records it as completed, or it has no run log
+(results from before run logging) and no failure marker, and its trajectory holds every
+stored production step (one frame every 10 steps, including the first). A model with
+any run that is missing, still running, stale or could not start (for example, its
+calculator could not be set up) is left blank rather than scored. The mock calculation
+runs no MD: it stages the reference files, and the analysis skips until it has
+completed.
 
 1. Density score
 

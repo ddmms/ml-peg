@@ -67,6 +67,10 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
     model_name, model = mlip
     write_dir = OUT_PATH / system / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
+    # Exists only while MD runs, so a failure before MD (including setup) is never
+    # mistaken for failed MD, even after an earlier attempt failed
+    failed_marker = write_dir / "md-failed"
+    failed_marker.unlink(missing_ok=True)
 
     data_dir = (
         download_s3_data(
@@ -81,11 +85,7 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
         stage_reference_data(data_dir, write_dir, REFERENCE_FILES)
         return
 
-    # A calculator that cannot be set up raises before the marker exists, so the
-    # analysis can tell it apart from MD that failed
     calc = model.add_d3_calculator(model.get_calculator(precision="low"))
-    failed_marker = write_dir / "md-failed"
-    failed_marker.touch()
 
     # Standard H mass (1.008 u), as the reference POMASS was not deposited
     start_config = read(data_dir / "init.xyz")
@@ -118,6 +118,7 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
     )
 
     # A failure raises, so the run log records it; the marker stays for the analysis
+    failed_marker.touch()
     md.run()
     # Langevin keeps stepping through an explosion, so check the final frame:
     # NaN persists, and atoms that crossed the vacuum keep moving away.

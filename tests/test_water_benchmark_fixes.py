@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ase import Atoms
 import numpy as np
 import pytest
@@ -227,6 +229,9 @@ def test_metal_water_failed_md_raises_then_retries(tmp_path, monkeypatch):
 
     broken = Mock()
     broken.get_calculator.side_effect = ValueError("no weights")
+    # A marker left by an earlier failed MD must not survive a setup error
+    (tmp_path / "Pt111" / "broken").mkdir()
+    (tmp_path / "Pt111" / "broken" / "md-failed").touch()
     with pytest.raises(ValueError, match="no weights"):
         calc.test_metal_water_interfaces(("broken", broken), "Pt111")
     assert not (tmp_path / "Pt111" / "broken" / "md-failed").exists()
@@ -234,6 +239,54 @@ def test_metal_water_failed_md_raises_then_retries(tmp_path, monkeypatch):
     calc.test_metal_water_interfaces(("mock", Mock()), "Pt111")
     staged.assert_called_once()
     assert dynamics.run.call_count == 2
+
+    # Setup failing after the calculator, before MD starts, leaves no marker either
+    monkeypatch.setattr(calc, "NVT", Mock(side_effect=OSError("bad restart")))
+    with pytest.raises(OSError, match="bad restart"):
+        calc.test_metal_water_interfaces(("late", Mock()), "Pt111")
+    assert not (tmp_path / "Pt111" / "late" / "md-failed").exists()
+
+
+@pytest.mark.parametrize("bad", ["nan", "escaped"])
+def test_metal_water_unphysical_md_raises(bad, tmp_path, monkeypatch):
+    """MD ending with non-finite or escaped atoms raises and keeps its marker."""
+    from unittest.mock import Mock
+
+    from ml_peg.calcs.surfaces.metal_water_interfaces import (
+        calc_metal_water_interfaces as calc,
+    )
+
+    atoms = Atoms("CuOH", cell=[10, 10, 10], info={"fix_indices": [0]})
+    final = atoms.copy()
+    final.positions[2, 2] = np.nan if bad == "nan" else 25.0
+    monkeypatch.setattr(calc, "OUT_PATH", tmp_path)
+    monkeypatch.setattr(calc, "download_s3_data", lambda **kwargs: tmp_path)
+    monkeypatch.setattr(calc, "read", lambda path: atoms.copy())
+    monkeypatch.setattr(calc, "NVT", lambda **kwargs: Mock(struct=final))
+    with pytest.raises(RuntimeError, match="non-finite positions or atoms left"):
+        calc.test_metal_water_interfaces(("model", Mock()), "Pt111")
+    assert (tmp_path / "Pt111" / "model" / "md-failed").exists()
+
+
+def test_staging_failure_keeps_existing_reference(tmp_path, monkeypatch):
+    """A failed copy leaves the staged reference unchanged and no temporary file."""
+    from ml_peg.calcs.utils import water_md
+
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "ref.pkl").write_bytes(b"new")
+    (destination / "ref.pkl").write_bytes(b"old")
+
+    def broken_copy(src, dst):
+        Path(dst).write_bytes(b"ne")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(water_md.shutil, "copy", broken_copy)
+    with pytest.raises(OSError, match="disk full"):
+        water_md.stage_reference_data(source, destination, ["ref.pkl"])
+    assert [path.name for path in destination.iterdir()] == ["ref.pkl"]
+    assert (destination / "ref.pkl").read_bytes() == b"old"
 
 
 def test_metal_water_run_statuses(tmp_path, monkeypatch):
@@ -245,9 +298,12 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
     states = {
         "ok": {"A": "completed", "B": "missing"},
         "dup": {"A": "completed", "B": "completed"},
+        "trunc": {"A": "completed", "B": "completed"},
         "boom": {"A": "completed", "B": "failed"},
         "nocalc": {"A": "completed", "B": "failed"},
         "running": {"A": "completed", "B": "incomplete"},
+        "legacy": {"A": "completed", "B": "missing"},
+        "mixed": {"A": "failed", "B": "stale"},
     }
     monkeypatch.setattr(analysis, "MODELS", list(states))
     monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
@@ -263,27 +319,39 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
             (model_dir / "md-failed").touch()
 
     for model in states:
-        write("A", model, [0, 10, 20])
+        write("A", model, [0, 10, 20], failed=model == "mixed")
     write("B", "ok", [0, 10, 20])
     write("B", "dup", [0, 10, 0])
+    write("B", "trunc", [0, 10, 20])
+    with (tmp_path / "B" / "trunc" / "md-traj.extxyz").open("rb+") as traj:
+        traj.truncate(traj.seek(0, 2) - len(b"H 0 0 0\n"))
     write("B", "boom", [0, 10], failed=True)
     write("B", "running", [0], failed=True)
+    write("B", "legacy", [0], failed=True)
+    write("B", "mixed", [0, 10, 20])
 
     with pytest.warns(UserWarning, match="boom on B failed"):
         statuses = analysis.run_statuses()
     assert {model: status["B"] for model, status in statuses.items()} == {
         "ok": "stable",
         "dup": "unavailable",
+        "trunc": "unavailable",
         "boom": "unstable",
         "nocalc": "unavailable",
         "running": "unavailable",
+        "legacy": "unavailable",
+        "mixed": "unavailable",
     }
+    assert statuses["mixed"]["A"] == "unstable"
     assert analysis.stable_runs(statuses) == {
         "ok": 100.0,
         "dup": None,
+        "trunc": None,
         "boom": 50.0,
         "nocalc": None,
         "running": None,
+        "legacy": None,
+        "mixed": None,
     }
     curve = {"O": (np.arange(3.0), np.ones(3))}
     merged = analysis.merge_systems(
@@ -295,6 +363,25 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
     assert set(merged["ok"]) == {"A O", "B O"}
     assert merged["boom"] == md.FAILED
     assert merged["dup"] is None
+
+
+def test_metal_water_case_states_read_system_from_log(monkeypatch):
+    """Each logged case is matched to its surface through its parameters."""
+    from ml_peg.analysis.surfaces.metal_water_interfaces import (
+        analyse_metal_water_interfaces as analysis,
+    )
+
+    cases = {
+        "a": {"params": {"system": "Pt111"}, "status": "completed"},
+        "b": {"params": {"system": "Rh111"}, "status": "failed"},
+        "c": {"params": {}, "status": "completed"},
+    }
+    monkeypatch.setattr(analysis, "read_cases", lambda path, model: cases)
+    monkeypatch.setattr(analysis, "case_state", lambda run: run["status"])
+    states = analysis.case_states("model")
+    assert states["Pt111"] == "completed"
+    assert states["Rh111"] == "failed"
+    assert states["Ag111"] == "missing"
 
 
 def test_metal_water_references_checked_before_loading(tmp_path, monkeypatch):

@@ -143,19 +143,26 @@ def production_steps(trajectory: Path) -> list[int]:
     Returns
     -------
     list[int]
-        Step of each frame, in file order.
+        Step of each frame, in file order, or empty if any frame is incomplete.
     """
-    steps = re.findall(rb" step=(\d+)\s", trajectory.read_bytes())
-    return [int(step) for step in steps]
+    data = trajectory.read_bytes()
+    steps = [int(step) for step in re.findall(rb" step=(\d+)\s", data)]
+    try:
+        lines_per_frame = int(data.split(b"\n", 1)[0]) + 2
+    except ValueError:
+        return []
+    # Every frame must be whole, so a truncated last frame cannot pass
+    return steps if data.count(b"\n") == len(steps) * lines_per_frame else []
 
 
 def run_statuses() -> dict[str, dict[str, str]]:
     """
     Classify each model's MD on each surface from its run log and outputs.
 
-    A failed run is unstable only if its MD started (``md-failed`` exists). A
-    completed run is stable only if its trajectory holds every production step.
-    Results from before run logging are judged by their files alone.
+    A run is unstable only if it is logged as failed and its MD started
+    (``md-failed`` exists). A run is stable if it is logged as completed, or has no
+    log (results from before run logging) and no marker, and its trajectory holds
+    every production step. Anything else is unavailable.
 
     Returns
     -------
@@ -169,7 +176,7 @@ def run_statuses() -> dict[str, dict[str, str]]:
             model_dir = CALC_PATH / system / model
             trajectory = model_dir / "md-traj.extxyz"
             started = (model_dir / "md-failed").exists()
-            if started and state in ("failed", "missing"):
+            if started and state == "failed":
                 status = UNSTABLE
             elif (
                 not started
@@ -520,7 +527,7 @@ def build_density_interactive_data(
         xlabel="z from surface (Å)",
         errors_fn=aml.compute_all_errors,
         ref_key=lambda m: "ref",
-        xlim=[0, 35],
+        xlim=[-2, 35],
     )
 
 

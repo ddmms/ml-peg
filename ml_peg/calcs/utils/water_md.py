@@ -46,8 +46,12 @@ def stage_reference_data(
         # interrupted copy nor a concurrent one replaces a good file
         handle, partial = tempfile.mkstemp(prefix=f".{name}.", dir=destination)
         os.close(handle)
-        shutil.copyfile(source / name, partial)
-        Path(partial).replace(destination / name)
+        try:
+            # Copies the mode too, as the temporary file is created owner-only
+            shutil.copy(source / name, partial)
+            Path(partial).replace(destination / name)
+        finally:
+            Path(partial).unlink(missing_ok=True)
 
 
 def _trajectory_end(path: Path, step: int, atom_count: int) -> int:
