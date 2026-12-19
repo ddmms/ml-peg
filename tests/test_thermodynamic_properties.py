@@ -27,9 +27,11 @@ from ml_peg.analysis.utils.thermodynamics import (
     isothermal_compressibility,
     thermal_expansion,
 )
-from ml_peg.calcs.molecular_dynamics.thermodynamic_properties.calc_properties import (
-    log_md,
+from ml_peg.calcs.molecular_dynamics.thermodynamic_properties import (
+    calc_thermodynamic_properties,
 )
+
+log_md = calc_thermodynamic_properties.log_md
 
 # Statistical/thermodynamic estimator tests
 
@@ -556,7 +558,7 @@ def test_precomputed_completion_rate(tmp_path, monkeypatch):
 def test_continue_after_md_failure(tmp_path, monkeypatch):
     """Continue running subsequent systems after an MD failure."""
     from ml_peg.calcs.molecular_dynamics.thermodynamic_properties import (
-        calc_properties as calc,
+        calc_thermodynamic_properties as calc,
     )
 
     xyz_path = tmp_path / "equilibrated_structures_xyz"
