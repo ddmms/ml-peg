@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 import importlib
+import json
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -24,10 +25,15 @@ from ml_peg.calcs.physicality.stress_consistency import (
     calc_stress_consistency as calc_module,
 )
 from ml_peg.calcs.physicality.stress_consistency.calc_stress_consistency import (
-    STRUCTURES,
     evaluate,
-    prepared,
     strained_structures,
+)
+from ml_peg.calcs.physicality.stress_consistency.generate_water_boxes import (
+    N_WATER_BOXES,
+    S3_FILENAME,
+    STRUCTURE_NAMES,
+    prepared,
+    water_boxes,
 )
 from ml_peg.calcs.utils.run_log import end_run, start_run
 from ml_peg.models.mock import MockErrorCalculator
@@ -244,8 +250,37 @@ def calc_outputs_path(tmp_path: Path) -> Path:
     return tmp_path / "calcs" / "physicality" / "stress_consistency" / "outputs"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def stored_boxes(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[dict[str, Atoms]]:
+    """
+    Stand in for the S3 download of the water boxes with a local file.
+
+    The boxes are packed locally, so may differ from the stored ones across
+    packmol versions, which no test depends on.
+
+    Parameters
+    ----------
+    tmp_path_factory
+        Pytest temporary path factory.
+
+    Yields
+    ------
+    dict[str, Atoms]
+        Water boxes keyed by name, as the calculation loads them.
+    """
+    root = tmp_path_factory.mktemp("stored_boxes")
+    write(root / S3_FILENAME, water_boxes())
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(calc_module, "download_s3_data", lambda key, filename: root)
+        yield calc_module.load_structures()
+
+
 @pytest.fixture(scope="module")
-def outputs_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def outputs_root(
+    tmp_path_factory: pytest.TempPathFactory, stored_boxes: dict[str, Atoms]
+) -> Path:
     """
     Run the benchmark calculation once for every toy model.
 
@@ -253,6 +288,8 @@ def outputs_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     ----------
     tmp_path_factory
         Pytest temporary path factory.
+    stored_boxes
+        Water boxes the calculation evaluates.
 
     Returns
     -------
@@ -313,27 +350,35 @@ def test_prepared_is_deterministic_and_generic():
     assert not np.any(np.isclose(first.cell.angles(), 90.0))
 
 
-def test_structures_are_periodic_with_stress():
+def test_stored_water_boxes_are_named_and_triclinic(stored_boxes):
+    """Test the stored boxes are the six prepared boxes of 81 atoms."""
+    assert sorted(stored_boxes) == [f"water_box_{i}" for i in range(N_WATER_BOXES)]
+    for name, struct in stored_boxes.items():
+        assert len(struct) == 81, name
+        assert not np.any(np.isclose(struct.cell.angles(), 90.0)), name
+
+
+def test_structures_are_periodic_with_stress(stored_boxes):
     """Test every structure is periodic and carries a sizeable stress."""
-    for name, struct in STRUCTURES.items():
+    for name, struct in stored_boxes.items():
         assert struct.pbc.all(), name
         struct = struct.copy()
         struct.calc = exact_pair_potential()
         assert np.abs(struct.get_stress()).max() > 1e-4, name
 
 
-def test_strained_structures_cover_every_finite_difference():
+def test_strained_structures_cover_every_finite_difference(stored_boxes):
     """Test four distinct strained frames per Voigt component."""
-    frames = strained_structures(STRUCTURES["water_box_0"])
+    frames = strained_structures(stored_boxes["water_box_0"])
     keys = {(f.info["component"], f.info["step"]) for f in frames}
     assert len(frames) == 24
     assert len(keys) == len(frames)
     assert 0 not in {step for _, step in keys}
 
 
-def test_evaluate_failure_stores_nan():
+def test_evaluate_failure_stores_nan(stored_boxes):
     """Test a failed evaluation warns and stores NaN energy and stress."""
-    struct = STRUCTURES["water_box_0"].copy()
+    struct = stored_boxes["water_box_0"].copy()
     with pytest.warns(RuntimeWarning):
         result = evaluate(MockErrorCalculator(), struct, "mock_error", "water_box_0")
     assert np.isnan(result.info["energy"])
@@ -352,65 +397,75 @@ def test_stress_roundtrips_through_output_file(outputs_root):
         assert np.allclose(frame.get_stress(), expected, rtol=1e-6, atol=1e-10)
 
 
-def test_consistent_model_has_vanishing_deviations(analysis_module):
+def test_consistent_model_has_vanishing_deviations(analysis_module, stored_boxes):
     """Test an exactly conservative model passes both identities."""
-    for struct_name in STRUCTURES:
-        deviations = analysis_module.get_deviations("mock", struct_name)
+    for struct_name in stored_boxes:
+        deviations = analysis_module.get_deviations(
+            "mock", struct_name, stored_boxes[struct_name]
+        )
         assert deviations is not None
         for metric_name, value in deviations.by_metric().items():
             assert value < CONSISTENT_TOLERANCE, (struct_name, metric_name)
 
 
-def test_scaled_stress_fails_only_stress_energy(analysis_module):
+def test_scaled_stress_fails_only_stress_energy(analysis_module, stored_boxes):
     """Test a 10% scaled stress breaks stress-energy but keeps strain symmetry."""
-    for struct_name in STRUCTURES:
-        deviations = analysis_module.get_deviations("scaled_stress", struct_name)
+    for struct_name in stored_boxes:
+        deviations = analysis_module.get_deviations(
+            "scaled_stress", struct_name, stored_boxes[struct_name]
+        )
         assert deviations.stress_energy == pytest.approx(0.1, rel=1e-3)
         assert deviations.strain_strain < CONSISTENT_TOLERANCE
 
 
-def test_asymmetric_stress_breaks_strain_strain_symmetry(analysis_module):
+def test_asymmetric_stress_breaks_strain_strain_symmetry(analysis_module, stored_boxes):
     """Test a non-integrable stress coupling gives an asymmetric strain block."""
-    for struct_name in STRUCTURES:
-        deviations = analysis_module.get_deviations("asymmetric_stress", struct_name)
+    for struct_name in stored_boxes:
+        deviations = analysis_module.get_deviations(
+            "asymmetric_stress", struct_name, stored_boxes[struct_name]
+        )
         assert deviations.strain_strain > 1e-3
 
 
-def test_model_without_stress_is_not_scored(analysis_module):
+def test_model_without_stress_is_not_scored(analysis_module, stored_boxes):
     """Test a model without stress gives NaN deviations and no score."""
-    deviations = analysis_module.get_deviations("no_stress", "water_box_0")
+    deviations = analysis_module.get_deviations(
+        "no_stress", "water_box_0", stored_boxes["water_box_0"]
+    )
     assert np.isnan(deviations.stress_energy)
-    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    per_structure = analysis_module.deviations_by_structure.__wrapped__(stored_boxes)
     scores = analysis_module.stress_metrics.__wrapped__(per_structure)
     for metric in scores.values():
         assert metric["no_stress"] is None
         assert metric["mock"] < CONSISTENT_TOLERANCE
 
 
-def test_missing_model_gives_no_scores(analysis_module, monkeypatch):
+def test_missing_model_gives_no_scores(analysis_module, monkeypatch, stored_boxes):
     """Test a model with no outputs is given None for every metric."""
     monkeypatch.setattr(analysis_module, "MODELS", ["mock", "missing_model"])
-    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    per_structure = analysis_module.deviations_by_structure.__wrapped__(stored_boxes)
     scores = analysis_module.stress_metrics.__wrapped__(per_structure)
     for metric in scores.values():
         assert metric.get("missing_model") is None
 
 
-def test_unreadable_file_gives_nan(analysis_module, outputs_root):
+def test_unreadable_file_gives_nan(analysis_module, outputs_root, stored_boxes):
     """Test an unreadable output file gives a failed (NaN) datum, not an error."""
     bad_path = calc_outputs_path(outputs_root) / "mock" / "truncated.xyz"
     bad_path.write_text("3\nnot a valid extxyz comment line\nH 0.0\n")
     try:
         with pytest.warns(RuntimeWarning):
-            deviations = analysis_module.get_deviations("mock", "truncated")
+            deviations = analysis_module.get_deviations(
+                "mock", "truncated", stored_boxes["water_box_0"]
+            )
     finally:
         bad_path.unlink()
     assert np.isnan(deviations.stress_energy)
 
 
-def test_analysis_writes_table(analysis_module, tmp_path):
+def test_analysis_writes_table(analysis_module, tmp_path, stored_boxes):
     """Test the full analysis writes the metrics table and per-model plots."""
-    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    per_structure = analysis_module.deviations_by_structure.__wrapped__(stored_boxes)
     scores = analysis_module.stress_metrics.__wrapped__(per_structure)
     analysis_module.metrics.__wrapped__(scores)
     analysis_module.structure_breakdown.__wrapped__(per_structure)
@@ -419,9 +474,9 @@ def test_analysis_writes_table(analysis_module, tmp_path):
     assert (data_path / "mock_deviations_by_structure.json").exists()
 
 
-def test_water_boxes_hold_intact_molecules():
+def test_water_boxes_hold_intact_molecules(stored_boxes):
     """Test every water box splits into 27 whole H2O molecules at bond length."""
-    for name, struct in STRUCTURES.items():
+    for name, struct in stored_boxes.items():
         first, second = neighbor_list("ij", struct, 1.45)
         bonds = coo_matrix(
             (np.ones(len(first)), (first, second)), shape=(len(struct),) * 2
@@ -457,7 +512,7 @@ def copy_model_outputs(
     """
     calc_path = calc_outputs_path(outputs_root)
     (calc_path / target).mkdir(exist_ok=True)
-    for struct_name in STRUCTURES:
+    for struct_name in STRUCTURE_NAMES:
         frames = read(calc_path / source / f"{struct_name}.xyz", index=":")
         if modify is not None:
             frames = modify(struct_name, frames)
@@ -467,7 +522,7 @@ def copy_model_outputs(
 
 @pytest.mark.parametrize("final_status", ["failed", None])
 def test_failed_or_interrupted_rerun_is_not_scored(
-    analysis_module, outputs_root, monkeypatch, final_status
+    analysis_module, outputs_root, monkeypatch, final_status, stored_boxes
 ):
     """Test a rerun that failed or was interrupted hides the earlier outputs."""
     model_name = f"rerun_{final_status or 'interrupted'}"
@@ -477,7 +532,7 @@ def test_failed_or_interrupted_rerun_is_not_scored(
         end_run(*run, final_status)
     monkeypatch.setattr(analysis_module, "MODELS", ["mock", model_name])
 
-    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    per_structure = analysis_module.deviations_by_structure.__wrapped__(stored_boxes)
     scores = analysis_module.stress_metrics.__wrapped__(per_structure)
 
     assert model_name not in per_structure
@@ -487,7 +542,7 @@ def test_failed_or_interrupted_rerun_is_not_scored(
 
 
 def test_single_nan_stress_component_blanks_both_metrics(
-    analysis_module, outputs_root, monkeypatch
+    analysis_module, outputs_root, monkeypatch, stored_boxes
 ):
     """Test one non-finite stress component leaves the model unscored."""
 
@@ -504,11 +559,13 @@ def test_single_nan_stress_component_blanks_both_metrics(
     copy_model_outputs(outputs_root, "mock", "nan_stress", poison_one_frame)
     monkeypatch.setattr(analysis_module, "MODELS", ["mock", "nan_stress"])
 
-    deviations = analysis_module.get_deviations("nan_stress", "water_box_0")
+    deviations = analysis_module.get_deviations(
+        "nan_stress", "water_box_0", stored_boxes["water_box_0"]
+    )
     assert np.isnan(deviations.stress_energy)
     assert np.isnan(deviations.strain_strain)
 
-    per_structure = analysis_module.deviations_by_structure.__wrapped__()
+    per_structure = analysis_module.deviations_by_structure.__wrapped__(stored_boxes)
     scores = analysis_module.stress_metrics.__wrapped__(per_structure)
     for metric in scores.values():
         assert metric["nan_stress"] is None
@@ -529,3 +586,64 @@ def test_constant_energy_zero_stress_model_scores_zero(analysis_module, outputs_
     thresholds = analysis_module.DEFAULT_THRESHOLDS
     for metric_name, value in deviations.by_metric().items():
         assert value >= thresholds[metric_name]["bad"]
+
+
+def test_outputs_of_different_structure_are_not_scored(
+    analysis_module, outputs_root, monkeypatch, stored_boxes
+):
+    """Test outputs of another box geometry, as from another packmol, are blanked."""
+
+    def shift_atom(struct_name: str, frames: list[Atoms]) -> list[Atoms]:
+        if struct_name == "water_box_0":
+            for frame in frames:
+                frame.positions[0] += 0.1
+        return frames
+
+    copy_model_outputs(outputs_root, "mock", "other_box", shift_atom)
+    monkeypatch.setattr(analysis_module, "MODELS", ["mock", "other_box"])
+
+    with pytest.warns(RuntimeWarning, match="different structure"):
+        deviations = analysis_module.get_deviations(
+            "other_box", "water_box_0", stored_boxes["water_box_0"]
+        )
+    assert np.isnan(deviations.stress_energy)
+    assert np.isnan(deviations.strain_strain)
+
+    with pytest.warns(RuntimeWarning, match="different structure"):
+        per_structure = analysis_module.deviations_by_structure.__wrapped__(
+            stored_boxes
+        )
+    scores = analysis_module.stress_metrics.__wrapped__(per_structure)
+    for metric in scores.values():
+        assert metric["other_box"] is None
+        assert metric["mock"] < CONSISTENT_TOLERANCE
+
+
+def test_structure_files_are_written_from_stored_boxes(
+    analysis_module, tmp_path, stored_boxes
+):
+    """Test the app structures and elements come from the stored boxes."""
+    analysis_module.structure_files.__wrapped__(stored_boxes)
+
+    data_path = tmp_path / "app" / "data" / "physicality" / "stress_consistency"
+    for name, struct in stored_boxes.items():
+        written = read(data_path / "structures" / f"{name}.xyz")
+        assert np.allclose(written.positions, struct.positions)
+        assert np.allclose(written.cell[:], struct.cell[:])
+    info = json.loads((data_path / "info.json").read_text())
+    assert info["elements"] == [["H", "O"]] * N_WATER_BOXES
+
+
+@pytest.mark.parametrize(
+    ("shift", "matches"), [(5e-6, True), (5e-5, False), (0.1, False)]
+)
+def test_geometry_check_uses_absolute_tolerance(
+    analysis_module, stored_boxes, shift, matches
+):
+    """Test a position shift above the absolute tolerance is rejected anywhere."""
+    struct = stored_boxes["water_box_0"]
+    frame = struct.copy()
+    # The atom furthest from the origin, where a relative tolerance would be loosest
+    furthest = int(np.argmax(np.abs(frame.positions).max(axis=1)))
+    frame.positions[furthest] += shift
+    assert analysis_module.matches_structure(frame, struct) is matches

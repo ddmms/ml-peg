@@ -22,13 +22,18 @@ from typing import Any
 from warnings import warn
 
 from ase import Atoms
-from ase.io import write
-import molify
+from ase.io import read, write
 import numpy as np
 import pytest
 from tqdm import tqdm
 
+from ml_peg.calcs.physicality.stress_consistency.generate_water_boxes import (
+    S3_FILENAME,
+    S3_KEY,
+    STRUCTURE_NAMES,
+)
 from ml_peg.calcs.utils.strain import strained, voigt_strain_matrix
+from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
@@ -37,7 +42,7 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 # Central-difference strain step (dimensionless; engineering shear strain for the
 # shear components). It balances round-off against truncation: for MACE-MPA-0 the
@@ -50,71 +55,31 @@ STRAIN_STEP = 3e-3
 # of the step, applied to value(+k step) - value(-k step).
 STRAIN_STENCIL = {1: 2 / 3, 2: -1 / 12}
 
-# Every structure is deformed by a fixed, seeded, generic strain and its atoms
-# are rattled. The strain gives a sizeable stress, so the relative stress
-# residual is well defined, and the rattle breaks the site symmetries. The
-# generic strain also makes every cell triclinic, exercising neighbour-list
-# construction in skewed cells, as in variable-cell relaxations.
-PRESTRAIN_MAGNITUDE = 0.02
-RATTLE_STDEV = 0.03
-SEED = 42
 
-
-def prepared(struct: Atoms, seed: int) -> Atoms:
+def load_structures() -> dict[str, Atoms]:
     """
-    Get a generically strained and rattled copy of a periodic structure.
+    Get the strained, rattled water boxes, downloading them if not cached.
 
-    Parameters
-    ----------
-    struct
-        Periodic structure to prepare. Not modified.
-    seed
-        Seed of the random strain and rattle, so every model sees the identical
-        structure.
+    Water is within the training domain of models for molecules and for materials
+    alike, so every model is tested on chemistry it was trained on. The boxes are
+    stored rather than packed at run time, since packmol places molecules
+    differently across versions even with the same seed (see
+    generate_water_boxes).
 
     Returns
     -------
-    Atoms
-        Prepared copy of `struct`.
+    dict[str, Atoms]
+        Water boxes keyed by name, in the order of `STRUCTURE_NAMES`.
     """
-    rng = np.random.default_rng(seed)
-    random_matrix = rng.uniform(-1.0, 1.0, size=(3, 3))
-    prestrain = PRESTRAIN_MAGNITUDE * (random_matrix + random_matrix.T) / 2
-    struct = strained(struct, prestrain)
-    struct.rattle(stdev=RATTLE_STDEV, seed=seed)
-    return struct
-
-
-def water_box(seed: int) -> Atoms:
-    """
-    Build a periodic box of liquid water at 1 g/cm3 with packmol.
-
-    Parameters
-    ----------
-    seed
-        Packmol seed, so every model sees the identical box.
-
-    Returns
-    -------
-    Atoms
-        27 H2O molecules in a cubic box of 9.31 Å.
-    """
-    box = molify.pack(
-        data=[[molify.smiles2atoms("O")]], counts=[27], density=1000, seed=seed
-    )
-    # Keep only the structure, not the connectivity metadata molify attaches
-    return Atoms(box.numbers, positions=box.positions, cell=box.cell, pbc=True)
-
-
-# Water is within the training domain of models for molecules and for materials
-# alike, so every model is tested on chemistry it was trained on. Several
-# independently packed boxes average over where individual atom pairs happen to
-# sit, for example relative to a model's cutoff.
-N_WATER_BOXES = 6
-STRUCTURES = {
-    f"water_box_{index}": prepared(water_box(SEED + index), SEED + index)
-    for index in range(N_WATER_BOXES)
-}
+    data_path = download_s3_data(key=S3_KEY, filename=S3_FILENAME)
+    boxes = read(data_path / S3_FILENAME, index=":")
+    structures = {box.info["name"]: box for box in boxes}
+    if sorted(structures) != sorted(STRUCTURE_NAMES):
+        raise ValueError(
+            f"Stored water boxes {sorted(structures)} do not match the expected "
+            f"{STRUCTURE_NAMES}. Delete the cached {S3_FILENAME} and rerun."
+        )
+    return {name: structures[name] for name in STRUCTURE_NAMES}
 
 
 def evaluate(calc, struct: Atoms, model_name: str, struct_name: str) -> Atoms:
@@ -208,7 +173,7 @@ def test_stress_consistency(mlip: tuple[str, Any]) -> None:
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
 
-    for struct_name, struct in tqdm(STRUCTURES.items(), desc=model_name):
+    for struct_name, struct in tqdm(load_structures().items(), desc=model_name):
         reference = struct.copy()
         reference.info.update(component=0, step=0)
         frames = [reference, *strained_structures(struct)]

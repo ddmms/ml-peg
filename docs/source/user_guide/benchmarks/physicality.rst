@@ -794,6 +794,10 @@ several boxes average over where individual atom pairs happen to sit, for exampl
 relative to a model's cutoff. Each box is deformed by a fixed random strain (up to 2%)
 and its atoms are rattled (standard deviation 0.03 Å), both seeded. The strain makes
 the stress sizeable and every cell triclinic; the rattle removes any residual order.
+Packmol places molecules differently across versions even with the same seed, so the
+prepared boxes are generated once and stored in the ML-PEG S3 bucket, and every
+calculation downloads the stored boxes. A model's outputs of a different structure are
+left unscored.
 
 Energy and stress are evaluated at each box and at strains of :math:`\pm\delta`
 and :math:`\pm 2\delta` (:math:`\delta = 3 \times 10^{-3}`) along each of the six Voigt
@@ -821,9 +825,9 @@ stress output is therefore not scored.
 
 Both metrics share the thresholds good 0 and bad 0.01. Since they are relative and
 share the same numerical floors, one cutoff serves both: 0.01 is ten times the
-largest floor (float32 round-off), so any score below 1 marks an inconsistency of
-the model rather than of the finite differences, and a model whose stress is off by
-1% of its magnitude scores 0.
+largest floor (float32 round-off): numerical error alone lowers a score by up to
+0.1, and only deviations above the floors indicate an inconsistency of the model. A
+model whose stress is off by 1% of its magnitude scores 0.
 
 Each deviation is measured relative to a reference response, and a response below a
 floor counts as degenerate and is given a deviation of 1 (a score of 0). This
@@ -868,7 +872,7 @@ including model loading), from 25 evaluations per box, 150 evaluations in total.
 Data availability
 -----------------
 
-None required; the water boxes are generated with packmol.
+The water boxes are downloaded from the ML-PEG S3 bucket.
 
 [1] Hänseroth, Jonas, and Christian Dreßler. "Reference-free certification of
 machine-learning interatomic potentials." arXiv preprint arXiv:2610.00585 (2026).

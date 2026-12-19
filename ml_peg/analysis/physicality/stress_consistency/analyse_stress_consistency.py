@@ -26,20 +26,23 @@ from pathlib import Path
 from warnings import warn
 
 from ase import Atoms
-from ase.io import read
+from ase.io import read, write
 from ase.stress import voigt_6_to_full_3x3_stress
 import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_scatter
 from ml_peg.analysis.utils.run_log import completed_models
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
+from ml_peg.analysis.utils.utils import load_metrics_config, write_element_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.physicality.stress_consistency.calc_stress_consistency import (
     STRAIN_STENCIL,
     STRAIN_STEP,
-    STRUCTURES,
+    load_structures,
+)
+from ml_peg.calcs.physicality.stress_consistency.generate_water_boxes import (
+    STRUCTURE_NAMES,
 )
 from ml_peg.calcs.utils.strain import voigt_strain_matrix
 from ml_peg.models import current_models
@@ -69,19 +72,11 @@ STRESS_ENERGY = "Stress-energy deviation"
 STRAIN_STRAIN = "Strain-strain asymmetry"
 METRIC_NAMES = (STRESS_ENERGY, STRAIN_STRAIN)
 
-# Scores require complete results: a model only receives scores if every
-# structure was evaluated successfully, rather than being scored on the
-# structures that survived.
-EXPECTED_STRUCTS = sorted(STRUCTURES)
-
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    index="0",
-    write_info=True,
-    write_structs=True,
-    out_path=OUT_PATH,
-)
+# Largest difference in Å between a model's unstrained frame and the stored
+# structure for the frame to count as the same structure. The calculation copies
+# the stored positions, so only outputs of other structures (for example, from
+# before the boxes were stored) exceed it.
+GEOMETRY_TOLERANCE = 1e-5
 
 
 @dataclass(frozen=True)
@@ -235,6 +230,19 @@ def compute_deviations(frames: list[Atoms]) -> StressDeviations:
         """
 
         def value_at(step: int) -> np.ndarray:
+            """
+            Get the quantity of the frame strained by a multiple of the step.
+
+            Parameters
+            ----------
+            step
+                Signed multiple of `STRAIN_STEP`.
+
+            Returns
+            -------
+            np.ndarray
+                Quantity of the strained frame.
+            """
             deformation = np.eye(3) + voigt_strain_matrix(component, step * STRAIN_STEP)
             return np.asarray(quantity(strained[component, step], deformation))
 
@@ -275,7 +283,34 @@ def compute_deviations(frames: list[Atoms]) -> StressDeviations:
     return StressDeviations(stress_energy=stress_energy, strain_strain=strain_strain)
 
 
-def get_deviations(model_name: str, struct_name: str) -> StressDeviations | None:
+def matches_structure(frame: Atoms, struct: Atoms) -> bool:
+    """
+    Check that a frame holds the same atoms, cell and positions as a structure.
+
+    Parameters
+    ----------
+    frame
+        Unstrained frame written by the calculation.
+    struct
+        Structure the calculation should have evaluated.
+
+    Returns
+    -------
+    bool
+        Whether the frame matches `struct` within `GEOMETRY_TOLERANCE`.
+    """
+    return (
+        np.array_equal(frame.numbers, struct.numbers)
+        and np.allclose(frame.cell[:], struct.cell[:], rtol=0, atol=GEOMETRY_TOLERANCE)
+        and np.allclose(
+            frame.positions, struct.positions, rtol=0, atol=GEOMETRY_TOLERANCE
+        )
+    )
+
+
+def get_deviations(
+    model_name: str, struct_name: str, struct: Atoms
+) -> StressDeviations | None:
     """
     Get the stress identity deviations for one model/structure pair.
 
@@ -285,12 +320,15 @@ def get_deviations(model_name: str, struct_name: str) -> StressDeviations | None
         Name of model to compute deviations for.
     struct_name
         Name of structure to compute deviations for.
+    struct
+        Stored structure the outputs must be of.
 
     Returns
     -------
     StressDeviations | None
         Deviations, or None if outputs are missing. NaN deviations if any
-        evaluation failed, or if the outputs are unreadable or incomplete.
+        evaluation failed, if the outputs are unreadable or incomplete, or if
+        they are of a different structure.
     """
     xyz_path = CALC_PATH / model_name / f"{struct_name}.xyz"
     if not xyz_path.exists():
@@ -300,7 +338,18 @@ def get_deviations(model_name: str, struct_name: str) -> StressDeviations | None
     # the model is blanked rather than the whole analysis aborting
     try:
         frames = read(xyz_path, index=":")
-        return compute_deviations(frames if isinstance(frames, list) else [frames])
+        frames = frames if isinstance(frames, list) else [frames]
+        reference = next((f for f in frames if f.info["step"] == 0), None)
+        if reference is not None and not matches_structure(reference, struct):
+            warn(
+                f"Stress consistency outputs for model {model_name}, structure "
+                f"{struct_name} are of a different structure. Please rerun the "
+                "calculation.",
+                category=RuntimeWarning,
+                stacklevel=2,
+            )
+            return FAILED
+        return compute_deviations(frames)
     except Exception as exc:
         warn(
             f"Failed to read stress consistency outputs for model {model_name}, "
@@ -312,12 +361,32 @@ def get_deviations(model_name: str, struct_name: str) -> StressDeviations | None
 
 
 @pytest.fixture
-def deviations_by_structure() -> dict[str, dict[str, StressDeviations]]:
+def structures() -> dict[str, Atoms]:
+    """
+    Get the stored water boxes every calculation evaluates.
+
+    Returns
+    -------
+    dict[str, Atoms]
+        Water boxes keyed by name.
+    """
+    return load_structures()
+
+
+@pytest.fixture
+def deviations_by_structure(
+    structures: dict[str, Atoms],
+) -> dict[str, dict[str, StressDeviations]]:
     """
     Get stress identity deviations for every (model, structure) pair.
 
     Models whose latest calculation failed or was interrupted are left out, so
     they are not scored from the outputs of an earlier run.
+
+    Parameters
+    ----------
+    structures
+        Stored water boxes keyed by name.
 
     Returns
     -------
@@ -327,8 +396,10 @@ def deviations_by_structure() -> dict[str, dict[str, StressDeviations]]:
     results: dict[str, dict[str, StressDeviations]] = {}
     for model_name in completed_models(CALC_PATH, MODELS):
         results[model_name] = {}
-        for struct_name in EXPECTED_STRUCTS:
-            deviations = get_deviations(model_name, struct_name)
+        for struct_name in STRUCTURE_NAMES:
+            deviations = get_deviations(
+                model_name, struct_name, structures[struct_name]
+            )
             if deviations is not None:
                 results[model_name][struct_name] = deviations
     return results
@@ -360,11 +431,13 @@ def stress_metrics(
         for metric_name in METRIC_NAMES:
             values = [
                 per_struct[name].by_metric()[metric_name]
-                for name in EXPECTED_STRUCTS
+                for name in STRUCTURE_NAMES
                 if name in per_struct
             ]
+            # A model only receives scores if every structure was evaluated
+            # successfully, rather than being scored on the structures that survived
             complete = (
-                len(values) == len(EXPECTED_STRUCTS) and not np.isnan(values).any()
+                len(values) == len(STRUCTURE_NAMES) and not np.isnan(values).any()
             )
             results[metric_name][model_name] = (
                 float(np.mean(values)) if complete else None
@@ -416,6 +489,29 @@ def plot_structure_breakdown(
 
 
 @pytest.fixture
+def structure_files(structures: dict[str, Atoms]) -> None:
+    """
+    Write the structures and their elements for the app.
+
+    They are written from the stored structures every calculation reads, rather
+    than from any model's outputs, so the app shows them whatever state the
+    calculations are in.
+
+    Parameters
+    ----------
+    structures
+        Stored water boxes keyed by name.
+    """
+    (OUT_PATH / "structures").mkdir(parents=True, exist_ok=True)
+    for struct_name, struct in structures.items():
+        write(OUT_PATH / "structures" / f"{struct_name}.xyz", struct)
+    write_element_info(
+        [sorted(set(struct.get_chemical_symbols())) for struct in structures.values()],
+        OUT_PATH,
+    )
+
+
+@pytest.fixture
 def structure_breakdown(
     deviations_by_structure: dict[str, dict[str, StressDeviations]],
 ) -> None:
@@ -460,6 +556,7 @@ def metrics(
 def test_stress_consistency(
     metrics: dict[str, dict],
     structure_breakdown: None,
+    structure_files: None,
 ) -> None:
     """
     Run stress consistency analysis.
@@ -470,5 +567,7 @@ def test_stress_consistency(
         All stress consistency metrics.
     structure_breakdown
         Triggers per-structure deviation plot generation.
+    structure_files
+        Triggers writing the structures for the app.
     """
     return

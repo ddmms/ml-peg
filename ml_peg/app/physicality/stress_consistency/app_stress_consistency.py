@@ -21,8 +21,8 @@ BENCHMARK_NAME = "Stress Consistency"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/physicality.html#stress-consistency"
 DATA_PATH = APP_ROOT / "data" / "physicality" / "stress_consistency"
 INFO_PATH = DATA_PATH / "info.json"
-STRUCTS_DIR = DATA_PATH / "mock"
-ASSETS_DIR = "/assets/physicality/stress_consistency/mock"
+STRUCTS_DIR = DATA_PATH / "structures"
+ASSETS_DIR = "/assets/physicality/stress_consistency/structures"
 
 # Must match the column names built in analyse_stress_consistency.metrics:
 # a mismatch leaves the table rendering correctly but silently stops cells
