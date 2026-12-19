@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-import warnings
 from warnings import warn
 
 from ase import Atoms
 from ase.io import iread, read
-from ase.utils import atoms_to_spglib_cell
+import moyopy
 import numpy as np
 from pymatgen.analysis.structure_matcher import StructureMatcher
 from pymatgen.io.ase import AseAtomsAdaptor
 import pytest
 from scipy.optimize import linprog
 from sklearn.metrics import f1_score, precision_score
-import spglib
 
 from ml_peg.analysis.utils.decorators import build_table, plot_density_scatter
 from ml_peg.analysis.utils.run_log import completed_models, reference_path
@@ -37,6 +35,7 @@ FAILURE_PENALTY = 5.0
 MIN_STRUCTURES_PER_OFFSET = 10
 
 SYMPREC = 1e-2  # Å
+MOYO_SETTING = moyopy.Setting.spglib()
 # Normalised RMSD at and beyond which a structure scores 0 in the RMSD AUC
 RMSD_CUTOFF = 0.05
 # Atomic positions are compared without rescaling the cells, as in Matbench Discovery
@@ -195,20 +194,20 @@ def symmetry(atoms: Atoms) -> tuple[int, int]:
     Returns
     -------
     tuple[int, int]
-        Space group number and number of symmetry operations at ``SYMPREC``, or
-        ``(0, 0)`` if spglib fails (returning ``None`` or raising, depending on
-        ``spglib.error.OLD_ERROR_HANDLING``).
+        Space group number and number of symmetry operations of the cell at
+        ``SYMPREC``, found with moyopy as in Matbench Discovery, or ``(0, 0)`` if
+        moyopy finds no symmetry.
     """
+    cell = moyopy.Cell(
+        basis=atoms.cell.array.tolist(),
+        positions=atoms.get_scaled_positions().tolist(),
+        numbers=atoms.numbers.tolist(),
+    )
     try:
-        with warnings.catch_warnings():
-            # Deprecation of returning None on failure, handled with the exception
-            warnings.simplefilter("ignore", DeprecationWarning)
-            dataset = spglib.get_symmetry_dataset(
-                atoms_to_spglib_cell(atoms), symprec=SYMPREC
-            )
-    except spglib.SpglibError:
+        dataset = moyopy.MoyoDataset(cell, symprec=SYMPREC, setting=MOYO_SETTING)
+    except ValueError:  # symmetry search failed
         return 0, 0
-    return (0, 0) if dataset is None else (dataset.number, len(dataset.rotations))
+    return dataset.number, dataset.operations.num_operations
 
 
 def comparable_lattices(pred: Atoms, ref: Atoms) -> bool:
@@ -348,8 +347,9 @@ def evaluate_models() -> tuple[dict, dict, dict]:
         energies = np.array([atoms.get_potential_energy() for atoms in outputs])
         # get_volume raises for a cell with a zero lattice vector
         volume_pred = np.array([atoms.cell.volume for atoms in outputs]) / n_atoms
-        # Singular cells crash spglib. Outputs with non-finite positions or cells have
-        # no energy when read back, so they were skipped as incomplete
+        # Singular cells have no fractional coordinates. Outputs with non-finite
+        # positions or cells have no energy when read back, so they were skipped as
+        # incomplete
         relaxed_ok = np.isfinite(energies) & (volume_pred > 0)
         # Failed relaxations and far-off lattices are unmatched and not plotted
         rmsd, sym_pred = np.full(len(ref), np.nan), np.zeros((len(ref), 2), dtype=int)

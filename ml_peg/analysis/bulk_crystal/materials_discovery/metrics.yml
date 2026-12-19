@@ -8,7 +8,7 @@
 # periodic table. RMSD AUC: in Matbench Discovery, current models on all WBM structures
 # with unique prototypes range from 0.6 to 0.83, and their symmetry matches PBE for at
 # most 82% of the structures at symprec = 0.01 Å. The unrelaxed structures of this
-# sample score 0.52 and 83%, so RMSD AUC is bad at 0.6, just above doing nothing, and
+# sample score 0.52 and 84%, so RMSD AUC is bad at 0.6, just above doing nothing, and
 # good at 1, where every structure agrees with PBE(+U), as for the F1 score. The
 # symmetry metrics are not scored: doing nothing matches the symmetry about as well as
 # the best models.
@@ -48,7 +48,7 @@ metrics:
     good: 85.0
     bad: 70.0
     unit: "%"
-    tooltip: "Percentage of the relaxed structures with the space group of the PBE(+U) relaxed structure (spglib, symprec = 0.01 Å). Failed relaxations count as mismatches. Not scored, as the unrelaxed structures match for 83%"
+    tooltip: "Percentage of the relaxed structures with the space group of the PBE(+U) relaxed structure (moyopy, symprec = 0.01 Å). Failed relaxations count as mismatches. Not scored, as the unrelaxed structures match for 84%"
     level_of_theory: PBE(+U)
     weight: 0
   Symmetry decrease:
