@@ -6,10 +6,10 @@ metrics:
     tooltip: "Mean Absolute Error of lattice constants for all crystals compared to experiments"
     level_of_theory: Experimental
     weight: 1
-  MAE (PBE):
+  MAE (PBE-D3(BJ)):
     good: 0.0
     bad: 0.2
     unit: Å
-    tooltip: "Mean Absolute Error of lattice constants for all crystals compared to PBE"
-    level_of_theory: PBE
+    tooltip: "Mean Absolute Error of lattice constants for all crystals compared to PBE-D3(BJ)"
+    level_of_theory: PBE-D3(BJ)
     weight: 0

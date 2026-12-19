@@ -51,7 +51,7 @@ class LatticeConstantsApp(BaseApp):
             plot_id=f"{BENCHMARK_NAME}-figure-placeholder",
             column_to_plot={
                 "MAE (Experimental)": scatter_exp,
-                "MAE (PBE)": scatter_dft,
+                "MAE (PBE-D3(BJ))": scatter_dft,
             },
         )
 

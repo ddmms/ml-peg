@@ -12,7 +12,7 @@ citations:
   # Benchmark and DFT reference data.
   - bibtex_key: batatia2025foundation
     role: reference_data
-    detail: PBE
+    detail: PBE-D3(BJ)
   # Pd, Rh, Li, Na, Sr and Ba: Crystal Structures, volume 1, second edition.
   - bibtex_key: wyckoff1963structures
     role: reference_data

@@ -20,18 +20,18 @@ Metrics
 Mean lattice constant error compared to experimental data
 
 For each formula, a bulk crystal is built using the experimental lattice constants and
-lattice type for the initial structure. This structure is optimised for each model
+lattice type for the initial structure. For models trained without dispersion,
+ML-PEG adds D3(BJ) before relaxation. The structure is optimised
 using the LBFGS optimiser, with the FrechetCellFilter applied to allow optimisation of
 the cell, until the largest absolute Cartesian component of any interatomic force is
 less than 0.03 eV/Å. The lattice constants of this optimised structure are then
 compared to experimental values.
 
 
-2. MAE (PBE)
+2. MAE (PBE-D3(BJ))
 
-Mean lattice constant error compared to PBE data
-
-Same as (1), but optimised lattice constants are compared to reference PBE data.
+The same optimised lattice constants are compared to the PBE-D3(BJ) reference
+values from Batatia et al. (Table S6).
 
 
 Benchmark speed
@@ -48,7 +48,7 @@ Input structures:
 * Built from experimental lattice constants in
   ``lattice_constants_ref_exp.json`` inside the S3 archive
   ``inputs/bulk_crystal/lattice_constants/lattice_constants.zip``.
-  The same archive contains the MACE-MP PBE reference values in
+  The same archive contains the MACE-MP PBE-D3(BJ) reference values in
   ``lattice_constants_ref.json`` and crystal types in
   ``lattice_constants_ref_types.json``.
 
