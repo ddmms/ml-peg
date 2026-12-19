@@ -265,26 +265,6 @@ def analyse_liquid(
     }
 
 
-def get_thermodynamic_property_labels(data_path):
-    """
-    Get labels for thermodynamic property systems.
-
-    Parameters
-    ----------
-    data_path
-        Path to the thermodynamic properties input data.
-
-    Returns
-    -------
-    list[str]
-        Labels identifying the available thermodynamic property systems.
-    """
-    return sorted(
-        path.stem
-        for path in (data_path / "equilibrated_structures_xyz").glob("*-liq.xyz")
-    )
-
-
 def _system_files(model_path: Path, label: str) -> tuple[Path, Path, Path, Path]:
     """
     Return the liquid and gas XYZ and log paths for a system.
