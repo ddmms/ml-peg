@@ -153,8 +153,10 @@ def test_geo_opt_metrics() -> None:
     )
 
 
-def test_get_pbe_relaxed_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The relaxed structures must be the sample, in sample order."""
+def test_stage_pbe_relaxed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The relaxed structures must be the sample, and are staged in one step."""
+    monkeypatch.setattr(calc, "OUT_PATH", tmp_path / "outputs")
+    staged = tmp_path / "outputs" / "references" / "pbe_relaxed.extxyz"
     structures = []
     for mat_id in ("wbm-1", "wbm-2"):
         atoms = bulk("NaCl", "rocksalt", a=5.6)
@@ -167,13 +169,29 @@ def test_get_pbe_relaxed_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     )
     # The atoms may be in another order
     swapped = [atoms[::-1] for atoms in structures]
-    assert calc.get_pbe_relaxed_path(swapped) == tmp_path / "relaxed.extxyz"
+    calc.stage_pbe_relaxed(swapped)
     assert archives == [prepare_inputs.RELAXED_ARCHIVE_NAME]
+    assert staged.read_bytes() == (tmp_path / "relaxed.extxyz").read_bytes()
+
+    def failing_copy(source: Path, target: Path) -> None:
+        """Write part of the file, then fail."""
+        target.write_bytes(source.read_bytes()[:10])
+        raise OSError("disk full")
+
+    # A failed copy keeps the staged file and leaves no partial one behind
+    with monkeypatch.context() as patch:
+        patch.setattr(calc, "copyfile", failing_copy)
+        with pytest.raises(OSError, match="disk full"):
+            calc.stage_pbe_relaxed(swapped)
+    assert staged.read_bytes() == (tmp_path / "relaxed.extxyz").read_bytes()
+    assert list(staged.parent.iterdir()) == [staged]
+    staged.unlink()
     other = structures[1].copy()
     other.symbols[0] = "K"
     for inputs in (structures[::-1], structures[:1], [structures[0], other]):
         with pytest.raises(ValueError, match="do not match the benchmark sample"):
-            calc.get_pbe_relaxed_path(inputs)
+            calc.stage_pbe_relaxed(inputs)
+    assert not staged.exists()
 
 
 def test_remove_element_offsets() -> None:
@@ -249,12 +267,9 @@ def test_calc_resumes(
     calc.test_materials_discovery(("model", MockModel()))
     out_dir = tmp_path / "outputs" / "model"
     complete = (out_dir / "structures.extxyz").read_text()
-    # The PBE(+U) relaxed structures are staged for the analysis
-    assert sorted(path.name for path in out_dir.iterdir()) == [
-        "pbe_relaxed.extxyz",
-        "structures.extxyz",
-    ]
-    assert (out_dir / "pbe_relaxed.extxyz").read_bytes() == (
+    assert [path.name for path in out_dir.iterdir()] == ["structures.extxyz"]
+    # The PBE(+U) relaxed structures are staged once for all models
+    assert (out_dir.parent / "references/pbe_relaxed.extxyz").read_bytes() == (
         tmp_path / "relaxed.extxyz"
     ).read_bytes()
     results = read(out_dir / "structures.extxyz", index=":")
@@ -407,7 +422,7 @@ def test_evaluate_models(tmp_path, monkeypatch):
         if len(ref) == 2:
             ref.positions[0] += [0.05, 0.0, 0.0]
         relaxed.append(ref)
-    pbe_path = tmp_path / "mock" / "pbe_relaxed.extxyz"
+    pbe_path = tmp_path / "references" / "pbe_relaxed.extxyz"
     pbe_path.parent.mkdir()
     write(pbe_path, relaxed)
     relaxed = read(pbe_path, index=":")
@@ -425,7 +440,7 @@ def test_evaluate_models(tmp_path, monkeypatch):
         "sparse": sparse,
     }
     for name, images in {"mock": structures, **runs}.items():
-        (tmp_path / name).mkdir(exist_ok=True)
+        (tmp_path / name).mkdir()
         write(tmp_path / name / "structures.extxyz", images)
     path = tmp_path / "truncated" / "structures.extxyz"
     path.write_text(path.read_text()[:-20])
@@ -483,10 +498,10 @@ def test_evaluate_models(tmp_path, monkeypatch):
 
     # Other or missing PBE(+U) relaxed structures
     write(pbe_path, relaxed[::-1])
-    with pytest.raises(pytest.skip.Exception, match="not the structures.*Rerun mock"):
+    with pytest.raises(pytest.skip.Exception, match="not the structures.*Rerun any"):
         analysis.evaluate_models()
     pbe_path.unlink()
-    with pytest.raises(pytest.skip.Exception, match="pbe_relaxed.*Rerun mock"):
+    with pytest.raises(pytest.skip.Exception, match="pbe_relaxed.*Rerun any"):
         analysis.evaluate_models()
     write(pbe_path, relaxed)
     mock = tmp_path / "mock/structures.extxyz"
