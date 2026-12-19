@@ -1,0 +1,9 @@
+implementers:
+  - name: "Steffen Wedig"
+    github: "steffen-wedig"
+
+contributors: []
+
+citations:
+  - bibtex_key: haenseroth2026referencefree
+    role: benchmark_method

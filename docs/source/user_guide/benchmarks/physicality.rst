@@ -772,6 +772,108 @@ None required; all structures are generated in ASE, and the glucose coordinates 
 included in the test (taken from the Glucose205 benchmark).
 
 
+Stress Consistency
+==================
+
+Summary
+-------
+
+Consistency of the predicted stress with the energy of the same model, following the
+stress-gradient probe of the reference-free certification of Hänseroth and Dreßler [1].
+For a conservative model the stress is the strain derivative of one scalar energy
+:math:`E(\boldsymbol{\varepsilon})`. Models that predict the stress with a separate
+output head, rather than by differentiating the energy, need not satisfy this. A stress
+that disagrees with the energy drives inconsistent cell dynamics in variable-cell
+relaxations and NPT simulations. No reference calculation is needed: every target is
+exactly zero.
+
+Six boxes of 27 water molecules at 1 g/cm³ are evaluated, each packed with packmol
+from a different seed. Water is within the training domain of models for molecules
+and for materials alike, so every model is tested on chemistry it was trained on, and
+several boxes average over where individual atom pairs happen to sit, for example
+relative to a model's cutoff. Each box is deformed by a fixed random strain (up to 2%)
+and its atoms are rattled (standard deviation 0.03 Å), both seeded. The strain makes
+the stress sizeable and every cell triclinic; the rattle removes any residual order.
+
+Energy and stress are evaluated at each box and at strains of :math:`\pm\delta`
+and :math:`\pm 2\delta` (:math:`\delta = 3 \times 10^{-3}`) along each of the six Voigt
+components, with the atoms scaled with the cell. Strain derivatives use the
+fourth-order central difference.
+
+.. note::
+
+    The structures are not relaxed, so every model is evaluated on identical
+    geometries. The identities below therefore keep the term in the stress that
+    vanishes at a relaxed, stress-free configuration, which makes them exact at any
+    configuration.
+
+Metrics
+-------
+
+Models are run in float64 where they support it. For a model that obtains its stress
+from the energy, both deviations are then below about 1e-4, set by the finite
+differences; models that only run in float32 have a floor of about 1e-3 from round-off.
+
+Each metric is a relative deviation, averaged over the six boxes. A model only
+receives scores if its calculation completed and every frame of all six boxes has a
+finite energy and stress; otherwise both metrics are left blank. A model without a
+stress output is therefore not scored.
+
+Both metrics share the thresholds good 0 and bad 0.01. Since they are relative and
+share the same numerical floors, one cutoff serves both: 0.01 is ten times the
+largest floor (float32 round-off), so any score below 1 marks an inconsistency of
+the model rather than of the finite differences, and a model whose stress is off by
+1% of its magnitude scores 0.
+
+Each deviation is measured relative to a reference response, and a response below a
+floor counts as degenerate and is given a deviation of 1 (a score of 0). This
+prevents a model that predicts a constant energy and zero stress, which is trivially
+consistent, from scoring full marks. The floors are 1e-4 eV/Å³ for the stress and
+1e-3 eV for the strain-strain block, far below the responses of real models on these
+boxes (at least 5e-2 eV/Å³ and 1e3 eV for MACE-MP-0b3).
+
+1. Stress-energy deviation
+
+The stress must be the strain derivative of the energy,
+:math:`\sigma_m = V^{-1}\,\partial E / \partial \varepsilon_m`, with shear strains taken
+as engineering strains. The stress is rebuilt from finite differences of the energy and
+compared with the predicted stress,
+:math:`\lVert \sigma^{\text{pred}} - \sigma^{\text{FD}} \rVert / \lVert \sigma^{\text{FD}} \rVert`,
+with Frobenius norms of the 3×3 stress tensors, or 1 if
+:math:`\lVert \sigma^{\text{FD}} \rVert < 10^{-4}` eV/Å³.
+
+Besides a stress that is not the energy derivative, this metric also flags an energy
+that is not smooth on the scale of the strain step: an energy that jumps when an atom
+pair crosses the model cutoff. This is a physical defect, but it is found only where
+a crossing falls within the finite-difference stencil.
+
+2. Strain-strain asymmetry
+
+The strain gradient of the energy at a strained cell is
+:math:`g_m = (V \boldsymbol{\sigma} \mathsf{F}^{-1}) : \mathsf{S}_m`, with
+:math:`\mathsf{F} = \mathsf{I} + \boldsymbol{\varepsilon}` the deformation gradient and
+:math:`\mathsf{S}_m` the unit strain of Voigt component :math:`m`. Its strain Jacobian
+:math:`B_{mn} = \partial g_m / \partial \varepsilon_n` is the second strain derivative
+of an energy, so it must be symmetric if the stress is the gradient of any energy at
+all. The metric is :math:`\lVert B - B^\top \rVert / \lVert B \rVert`, with Frobenius
+norms of the 6×6 block (in eV), or 1 if :math:`\lVert B \rVert < 10^{-3}` eV. It tests
+the stress output on its own, independently of the predicted energy.
+
+Benchmark speed
+---------------
+
+Fast: about 20 seconds for MACE-MP-0b3 in float64 on a CPU (AMD Ryzen 9 9900X,
+including model loading), from 25 evaluations per box, 150 evaluations in total.
+
+Data availability
+-----------------
+
+None required; the water boxes are generated with packmol.
+
+[1] Hänseroth, Jonas, and Christian Dreßler. "Reference-free certification of
+machine-learning interatomic potentials." arXiv preprint arXiv:2610.00585 (2026).
+
+
 NVE energy conservation
 =======================
 
