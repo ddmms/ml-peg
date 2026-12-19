@@ -17,5 +17,6 @@ metrics:
     good: 100.0
     bad: 60.0
     unit: "%"
-    tooltip: "Percentage of the five surfaces whose 50 ps MD completed without crashing, producing non-finite positions or losing atoms across the vacuum"
+    tooltip: "Percentage of the five surfaces whose 50 ps MD completed without crashing, producing non-finite positions or losing atoms across the vacuum. Blank while any run is missing, running, stale or could not start. Shown only: not part of the score"
     level_of_theory: Reference-free
+    weight: 0

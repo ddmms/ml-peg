@@ -27,6 +27,7 @@ DOCS_URL = (
 DATA_PATH = APP_ROOT / "data" / "surfaces" / "metal_water_interfaces"
 INFO_PATH = DATA_PATH / "info.json"
 METRICS = ["density_score", "rdf_score"]
+COMPARISON_ID = f"{BENCHMARK_NAME}-figure-plot-container"
 
 
 class MetalWaterInterfacesApp(BaseApp):
@@ -49,10 +50,19 @@ class MetalWaterInterfacesApp(BaseApp):
                 continue
 
             for model_name, model_data in interactive_data.get("models", {}).items():
+                if model_name not in MODELS:
+                    continue
                 for metric_key, figure_data in model_data.get("figures", {}).items():
-                    cell_plots.setdefault(model_name, {})[metric_key] = dcc.Graph(
-                        id=f"{BENCHMARK_NAME}-figure-bar-{model_name}",
-                        figure=figure_data,
+                    # The comparison sits inside the cell's plot, so selecting
+                    # another cell replaces it rather than leaving it behind
+                    cell_plots.setdefault(model_name, {})[metric_key] = Div(
+                        [
+                            dcc.Graph(
+                                id=f"{BENCHMARK_NAME}-figure-bar-{model_name}",
+                                figure=figure_data,
+                            ),
+                            Div(id=f"{COMPARISON_ID}-{model_name}"),
+                        ]
                     )
 
         plot_from_table_cell(
@@ -65,14 +75,15 @@ class MetalWaterInterfacesApp(BaseApp):
         for model_name in cell_plots:
 
             @callback(
-                Output(
-                    f"{BENCHMARK_NAME}-figure-plot-container-{model_name}", "children"
-                ),
+                Output(f"{COMPARISON_ID}-{model_name}", "children"),
                 Input(f"{BENCHMARK_NAME}-figure-bar-{model_name}", "clickData"),
                 prevent_initial_call=True,
             )
-            def show_comparison_plot(click_data):
-                return render_subplot_component(click_data)
+            def show_comparison_plot(click_data, model_name=model_name):
+                plot = render_subplot_component(click_data)
+                if plot is None:
+                    return None
+                return Div([Div(f"Model: {model_name}"), plot])
 
 
 def get_app() -> MetalWaterInterfacesApp:
@@ -85,10 +96,6 @@ def get_app() -> MetalWaterInterfacesApp:
         Benchmark layout and callback registration.
     """
     extra_components = [Div(id=f"{BENCHMARK_NAME}-figure-placeholder")]
-    for model_name in MODELS:
-        extra_components.append(
-            Div(id=f"{BENCHMARK_NAME}-figure-plot-container-{model_name}")
-        )
 
     return MetalWaterInterfacesApp(
         name=BENCHMARK_NAME,

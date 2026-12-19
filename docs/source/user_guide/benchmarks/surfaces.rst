@@ -563,7 +563,7 @@ Summary
 
 Performance in reproducing the structure of liquid water at five fcc(111) metal
 surfaces (Ag, Au, Pd, Pt and Rh), compared to the ab initio molecular dynamics of
-Domínguez-Flores et al. [1], which is the reference for all metrics. A similar
+Domínguez-Flores et al. [1], the reference for the density and RDF scores. A similar
 comparison of ML water density profiles against this AIMD appears in [2]. Each system
 is a 6x6, five-layer slab (180 metal atoms) in contact with a film of 144 water
 molecules (612 atoms in total), with 15 Å of vacuum above the water, periodic in the
@@ -585,9 +585,13 @@ For each curve ``f``, the model curve is interpolated onto the reference grid an
 score is ``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100
 corresponds to perfect agreement. Each is the mean score over all curves of that type
 and all five systems, so a model whose MD fails on any system scores NaN for both. A
-run fails if its MD raises or does not finish, if its final positions are not finite,
-or if its atoms spread over more than the cell height along z (atoms escaping across the
-vacuum).
+run fails if its MD raises, if its final positions are not finite, or if its atoms
+spread over more than the cell height along z (atoms escaping across the vacuum). A run
+counts as complete only if its run log records it as completed and its trajectory holds
+every production step. A model with any run that is missing, still running, stale or
+could not start (for example, its calculator could not be set up) is left blank rather
+than scored. The mock calculation runs no MD: it stages the reference files, and the
+analysis skips until it has completed.
 
 1. Density score
 
@@ -603,7 +607,9 @@ RDFs computed from the AIMD of [1].
 
 3. Stable runs
 
-Percentage of the five systems whose MD completed.
+Percentage of the five systems whose MD completed. This metric is reference-free, and
+has zero weight: it is shown alongside the scores, but does not change them. It is
+blank under the same conditions as the scores.
 
 Thresholds
 ----------
@@ -665,7 +671,9 @@ Caveats
 * The reference is RPBE with D3 zero damping. Most models are trained on PBE-level
   data, and models trained without dispersion have D3 added at runtime with BJ damping
   and PBE parameters by default, so neither the functional nor the D3 damping matches
-  the reference. Water structure at metal surfaces is sensitive to both.
+  the reference. Water structure at metal surfaces is sensitive to both. The D3 setup
+  also differs: [1] used a 10 Å cutoff and excluded metal atoms below the top layer,
+  while ML-PEG applies D3 to every atom with a 40 Bohr (about 21 Å) cutoff.
 * The cell and the bottom two metal layers are fixed at the reference geometry, so the
   in-plane lattice constant is imposed rather than chosen by the model.
 * The reference trajectories are 40 ps long, so the scores include the statistical

@@ -29,7 +29,7 @@ SYSTEMS = ("Ag111", "Au111", "Pd111", "Pt111", "Rh111")
 # Results are written per system, as OUT_PATH/[system]/[model]
 RESULT_PATHS = [OUT_PATH / system for system in SYSTEMS]
 
-# Reference files the analysis reads, staged per system.
+# Reference files the analysis reads, staged per system by the mock calculation
 REFERENCE_FILES = (
     "init.xyz",
     "init.pdb",
@@ -55,7 +55,7 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
 
     Runs Langevin MD (via janus-core) on a metal(111)/water interface with the
     bottom two slab layers fixed. The production trajectory is written to
-    ``md-traj.extxyz`` for analysis.
+    ``md-traj.extxyz`` for analysis. The mock model only stages the references.
 
     Parameters
     ----------
@@ -64,15 +64,9 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
     system
         Name of the metal surface.
     """
-    # Setup calculator with d3 correction
     model_name, model = mlip
     write_dir = OUT_PATH / system / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
-    failed_marker = write_dir / "md-failed"
-    failed_marker.touch()
-
-    calc = model.get_calculator(precision="low")
-    calc = model.add_d3_calculator(calc)
 
     data_dir = (
         download_s3_data(
@@ -82,8 +76,16 @@ def test_metal_water_interfaces(mlip: tuple[str, Any], system: str) -> None:
         / "metal_water_interfaces"
         / system
     )
-    # Staged here so the analysis never downloads anything.
-    stage_reference_data(data_dir, OUT_PATH / "references" / system, REFERENCE_FILES)
+    if model_name == "mock":
+        # Staged here so the analysis never downloads anything; no MD is needed
+        stage_reference_data(data_dir, write_dir, REFERENCE_FILES)
+        return
+
+    # A calculator that cannot be set up raises before the marker exists, so the
+    # analysis can tell it apart from MD that failed
+    calc = model.add_d3_calculator(model.get_calculator(precision="low"))
+    failed_marker = write_dir / "md-failed"
+    failed_marker.touch()
 
     # Standard H mass (1.008 u), as the reference POMASS was not deposited
     start_config = read(data_dir / "init.xyz")
