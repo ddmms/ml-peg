@@ -85,19 +85,16 @@ def get_data_path(archive: str = ARCHIVE_NAME) -> Path:
     )
 
 
-def get_pbe_relaxed_path(structures: list[Atoms]) -> Path:
+def stage_pbe_relaxed(structures: list[Atoms]) -> None:
     """
-    Download the PBE(+U) relaxed structures, the reference of the structure metrics.
+    Copy the PBE(+U) relaxed structures to the outputs, where the analysis reads them.
+
+    They are the reference of the structure metrics, shared by all models.
 
     Parameters
     ----------
     structures
         Unrelaxed benchmark structures, in sample order.
-
-    Returns
-    -------
-    Path
-        Path to the relaxed structures, in sample order.
 
     Raises
     ------
@@ -113,7 +110,9 @@ def get_pbe_relaxed_path(structures: list[Atoms]) -> Path:
         for ref, atoms in zip(relaxed, structures, strict=False)
     ):
         raise ValueError("The relaxed structures do not match the benchmark sample")
-    return path
+    reference_dir = OUT_PATH / "references"
+    reference_dir.mkdir(parents=True, exist_ok=True)
+    copyfile(path, reference_dir / "pbe_relaxed.extxyz")
 
 
 def relax(atoms: Atoms) -> bool:
@@ -216,7 +215,7 @@ def test_materials_discovery(mlip: tuple[str, Any]) -> None:
     calc = model.get_calculator(precision="high")
     inputs = get_data_path() / "structures.extxyz"
     structures = read(inputs, index=":")
-    pbe_relaxed = get_pbe_relaxed_path(structures)
+    stage_pbe_relaxed(structures)
 
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
@@ -249,6 +248,4 @@ def test_materials_discovery(mlip: tuple[str, Any]) -> None:
             atoms.info["converged"] = False
         write(partial_path, atoms, append=True)
 
-    # The analysis reads the reference structures from the outputs of the mock model
-    copyfile(pbe_relaxed, write_dir / "pbe_relaxed.extxyz")
     partial_path.replace(write_dir / "structures.extxyz")

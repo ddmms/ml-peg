@@ -1350,7 +1350,7 @@ Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are 
 
 Negative curvature can send L-BFGS uphill. ``GuardedLBFGS`` gives an update zero weight when the dot product of the displacement and the change in gradient is at most ``1e-12``.
 
-The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces. The PBE(+U) relaxed structures are copied to the outputs as ``pbe_relaxed.extxyz``, and the analysis reads those of the mock model.
+The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces. The PBE(+U) relaxed structures are copied once to ``outputs/references/pbe_relaxed.extxyz``, shared by all models, where the analysis reads them.
 
 The sample comes from the unique prototypes in Matbench Discovery. It excludes compounds containing ytterbium because the reference calculations used a Yb\ :sup:`2+` pseudopotential, while Yb is trivalent in most compounds (see `pymatgen issue 2968 <https://github.com/materialsproject/pymatgen/issues/2968>`_).
 

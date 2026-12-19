@@ -330,13 +330,13 @@ def evaluate_models() -> tuple[dict, dict, dict]:
         [np.bincount(atoms.numbers, minlength=119) for atoms in structures]
     )
     fractions = counts[:, counts.any(axis=0)] / n_atoms[:, None]
-    relaxed_path = path.with_name("pbe_relaxed.extxyz")
+    relaxed_path = CALC_PATH / "references" / "pbe_relaxed.extxyz"
     try:
         relaxed = read(relaxed_path, index=":")
         if [atoms.info["mat_id"] for atoms in relaxed] != mat_ids:
             raise ValueError("not the structures of the benchmark sample")
     except Exception as exc:
-        pytest.skip(f"Cannot read {relaxed_path}: {exc}. Rerun mock.")
+        pytest.skip(f"Cannot read {relaxed_path}: {exc}. Rerun any model.")
     sym_ref = np.array([symmetry(atoms) for atoms in relaxed])
     volume_ref = np.array([atoms.get_volume() / len(atoms) for atoms in relaxed])
 
