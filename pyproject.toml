@@ -36,6 +36,7 @@ dependencies = [
     "mdtraj<2,>=1.10.0",
     "mlipx<0.2,>=0.1.5",
     "molify<0.3,>=0.2.2",
+    "moyopy>=0.22.0",
     "numpy<3,>=1.26.4; python_version < '3.13'",
     "numpy<3,>=2.1.0; python_version >= '3.13'",
     "openpyxl<4,>=3.1.5",
@@ -53,7 +54,7 @@ dependencies = [
 
 [project.optional-dependencies]
 aceff = [
-    "torchmd-net == 3.0.3",
+    "torchmd-net == 3.1.0",
     "huggingface-hub >= 0.20.0",
 ]
 asemolec = [
