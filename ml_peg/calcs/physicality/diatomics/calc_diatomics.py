@@ -9,7 +9,7 @@ from pathlib import Path
 from warnings import warn
 
 from ase import Atoms
-from ase.data import chemical_symbols
+from ase.data import atomic_numbers, chemical_symbols
 from ase.io import write
 import numpy as np
 import pandas as pd
@@ -18,6 +18,7 @@ from tqdm import tqdm
 
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
+from ml_peg.models.models import FairChemCalc
 
 MODELS = load_models(current_models)
 
@@ -25,7 +26,7 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 # Benchmark configuration (matches historical benchmark settings)
 ELEMENTS: list[str] = [symbol for symbol in chemical_symbols if symbol]
@@ -152,7 +153,15 @@ def run_diatomics(model_name: str, model) -> None:
     supported_elements: set[str] = set()
     failed_pairs: dict[str, str] = {}
 
-    pairs = list(_generate_pairs(ELEMENTS, INCLUDE_HETERONUCLEAR))
+    elements = ELEMENTS
+    if isinstance(model, FairChemCalc) and model.model_name in {
+        "uma-s-1p2",
+        "uma-s-1p2p1",
+    }:
+        # An out-of-range embedding index invalidates CUDA for all subsequent pairs.
+        elements = [symbol for symbol in elements if 1 <= atomic_numbers[symbol] <= 99]
+
+    pairs = list(_generate_pairs(elements, INCLUDE_HETERONUCLEAR))
 
     for element1, element2 in tqdm(pairs, desc=f"{model_name} diatomics", unit="pair"):
         pair_label = f"{element1}-{element2}"
