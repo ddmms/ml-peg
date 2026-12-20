@@ -61,6 +61,12 @@ check the full sampling grid and average the 5,000 densities from 500.1 to
 1,000 ps inclusive, even when a run continued beyond 1 ns. The app shows
 the structure at 1 ns. All five concentrations are required for an MAE.
 
+The score decreases linearly from 1 for exact agreement to 0 at an MAE of
+0.02 g/cm^3 and stays at 0 for larger errors. This cutoff is below the
+smallest experimental density change between adjacent molalities
+(0.0253 g/cm^3). Even the best constant prediction, the median reference
+density, has an MAE of 0.0330 g/cm^3 and scores 0.
+
 Benchmark speed
 ---------------
 
