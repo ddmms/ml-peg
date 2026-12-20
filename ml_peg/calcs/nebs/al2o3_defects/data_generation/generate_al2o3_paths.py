@@ -37,7 +37,9 @@ def generate_reference_paths(calc, dopant: str = "Y"):
     """
     # 1. Structure preparation
     # alpha-Al2O3 from Materials Project (mp-1143), as in the MACE-MP-0 paper
-    al2o3 = read(Path(__file__).parents[1] / "data" / "al2o3_mp-1143.xyz")
+    al2o3 = read(
+        Path(__file__).parents[2] / "al2o3_neb_stability" / "data" / "al2o3_mp-1143.xyz"
+    )
     # Supercell 2x2x1 -> 120 atoms
     supercell = al2o3 * (2, 2, 1)
 

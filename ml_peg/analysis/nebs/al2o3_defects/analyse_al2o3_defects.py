@@ -1,16 +1,19 @@
-"""Analyse Al2O3 defects DFT singlepoints (forces)."""
+"""Analyse Al2O3 dopant NEB DFT singlepoints (energies, barriers, and forces)."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
 from ase.atoms import Atoms
 from ase.io import read, write
 import numpy as np
+import plotly.graph_objects as go
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_scatter
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -20,6 +23,7 @@ from ml_peg.models.get_models import get_model_names
 MODELS = get_model_names(current_models)
 
 BENCHMARK_DIR = "al2o3_defects"
+CASE_KEY = "all_dopants"
 CALC_PATH = CALCS_ROOT / "nebs" / BENCHMARK_DIR / "outputs"
 OUT_PATH = APP_ROOT / "data" / "nebs" / BENCHMARK_DIR
 
@@ -30,39 +34,35 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 
 
 @dataclass(frozen=True)
-class _Case:
-    """Definition of a single Al2O3 defects dataset."""
+class _PathResult:
+    """Computed metrics and ordered frames for one dopant NEB path."""
 
-    key: str
     label: str
-
-
-# A hop fails if its NEB crashed (NaN) or its hump above the higher endpoint exceeds
-# this sanity cap; measuring from the higher endpoint keeps uphill hops (barrier ~ dE,
-# e.g. Y moving into an O site) from counting as blow-ups.
-BARRIER_LIMIT = 5.0  # eV
-
-CASES: tuple[_Case, ...] = (_Case(key="all_dopants", label="all dopants"),)
-
-
-@dataclass(frozen=True)
-class _Results:
-    """Computed errors and assets for one (case, model) pair."""
-
+    indices: list[float]
+    ref_rel_e: list[float]
+    pred_rel_e: list[float]
+    ref_barrier: float
+    pred_barrier: float
     force_mae: float
-    ref_forces_flat: list[float]
-    pred_forces_flat: list[float]
     structs: list[Atoms]
 
 
-def _load_structs(case_key: str, model: str) -> list[Atoms] | None:
+@dataclass(frozen=True)
+class _ModelResults:
+    """Aggregated errors and per-path data for one model."""
+
+    force_mae: float
+    rel_energy_mae: float
+    barrier_mae: float
+    paths: list[_PathResult]
+
+
+def _load_structs(model: str) -> list[Atoms] | None:
     """
-    Load MLIP-evaluated NEB frames (with DFT reference stored).
+    Load MLIP-evaluated dopant NEB frames (with DFT reference stored).
 
     Parameters
     ----------
-    case_key
-        Case key.
     model
         Model name.
 
@@ -71,7 +71,7 @@ def _load_structs(case_key: str, model: str) -> list[Atoms] | None:
     list[ase.atoms.Atoms] | None
         Frames if the calculation output exists, otherwise ``None``.
     """
-    path = CALC_PATH / model / case_key / f"{BENCHMARK_DIR}.extxyz"
+    path = CALC_PATH / model / CASE_KEY / f"{BENCHMARK_DIR}.extxyz"
     if not path.exists():
         return None
     structs = read(path, index=":")
@@ -80,143 +80,301 @@ def _load_structs(case_key: str, model: str) -> list[Atoms] | None:
     return structs
 
 
-def _compute(structs: list[Atoms]) -> _Results:
+def _group_paths(structs: list[Atoms]) -> dict[str, list[Atoms]]:
     """
-    Compute global force MAEs.
+    Group frames by ``NEB_label`` and order each path by ``NEB_index``.
 
     Parameters
     ----------
     structs
-        Ordered frames with ``ref_forces`` and ``pred_forces``.
+        Evaluated frames.
 
     Returns
     -------
-    _Results
-        Computed errors and frames for downstream plotting/app.
+    dict[str, list[ase.atoms.Atoms]]
+        Ordered frames indexed by path label.
     """
-    ref_f = np.concatenate([s.arrays["ref_forces"].flatten() for s in structs])
-    pred_f = np.concatenate([s.arrays["pred_forces"].flatten() for s in structs])
+    grouped: dict[str, list[tuple[float, int, Atoms]]] = defaultdict(list)
+    for pos, atoms in enumerate(structs):
+        label = str(atoms.info.get("NEB_label", CASE_KEY))
+        index = float(atoms.info.get("NEB_index", pos))
+        grouped[label].append((index, pos, atoms))
 
-    return _Results(
-        force_mae=mae(ref_f, pred_f),
-        ref_forces_flat=ref_f.tolist(),
-        pred_forces_flat=pred_f.tolist(),
-        structs=structs,
+    return {
+        label: [item[2] for item in sorted(items, key=lambda x: (x[0], x[1]))]
+        for label, items in sorted(grouped.items())
+    }
+
+
+def _compute(structs: list[Atoms]) -> _ModelResults:
+    """
+    Compute global force, relative-energy, and barrier MAEs plus per-path data.
+
+    Parameters
+    ----------
+    structs
+        Evaluated frames containing ``ref_energy_ev``, ``pred_energy_ev``,
+        ``ref_forces``, and ``pred_forces``.
+
+    Returns
+    -------
+    _ModelResults
+        Aggregated metrics and per-path results.
+    """
+    grouped = _group_paths(structs)
+    path_results: list[_PathResult] = []
+    all_ref_f: list[np.ndarray] = []
+    all_pred_f: list[np.ndarray] = []
+    all_ref_rel_e: list[float] = []
+    all_pred_rel_e: list[float] = []
+
+    for label, frames in grouped.items():
+        ref_e = np.asarray([float(s.info["ref_energy_ev"]) for s in frames])
+        pred_e = np.asarray([float(s.info["pred_energy_ev"]) for s in frames])
+        ref_rel = ref_e - ref_e[0]
+        pred_rel = pred_e - pred_e[0]
+
+        ref_f = np.concatenate(
+            [np.asarray(s.arrays["ref_forces"], dtype=float).ravel() for s in frames]
+        )
+        pred_f = np.concatenate(
+            [np.asarray(s.arrays["pred_forces"], dtype=float).ravel() for s in frames]
+        )
+        all_ref_f.append(ref_f)
+        all_pred_f.append(pred_f)
+
+        if len(frames) > 1:
+            all_ref_rel_e.extend(ref_rel[1:].tolist())
+            all_pred_rel_e.extend(pred_rel[1:].tolist())
+
+        indices = [float(s.info.get("NEB_index", i)) for i, s in enumerate(frames)]
+        path_results.append(
+            _PathResult(
+                label=label,
+                indices=indices,
+                ref_rel_e=ref_rel.tolist(),
+                pred_rel_e=pred_rel.tolist(),
+                ref_barrier=float(np.max(ref_rel)),
+                pred_barrier=float(np.max(pred_rel)),
+                force_mae=float(mae(ref_f, pred_f)),
+                structs=frames,
+            )
+        )
+
+    force_mae = float(mae(np.concatenate(all_ref_f), np.concatenate(all_pred_f)))
+    rel_energy_mae = (
+        float(mae(all_ref_rel_e, all_pred_rel_e)) if all_ref_rel_e else float("nan")
+    )
+    barrier_mae = float(
+        mae(
+            [p.ref_barrier for p in path_results],
+            [p.pred_barrier for p in path_results],
+        )
+    )
+
+    return _ModelResults(
+        force_mae=force_mae,
+        rel_energy_mae=rel_energy_mae,
+        barrier_mae=barrier_mae,
+        paths=path_results,
     )
 
 
-def _write_assets(case_key: str, model: str, results: _Results) -> None:
+def _write_profiles_and_bands(model: str, results: _ModelResults) -> None:
     """
-    Write structure trajectory for the app.
+    Write per-path NEB trajectories and DFT-vs-MLIP energy profile plots.
 
     Parameters
     ----------
-    case_key
-        Case key.
     model
         Model name.
     results
-        Computed errors and frames.
+        Computed model results.
     """
-    out_dir = OUT_PATH / case_key / model
-    out_dir.mkdir(parents=True, exist_ok=True)
-    write(out_dir / f"{model}-frames.extxyz", results.structs)
+    model_dir = OUT_PATH / model
+    profile_dir = model_dir / "profiles"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+
+    for path_res in results.paths:
+        write(model_dir / f"band_{path_res.label}.extxyz", path_res.structs)
+
+        fig = go.Figure()
+        customdata = [path_res.label] * len(path_res.indices)
+        fig.add_scatter(
+            x=path_res.indices,
+            y=path_res.ref_rel_e,
+            name="DFT (PBE)",
+            mode="lines+markers",
+            line={"dash": "dash", "color": "#444444"},
+            customdata=customdata,
+            hovertemplate=(
+                "Path %{customdata}<br>Image %{x}<br>"
+                "DFT relative energy: %{y:.3f} eV<extra></extra>"
+            ),
+        )
+        fig.add_scatter(
+            x=path_res.indices,
+            y=path_res.pred_rel_e,
+            name=model,
+            mode="lines+markers",
+            customdata=customdata,
+            hovertemplate=(
+                "Path %{customdata}<br>Image %{x}<br>"
+                f"{model} relative energy: %{{y:.3f}} eV<extra></extra>"
+            ),
+        )
+        fig.update_layout(
+            title=f"Dopant NEB profile: {path_res.label}",
+            xaxis_title="NEB image index",
+            yaxis_title="Relative energy / eV",
+            showlegend=True,
+        )
+        fig.write_json(profile_dir / f"{path_res.label}.json")
 
 
-def _write_plots(case_key: str, case_label: str, model: str, results: _Results) -> None:
+def _write_overview_plots(model: str, results: _ModelResults) -> None:
     """
-    Write Dash/Plotly JSON plots for one (case, model) pair.
+    Write per-model overview plots for Force MAE, Relative Energy, and Barriers.
 
     Parameters
     ----------
-    case_key
-        Case key.
-    case_label
-        Human-friendly case label.
     model
         Model name.
     results
-        Computed errors and frames.
+        Computed model results.
     """
-    OUT_PATH.mkdir(parents=True, exist_ok=True)
+    model_dir = OUT_PATH / model
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    path_labels = [p.label for p in results.paths]
+    path_force_maes = [p.force_mae for p in results.paths]
+
+    @plot_scatter(
+        filename=model_dir / "figure_force_mae.json",
+        title=f"Per-path force MAE ({model})",
+        x_label="Dopant NEB path index",
+        y_label="Force MAE / (eV/Å)",
+        hoverdata={"Path": path_labels},
+        hovertemplate="<b>Force MAE: </b>%{y:.3f} eV/Å<br>",
+    )
+    def plot_force_mae() -> dict[str, list[list]]:
+        """
+        Plot per-path force MAE.
+
+        Returns
+        -------
+        dict[str, list[list]]
+            Mapping of model name to x/y arrays.
+        """
+        return {model: [list(range(len(path_labels))), path_force_maes]}
+
+    plot_force_mae()
+
+    ref_rel_all: list[float] = []
+    pred_rel_all: list[float] = []
+    frame_indices: list[str] = []
+    frame_paths: list[str] = []
+    for path_res in results.paths:
+        for img_idx, ref_val, pred_val in zip(
+            path_res.indices[1:],
+            path_res.ref_rel_e[1:],
+            path_res.pred_rel_e[1:],
+            strict=True,
+        ):
+            ref_rel_all.append(ref_val)
+            pred_rel_all.append(pred_val)
+            frame_indices.append(f"{img_idx:g}")
+            frame_paths.append(path_res.label)
 
     @plot_parity(
-        filename=OUT_PATH / f"figure_{model}_{case_key}_forces.json",
-        title=f"Force comparison ({case_label})",
-        x_label="Reference force component / (eV/Å)",
-        y_label="Predicted force component / (eV/Å)",
+        filename=model_dir / "figure_relative_energy.json",
+        title=f"Relative energy parity ({model})",
+        x_label="Reference relative energy / eV",
+        y_label="Predicted relative energy / eV",
+        hoverdata={"Image": frame_indices, "Path": frame_paths},
     )
-    def plot_forces() -> dict[str, list[float]]:
+    def plot_relative_energy() -> dict[str, list[float]]:
         """
-        Plot force parity for a single model and case.
+        Plot per-frame relative energy parity.
 
         Returns
         -------
         dict[str, list[float]]
-            Reference and predicted force components.
+            Reference and predicted relative energies.
         """
-        return {"ref": results.ref_forces_flat, model: results.pred_forces_flat}
+        return {"ref": ref_rel_all, model: pred_rel_all}
 
-    plot_forces()
+    plot_relative_energy()
+
+    @plot_parity(
+        filename=model_dir / "figure_barrier.json",
+        title=f"Forward barrier parity ({model})",
+        x_label="Reference barrier / eV",
+        y_label="Predicted barrier / eV",
+        hoverdata={"Path": path_labels},
+    )
+    def plot_barriers() -> dict[str, list[float]]:
+        """
+        Plot per-path barrier parity.
+
+        Returns
+        -------
+        dict[str, list[float]]
+            Reference and predicted barrier heights.
+        """
+        return {
+            "ref": [p.ref_barrier for p in results.paths],
+            model: [p.pred_barrier for p in results.paths],
+        }
+
+    plot_barriers()
 
 
 @pytest.fixture
-def case_results() -> dict[tuple[str, str], _Results]:
+def model_results() -> dict[str, _ModelResults]:
     """
-    Compute results for all available (case, model) combinations.
+    Compute metrics and write plots/assets for all completed models.
 
     Returns
     -------
-    dict[tuple[str, str], _Results]
-        Results indexed by ``(case_key, model_name)``.
+    dict[str, _ModelResults]
+        Results indexed by model name.
     """
     OUT_PATH.mkdir(parents=True, exist_ok=True)
-    results: dict[tuple[str, str], _Results] = {}
-    for case in CASES:
-        for model in MODELS:
-            structs = _load_structs(case.key, model)
-            if structs is None:
-                continue
-            computed = _compute(structs)
-            _write_assets(case.key, model, computed)
-            _write_plots(case.key, case.label, model, computed)
-            results[(case.key, model)] = computed
+    results: dict[str, _ModelResults] = {}
+    for model in completed_models(CALC_PATH, MODELS):
+        structs = _load_structs(model)
+        if structs is None:
+            continue
+        computed = _compute(structs)
+        _write_profiles_and_bands(model, computed)
+        _write_overview_plots(model, computed)
+        results[model] = computed
     return results
 
 
 @pytest.fixture
 def metrics_dict(
-    case_results: dict[tuple[str, str], _Results],
-    failure_rate: dict[str, float],
+    model_results: dict[str, _ModelResults],
 ) -> dict[str, dict[str, float]]:
     """
     Build raw metric dict for the benchmark table.
 
     Parameters
     ----------
-    case_results
-        Results indexed by ``(case_key, model_name)``.
-    failure_rate
-        Fraction of failed dopant-hop NEBs per model.
+    model_results
+        Computed results indexed by model name.
 
     Returns
     -------
     dict[str, dict[str, float]]
         Metric values for all models.
     """
-    metrics: dict[str, dict[str, float]] = {}
-
-    metrics["NEB failure rate"] = failure_rate
-
-    for case in CASES:
-        force_key = f"Force MAE ({case.label})"
-        metrics[force_key] = {}
-        for model in MODELS:
-            result = case_results.get((case.key, model))
-            if result is None:
-                continue
-            metrics[force_key][model] = result.force_mae
-    return metrics
+    return {
+        "Force MAE": {m: r.force_mae for m, r in model_results.items()},
+        "Relative Energy MAE": {m: r.rel_energy_mae for m, r in model_results.items()},
+        "Barrier MAE": {m: r.barrier_mae for m, r in model_results.items()},
+    }
 
 
 @pytest.fixture
@@ -245,7 +403,7 @@ def metrics(metrics_dict: dict[str, dict[str, float]]) -> dict[str, dict]:
 
 def test_al2o3_defects(metrics: dict[str, dict]) -> None:
     """
-    Run analysis for Al2O3 defects DFT singlepoints and dopant-hop NEBs.
+    Run analysis for Al2O3 dopant NEB DFT singlepoints.
 
     Parameters
     ----------
@@ -253,89 +411,6 @@ def test_al2o3_defects(metrics: dict[str, dict]) -> None:
         Benchmark metrics table.
     """
     write_struct_info(
-        data_path=[
-            *CALC_PATH.glob("mock/*/al2o3_defects.extxyz"),
-            *CALC_PATH.glob("mock/stability/*-neb-band.extxyz"),
-        ],
+        data_path=CALC_PATH / "mock" / CASE_KEY / f"{BENCHMARK_DIR}.extxyz",
         out_path=OUT_PATH,
     )
-
-
-def _hop_barriers(model_name: str) -> dict[str, float]:
-    """
-    Read the NEB hump above the higher endpoint for every dopant hop of a model.
-
-    Parameters
-    ----------
-    model_name
-        Name of the model.
-
-    Returns
-    -------
-    dict[str, float]
-        ``barrier - max(dE, 0)`` (eV, NaN if the NEB failed) indexed by hop label.
-    """
-    barriers = {}
-    for path in sorted((CALC_PATH / model_name / "stability").glob("*.dat")):
-        barrier, delta_e, _ = np.loadtxt(path)
-        barriers[path.name.removesuffix("-neb-results.dat")] = float(
-            barrier - max(delta_e, 0.0)
-        )
-    return barriers
-
-
-def _plot_hop_barriers(model_name: str, barriers: dict[str, float]) -> None:
-    """
-    Plot the barrier of every dopant hop for a model.
-
-    Parameters
-    ----------
-    model_name
-        Name of the model.
-    barriers
-        Barrier indexed by hop label.
-    """
-
-    @plot_scatter(
-        filename=OUT_PATH / model_name / "figure_hop_barriers.json",
-        title=f"Dopant-hop NEB barriers ({model_name})",
-        x_label="Hop",
-        y_label="Barrier above higher endpoint / eV",
-        hoverdata={"Hop": list(barriers)},
-        hovertemplate="<b>Barrier above higher endpoint: </b>%{y:.3f} eV<br>",
-        horizontal_lines=[{"y": BARRIER_LIMIT, "name": "failure cap"}],
-    )
-    def plot_barriers() -> dict[str, list[list]]:
-        """
-        Plot hop barriers.
-
-        Returns
-        -------
-        dict[str, list[list]]
-            Mapping of model name to x/y arrays.
-        """
-        return {model_name: [list(range(len(barriers))), list(barriers.values())]}
-
-    plot_barriers()
-
-
-@pytest.fixture
-def failure_rate() -> dict[str, float]:
-    """
-    Get the fraction of dopant-hop NEBs that crashed or blew up per model.
-
-    Returns
-    -------
-    dict[str, float]
-        Failure fraction in [0, 1], or NaN if no hops were run.
-    """
-    rates = {}
-    for model_name in MODELS:
-        barriers = _hop_barriers(model_name)
-        if not barriers:
-            rates[model_name] = float("nan")
-            continue
-        _plot_hop_barriers(model_name, barriers)
-        failed = [not b <= BARRIER_LIMIT for b in barriers.values()]  # NaN fails
-        rates[model_name] = float(np.mean(failed))
-    return rates

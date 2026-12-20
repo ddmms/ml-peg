@@ -1,0 +1,7 @@
+metrics:
+  NEB failure rate:
+    good: 0.0
+    bad: 1.0
+    unit: null
+    tooltip: "Fraction of model-driven dopant-hop NEBs in alpha-Al2O3 that crash or rise over 5 eV above the higher endpoint."
+    level_of_theory: Reference-free

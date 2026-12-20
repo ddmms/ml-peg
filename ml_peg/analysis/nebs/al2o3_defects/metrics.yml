@@ -1,13 +1,19 @@
 metrics:
-  Force MAE (all dopants):
-    good: 0.0
+  Force MAE:
+    good: 0.05
     bad: 0.5
     unit: eV/Å
-    tooltip: "Mean Absolute Error of forces along dopant NEB paths"
+    tooltip: "MAE between MLIP and DFT (PBE) single-point force components across all atoms and images along the dopant NEB paths."
     level_of_theory: PBE
-  NEB failure rate:
-    good: 0.0
+  Relative Energy MAE:
+    good: 0.05
+    bad: 0.5
+    unit: eV
+    tooltip: "MAE between MLIP and DFT (PBE) relative single-point energies along each dopant NEB path (image 0 shifted to 0 eV, evaluated over images i > 0)."
+    level_of_theory: PBE
+  Barrier MAE:
+    good: 0.1
     bad: 1.0
-    unit: null
-    tooltip: "Fraction of short model-driven dopant-hop NEBs that crash or rise over 5 eV above the higher endpoint"
-    level_of_theory: Reference-free
+    unit: eV
+    tooltip: "MAE between MLIP and DFT (PBE) forward migration barrier heights (max(E) - E_0) across all dopant NEB paths."
+    level_of_theory: PBE

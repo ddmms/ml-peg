@@ -263,3 +263,93 @@ The input geometries come from calculations at the
 :math:`\omega B97X-D3/def2-TZVP` level of theory. The barrier metric compares
 against energies at this level of theory. The benchmark protocol is adapted from
 MLIP Audit, which is credited through the test suite citation.
+
+
+Al2O3 defects
+=============
+
+Summary
+-------
+
+Performance in predicting DFT singlepoint energies, migration barriers, and forces
+along fixed nudged-elastic-band (NEB) images for substitutional dopant migration in
+:math:`\alpha\text{-Al}_2\text{O}_3`.
+
+Metrics
+-------
+
+MLIPs are evaluated on archived CASTEP-ordered frames spanning multiple dopant
+migration paths in a 120-atom :math:`2\times 2\times 1` :math:`\alpha\text{-Al}_2\text{O}_3`
+supercell (one dopant atom plus one neighbouring vacancy, 119 atoms per frame).
+
+1. Force MAE
+
+Component-wise mean absolute error (MAE) of forces across all atoms and images
+along the dopant NEB paths.
+
+2. Relative Energy MAE
+
+Mean absolute error (MAE) of relative single-point energies along each dopant NEB
+path, shifting image 0 to 0 eV for both reference and prediction and evaluating over
+images :math:`i > 0`.
+
+3. Barrier MAE
+
+Mean absolute error (MAE) of forward migration barrier heights
+(:math:`\max_i(E_i - E_0)`) across all dopant NEB paths.
+
+Benchmark speed
+---------------
+
+Fast: single-point evaluations run in under one minute for ``mace-mp-0a`` on an A100 GPU.
+
+Data availability
+-----------------
+
+Input/reference data:
+
+* Reference trajectories (including per-image CASTEP PBE energies and forces,
+  in CASTEP atom ordering) are distributed as a zip archive downloaded on-demand
+  from the ML-PEG S3 store (``inputs/nebs/al2o3_defects/al2o3_defects.zip``).
+* Reference DFT single-point calculations come from the MACE-MP-0 study
+  (Batatia et al., 2025) using spin-polarised CASTEP PBE with EDFT, 520 eV plane-wave
+  cutoff, and 0.05 :math:`\text{\AA}^{-1}` k-point spacing.
+
+
+Al2O3 NEB stability
+===================
+
+Summary
+-------
+
+Path-finding stability of MLIPs on live, model-driven dopant migration NEBs in a
+120-atom :math:`2\times 2\times 1` :math:`\alpha\text{-Al}_2\text{O}_3` supercell.
+
+Metrics
+-------
+
+For each dopant and substitution site (default: Y at Al site 0 and O site 12), all
+in-cell nearest neighbours within a 2.0 Å dopant cutoff define candidate vacancy-hop
+paths. Each model relaxes both endpoints (fixed cell, 10 steps) and runs a short
+5-image, 10-step ASE-interpolated NEB via ``janus-core``.
+
+1. NEB failure rate
+
+Fraction of dopant-hop NEBs that either crash (producing NaN) or exhibit a barrier
+above the higher endpoint (:math:`\text{barrier} - \max(\Delta E, 0)`) exceeding
+5.0 eV. Incomplete sweeps missing any expected hop are reported as NaN.
+
+Benchmark speed
+---------------
+
+Slow: marked slow pending multi-model GPU profiling and potential expansion across
+additional dopants and NEB convergence steps.
+
+Data availability
+-----------------
+
+Input structure:
+
+* :math:`\alpha\text{-Al}_2\text{O}_3` conventional cell from Materials Project
+  (``mp-1143``), bundled in ``ml_peg/calcs/nebs/al2o3_neb_stability/data/al2o3_mp-1143.xyz``.
+* Adapted from the alumina dopant NEB protocol in Batatia et al. (2025).
