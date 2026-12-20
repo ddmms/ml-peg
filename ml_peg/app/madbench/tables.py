@@ -14,6 +14,10 @@ from dash.html import Div, Label
 from ml_peg.analysis.utils.utils import get_table_style
 from ml_peg.app import APP_ROOT
 from ml_peg.app.base_app import BaseApp
+from ml_peg.app.utils.build_components import build_speed_badge, build_test_suite_badge
+from ml_peg.app.utils.build_credits import build_benchmark_credit_components
+from ml_peg.app.utils.theory import reference_category, reference_group
+from ml_peg.app.utils.utils import load_model_registry_configs
 
 DATA_PATH = APP_ROOT / "data" / "madbench"
 
@@ -43,19 +47,33 @@ CLASS_OPTIONS = [
     {"label": "Clusters", "value": "cluster"},
 ]
 
-MODE_OPTIONS = [
-    {"label": "Frames shared by ranked models", "value": "common"},
-    {"label": "All frames each model predicted", "value": "available"},
-]
+CLASS_LABELS = {option["value"]: option["label"] for option in CLASS_OPTIONS}
+
+# never a dataset ID
+ALL_DATASETS = "*"
+
+# PBE+U counts as PBE
+REFERENCE_FUNCTIONALS = {
+    "mad/r2scan": "r²SCAN",
+    "matpes/r2scan": "r²SCAN",
+    "matpes/pbe": "PBE",
+    "omat24/static": "PBE",
+    "alexandria/static": "PBE",
+    "mptrj/static": "PBE",
+}
+
+OUTLINE = "inset 0 0 0 2px #d9534f"
+
+MISMATCH_KEY = (
+    "A red outline marks a different training functional for this model head. "
+    "Matching functionals can still differ in spin, core treatment or other settings."
+)
 
 # MAD-2 cells differ from VASP cells here
 INTERNAL_DATASET = "mad2"
 MAD_REFERENCE = "mad/r2scan"
 
-RANK_NOTE = (
-    "Only complete scores on the same frames are ranked and coloured, other scores "
-    "are diagnostic."
-)
+RANK_NOTE = "Colours rank complete scores on shared frames within each column."
 
 ENERGY_NOTE = (
     "Energies only where POTCAR, Hubbard U and energy definition match the model's "
@@ -196,6 +214,34 @@ def class_choices(
     return offered, values[0] if values else None
 
 
+def excluded_elements(
+    dataset: dict, class_name: str, excluded: list[str] | None
+) -> set[str]:
+    """
+    Get the excluded elements present in a selection.
+
+    Parameters
+    ----------
+    dataset
+        Dataset entry of datasets.json, with the elements of each class.
+    class_name
+        Selected structure class.
+    excluded
+        Elements excluded in the global filter.
+
+    Returns
+    -------
+    set[str]
+        Excluded elements found in the selection.
+    """
+    if not excluded:
+        return set()
+
+    elements = dataset["elements"]
+
+    return set(elements.get(class_name, elements["all"])).intersection(excluded)
+
+
 def filtered_selection(
     dataset: dict, class_name: str, excluded: list[str] | None
 ) -> str:
@@ -216,11 +262,7 @@ def filtered_selection(
     str
         The notice, empty when the selection has no excluded element.
     """
-    if not excluded:
-        return ""
-
-    elements = dataset["elements"]
-    overlap = set(elements.get(class_name, elements["all"])).intersection(excluded)
+    overlap = excluded_elements(dataset, class_name, excluded)
 
     if not overlap:
         return ""
@@ -273,7 +315,6 @@ def model_tooltip(model: dict, extra: str = "") -> dict:
     """
     lines = [
         f"**{model['name']}**",
-        f"Identifier: `{model['identifier']}`",
         f"Checkpoint: {model['checkpoint']}",
         f"Training: {model['training_data']}",
     ]
@@ -282,6 +323,180 @@ def model_tooltip(model: dict, extra: str = "") -> dict:
         "value": "  \n".join([*lines, extra] if extra else lines),
         "type": "markdown",
     }
+
+
+def training_functional(level: str | None) -> str | None:
+    """
+    Get the functional of a registry level of theory.
+
+    Parameters
+    ----------
+    level
+        Level of theory of the model in the ML-PEG registry.
+
+    Returns
+    -------
+    str | None
+        The functional, None when the level is missing or names several.
+    """
+    if not level or " and " in level or "," in level:
+        return None
+
+    method = level.split("/")[0].split("+")[0].strip()
+
+    if method == "DFT" or reference_category(method) is None:
+        return None
+
+    return reference_group(method)
+
+
+def functional_note(level: str | None, reference: str) -> tuple[bool, str]:
+    """
+    Compare the training functional of a model with that of a reference.
+
+    Parameters
+    ----------
+    level
+        Level of theory of the model in the ML-PEG registry.
+    reference
+        Reference key.
+
+    Returns
+    -------
+    tuple[bool, str]
+        Whether the functionals are known to differ, and one sentence on it.
+    """
+    trained = training_functional(level)
+    target = REFERENCE_FUNCTIONALS.get(reference)
+
+    if trained is None:
+        return False, "Training functional unknown from the model registry."
+
+    if target is None:
+        return False, "Functional of this reference unknown."
+
+    if trained != target:
+        text = f"DFT functional mismatch, trained on {trained}, reference {target}."
+        return True, text
+
+    return False, f"Same functional ({trained}), other DFT settings may differ."
+
+
+def mismatch_key() -> Div:
+    """
+    Build the key of the functional mismatch outline.
+
+    Returns
+    -------
+    Div
+        Outlined swatch and its explanation.
+    """
+    swatch = html.Span(
+        style={
+            "display": "inline-block",
+            "width": "14px",
+            "height": "14px",
+            "marginRight": "6px",
+            "verticalAlign": "middle",
+            "boxShadow": OUTLINE,
+        }
+    )
+
+    return Div([swatch, MISMATCH_KEY], style=NOTE_STYLE)
+
+
+def value_text(value: float | None, precision: int) -> str:
+    """
+    Format a statistic for a tooltip.
+
+    Parameters
+    ----------
+    value
+        Statistic, None when missing.
+    precision
+        Digits after the decimal point.
+
+    Returns
+    -------
+    str
+        The number, or a dash when missing.
+    """
+    return "-" if value is None else f"{value:.{precision}f}"
+
+
+def error_cell(row: dict | None, prop: str, summary: dict) -> tuple[float | None, str]:
+    """
+    Get the MAE of one model on one sample and the details of the same score.
+
+    Parameters
+    ----------
+    row
+        Error row of the model, None without a prediction.
+    prop
+        Selected property, forces, energy or stress.
+    summary
+        Frame counts of the sample and reference.
+
+    Returns
+    -------
+    tuple[float | None, str]
+        The MAE, None when there is none, and the markdown tooltip.
+    """
+    if row is None:
+        return None, "No prediction for this sample."
+
+    if prop == "energy" and not row["comparable"]:
+        return None, f"Energy not compared, {row['energies']}."
+
+    scored = row[f"{prop}_scored"]
+    total = row[f"{prop}_eligible"]
+
+    if prop == "energy":
+        coverage = f"Scored on {scored} of {total} frames, {row['energies']}."
+    else:
+        coverage = f"Scored on {scored} of {total} labelled frames."
+
+    # the reasons are counted for forces only
+    if prop == "forces":
+        coverage += " " + reasons_text(row["not_scored"])
+
+    value = row[f"{prop}_mae"]
+
+    if value is None:
+        return None, coverage
+
+    if row[f"{prop}_ranked"]:
+        frames = summary["common_frames"][prop]
+        count = f"Ranked, on the {frames} frames shared by the ranked models."
+    else:
+        count = f"Unranked, on its own {scored} frames."
+
+    return value, "  \n".join([statistics_text(row, prop), count, coverage])
+
+
+def statistics_text(row: dict, prop: str) -> str:
+    """
+    List the statistics of one error row.
+
+    Parameters
+    ----------
+    row
+        Error row of the model.
+    prop
+        Selected property, forces, energy or stress.
+
+    Returns
+    -------
+    str
+        MAE, RMSE, 95th percentile and maximum with the unit.
+    """
+    _, unit, precision, _ = PROPERTIES[prop]
+    values = ", ".join(
+        f"{name} {value_text(row[f'{prop}_{stat}'], precision)}"
+        for stat, name in STATISTICS.items()
+    )
+
+    return f"{values} {unit}"
 
 
 def number(nully: str, precision: int) -> Format:
@@ -367,47 +582,83 @@ def data_table(identifier: str, **kwargs) -> DataTable:
     )
 
 
-def rank_colours(rows: list[dict], columns: list[str]) -> list[dict]:
+def rank_colours(
+    rows: list[dict], ranked: set[tuple[str, str]], columns: list[str]
+) -> list[dict]:
     """
     Colour each column by the rank of the ranked scores in it.
 
     Parameters
     ----------
     rows
-        Table rows, None where a score is not ranked.
+        Table rows with the model ID under ``id``.
+    ranked
+        Model ID and column of every ranked score.
     columns
         Numeric columns to colour, lower is better.
 
     Returns
     -------
     list[dict]
-        Conditional styles, cells without a ranked score stay uncoloured.
+        Conditional styles bound to the model, other cells stay uncoloured.
     """
-    if not rows:
-        return []
-
-    scored = [dict(row) for row in rows]
-
-    for column in columns:
-        values = sorted({row[column] for row in rows if row[column] is not None})
-
-        for row in scored:
-            if row[column] is not None:
-                rank = values.index(row[column])
-                row[column] = rank / (len(values) - 1) if len(values) > 1 else 0.0
-
     style = []
 
     for column in columns:
-        style += get_table_style(
-            rows, scored_data=scored, normalized=True, all_cols=False, col_names=column
-        )
+        cells = [
+            row
+            for row in rows
+            if (row["id"], column) in ranked and row[column] is not None
+        ]
+        values = sorted({row[column] for row in cells})
 
-    # keep colours, do not dim columns
+        for row in cells:
+            # best rank scores 1 as in ML-PEG
+            rank = values.index(row[column])
+            score = 1 - rank / (len(values) - 1) if len(values) > 1 else 1.0
+
+            rule = get_table_style(
+                [{column: row[column]}],
+                scored_data=[{column: score}],
+                normalized=True,
+                all_cols=False,
+                col_names=column,
+            )[0]
+
+            style.append(
+                {
+                    "if": {
+                        "filter_query": "{id} = " + json.dumps(row["id"]),
+                        "column_id": column,
+                    },
+                    "backgroundColor": rule["backgroundColor"],
+                    "color": rule["color"],
+                }
+            )
+
+    return style
+
+
+def outlines(cells: list[tuple[str, str]]) -> list[dict]:
+    """
+    Outline the cells with a known functional mismatch.
+
+    Parameters
+    ----------
+    cells
+        Model ID and column of every outlined cell.
+
+    Returns
+    -------
+    list[dict]
+        Conditional styles with a thin red outline.
+    """
     return [
-        entry
-        for entry in style
-        if "backgroundColor" in entry and entry.get("color") != "transparent"
+        {
+            "if": {"filter_query": "{id} = " + json.dumps(model), "column_id": column},
+            "boxShadow": OUTLINE,
+        }
+        for model, column in cells
     ]
 
 
@@ -423,9 +674,6 @@ class MadbenchApp(BaseApp):
         Benchmark description shown in the app.
     """
 
-    # folder of the empty metrics table
-    part = ""
-
     def __init__(self, name: str, description: str) -> None:
         """
         Load the app data and initialise the app.
@@ -440,16 +688,43 @@ class MadbenchApp(BaseApp):
         # loaded once, the callbacks only read it
         self.datasets, self.data = load_data()
 
+        # one registry entry per model and head
+        self.levels = {
+            model: config.get("level_of_theory")
+            for model, config in load_model_registry_configs().items()
+            if isinstance(config, dict)
+        }
+
+        # both pages read the errors table, which gives the credits of the calculation
         super().__init__(
             name=name,
             description=description,
-            table_path=DATA_PATH / self.part / f"{self.part}_metrics_table.json",
-            info_path=DATA_PATH / self.part / "info.json",
+            table_path=DATA_PATH / "errors" / "errors_metrics_table.json",
+            info_path=DATA_PATH / "errors" / "info.json",
             extra_components=[],
             docs_url=DOCS_URL,
             test_suite_ids=TEST_SUITE_ID,
             include_ml_peg=False,
         )
+
+    def dataset_ids(self, dataset: str) -> list[str]:
+        """
+        Get the datasets of a selection.
+
+        Parameters
+        ----------
+        dataset
+            Dataset ID, or all datasets.
+
+        Returns
+        -------
+        list[str]
+            Dataset IDs with app data.
+        """
+        if dataset == ALL_DATASETS:
+            return list(self.data)
+
+        return [dataset] if dataset in self.data else []
 
     def classes(self, dataset: str) -> list[str]:
         """
@@ -458,14 +733,21 @@ class MadbenchApp(BaseApp):
         Parameters
         ----------
         dataset
-            Dataset ID.
+            Dataset ID, or all datasets.
 
         Returns
         -------
         list[str]
             Structure classes, empty for an unknown dataset.
         """
-        return self.datasets.get(dataset, {}).get("classes", [])
+        classes = []
+
+        for key in self.dataset_ids(dataset):
+            classes += [
+                name for name in self.datasets[key]["classes"] if name not in classes
+            ]
+
+        return classes
 
     def notice(self, dataset: str, class_name: str, excluded: list[str] | None) -> str:
         """
@@ -497,19 +779,24 @@ class MadbenchApp(BaseApp):
         Parameters
         ----------
         dataset
-            Selected dataset ID.
+            Selected dataset ID, or all datasets.
 
         Returns
         -------
         str
-            One sentence, empty when every reference file is present.
+            One sentence per dataset, empty when every reference file is present.
         """
-        missing = self.datasets.get(dataset, {}).get("missing_references")
+        sentences = []
 
-        if not missing:
-            return ""
+        for key in self.dataset_ids(dataset):
+            missing = self.datasets[key].get("missing_references")
 
-        return f"Missing reference files: {', '.join(missing)}. "
+            if missing:
+                label = self.datasets[key]["label"]
+                files = ", ".join(missing)
+                sentences.append(f"{label} misses reference files {files}.")
+
+        return " ".join(sentences)
 
     def default_dataset(self) -> str | None:
         """
@@ -548,16 +835,32 @@ class MadbenchApp(BaseApp):
 
     def header(self) -> list:
         """
-        Get the title, description and documentation link.
+        Get the title, badges, description, credits and documentation link.
 
         Returns
         -------
         list
-            Header components.
+            Header components, built as in the standard benchmark layout.
         """
+        badges = [build_test_suite_badge(name) for name in self.test_suite_ids]
+        speed = build_speed_badge(getattr(self.table, "speed", None))
+        title = Div(
+            [html.H2(self.name, style={"margin": "0"}), *badges],
+            style={
+                "display": "flex",
+                "alignItems": "center",
+                "flexWrap": "wrap",
+                "gap": "10px",
+            },
+        )
+
         return [
-            html.H2(self.name),
-            html.P(self.description),
+            title,
+            *([Div(speed, style={"margin": "8px 0 0"})] if speed else []),
+            html.H3(self.description),
+            build_benchmark_credit_components(
+                self.credits, test_suite_ids=self.test_suite_ids, name=self.name
+            ),
             html.A(
                 "View documentation →",
                 href=self.docs_url,
@@ -566,8 +869,8 @@ class MadbenchApp(BaseApp):
             ),
         ]
 
-    def link_selectors(self) -> None:
-        """Offer the properties and structures of the selected dataset."""
+    def link_properties(self) -> None:
+        """Offer the properties of the selected dataset."""
 
         @callback(
             Output(f"{self.name}-property", "options"),
@@ -592,6 +895,9 @@ class MadbenchApp(BaseApp):
                 The options and the selected property.
             """
             return property_choices(PROPERTY_OPTIONS, self.classes(dataset), prop)
+
+    def link_classes(self) -> None:
+        """Offer the structures of the selected dataset and property."""
 
         @callback(
             Output(f"{self.name}-class", "options"),
@@ -626,8 +932,6 @@ class MadbenchApp(BaseApp):
 class ErrorsApp(MadbenchApp):
     """Errors of every model against one reference and one property at a time."""
 
-    part = "errors"
-
     def reference_choices(
         self, dataset: str, reference: str | None
     ) -> tuple[list[dict], str | None]:
@@ -637,7 +941,7 @@ class ErrorsApp(MadbenchApp):
         Parameters
         ----------
         dataset
-            Dataset ID.
+            Dataset ID, or all datasets.
         reference
             Selected reference key.
 
@@ -647,7 +951,11 @@ class ErrorsApp(MadbenchApp):
             The options and the selected reference, the MAD-2 reference or the first
             when the previous one is not offered.
         """
-        references = self.data.get(dataset, {}).get("references", {})
+        references = {}
+
+        for key in self.dataset_ids(dataset):
+            references.update(self.data[key]["references"])
+
         options = [{"label": name, "value": key} for key, name in references.items()]
 
         if reference in references:
@@ -667,16 +975,20 @@ class ErrorsApp(MadbenchApp):
         Div
             Benchmark layout.
         """
-        references, reference = self.reference_choices(
-            self.default_dataset(), MAD_REFERENCE
+        dataset = ALL_DATASETS if len(self.datasets) > 1 else self.default_dataset()
+        references, reference = self.reference_choices(dataset, MAD_REFERENCE)
+        properties, prop = property_choices(
+            PROPERTY_OPTIONS, self.classes(dataset), "forces"
         )
-        dataset, prop, structures = self.selectors()
+        datasets = [{"label": d["label"], "value": k} for k, d in self.datasets.items()]
+
+        if len(datasets) > 1:
+            datasets.insert(0, {"label": "All", "value": ALL_DATASETS})
+
         selectors = [
-            dataset,
+            dropdown(f"{self.name}-dataset", "Dataset", datasets, dataset),
             dropdown(f"{self.name}-reference", "Reference", references, reference),
-            prop,
-            structures,
-            dropdown(f"{self.name}-mode", "Model coverage", MODE_OPTIONS, "common"),
+            dropdown(f"{self.name}-property", "Property", properties, prop),
         ]
 
         return Div(
@@ -684,142 +996,211 @@ class ErrorsApp(MadbenchApp):
                 *self.header(),
                 Div(selectors, style=SELECTOR_STYLE),
                 Div(id=f"{self.name}-summary", style=NOTE_STYLE),
+                mismatch_key(),
                 data_table(
                     f"{self.name}-mad-table", columns=[], data=[], sort_action="native"
                 ),
             ]
         )
 
+    def error_columns(
+        self, dataset: str, reference: str, prop: str
+    ) -> list[tuple[str, str, dict]]:
+        """
+        Get the samples and structure classes shown as columns.
+
+        Parameters
+        ----------
+        dataset
+            Selected dataset ID, or all datasets.
+        reference
+            Selected reference key.
+        prop
+            Selected property, forces, energy or stress.
+
+        Returns
+        -------
+        list[tuple[str, str, dict]]
+            Dataset ID, class and frame counts of each column, one column per sample
+            for all datasets and one per class for one dataset, bulk only for stress.
+        """
+        columns = []
+
+        for key in self.dataset_ids(dataset):
+            classes = self.datasets[key]["classes"]
+            summaries = self.data[key]["errors"]["summaries"]
+
+            if prop == "stress":
+                wanted = ["bulk"]
+            elif len(classes) == 1:
+                wanted = classes
+            elif dataset == ALL_DATASETS:
+                wanted = ["all"]
+            else:
+                wanted = ["all", *classes]
+
+            for class_name in wanted:
+                summary = summaries.get(f"{reference}|{class_name}")
+
+                if summary is None:
+                    continue
+                if prop == "stress" and not summary["stress_labels"]:
+                    continue
+
+                columns.append((key, class_name, summary))
+
+        return columns
+
     def errors_view(
         self,
         dataset: str,
         reference: str,
         prop: str,
-        class_name: str,
-        mode: str,
         selected_models: list[str] | None,
-    ) -> tuple[list[dict], list[dict], list[dict], list[dict], str]:
+        excluded: list[str] | None,
+    ) -> tuple[list[dict], list[dict], list[dict], dict, list[dict], str]:
         """
-        Show one property of every model for the selected reference and frames.
+        Show the MAE of every model on each sample, or each class of one sample.
 
         Parameters
         ----------
         dataset
-            Selected dataset ID.
+            Selected dataset ID, or all datasets.
         reference
             Selected reference key.
         prop
             Selected property, forces, energy or stress.
-        class_name
-            Selected structure class.
-        mode
-            Common frames or the frames predicted by each model.
         selected_models
             Models selected in the global model filter, None before it loads.
+        excluded
+            Elements excluded in the global filter.
 
         Returns
         -------
-        tuple[list[dict], list[dict], list[dict], list[dict], str]
-            Rows, columns, tooltips, colours and the summary line.
+        tuple[list[dict], list[dict], list[dict], dict, list[dict], str]
+            Rows, columns, cell tooltips, header tooltips, styles and the summary line.
         """
-        errors = self.data[dataset]["errors"]
-        key = f"{reference}|{class_name}"
-
-        if key not in errors["summaries"]:
-            return [], [], [], [], "No labels in this selection."
-
-        summary = errors["summaries"][key]
-
-        if prop == "stress" and not summary["stress_labels"]:
-            return [], [], [], [], "No stress labels here, only bulk has stress."
-
-        models = self.data[dataset]["models"]
-        rows = [
-            row for row in errors["rows"][f"{key}|{mode}"] if row["model"] in models
-        ]
-
-        if prop == "energy":
-            rows = [row for row in rows if row["comparable"]]
-
-        if selected_models is not None:
-            rows = [row for row in rows if row["model"] in selected_models]
-
-        # ranked models first, by MAE
-        ranked = sorted(
-            (row for row in rows if row[f"{prop}_ranked"]),
-            key=lambda row: row[f"{prop}_mae"],
-        )
-        rows = ranked + [row for row in rows if not row[f"{prop}_ranked"]]
+        if prop not in PROPERTIES:
+            return [], [], [], {}, [], "No labels in this selection."
 
         _, unit, precision, _ = PROPERTIES[prop]
-        empty = "-" if mode == "common" else "no prediction"
-        columns = [
-            {"id": "MLIP", "name": "Model"},
-            {"id": "status", "name": "Status"},
-            {"id": "frames", "name": "Frames", "type": "numeric"},
-        ] + [
-            {
-                "id": stat,
-                "name": f"{name} [{unit}]",
-                "type": "numeric",
-                "format": number(empty, precision),
-            }
-            for stat, name in STATISTICS.items()
-        ]
+        columns = [{"id": "MLIP", "name": f"Model, MAE [{unit}]"}]
+        headers = {}
+        lookups = {}
+        hidden = []
+        models = {}
 
-        # ranked models share these frames
-        shared = summary["common_frames"][prop]
-        table = []
-        tooltips = []
+        for index, (key, class_name, summary) in enumerate(
+            self.error_columns(dataset, reference, prop)
+        ):
+            label = self.datasets[key]["label"]
+            class_label = CLASS_LABELS.get(class_name, class_name)
+            name = label if dataset == ALL_DATASETS else class_label
 
-        for row in rows:
-            ranked_row = row[f"{prop}_ranked"]
-            scored = row[f"{prop}_scored"]
-            total = row[f"{prop}_eligible"]
+            if excluded_elements(self.datasets[key], class_name, excluded):
+                hidden.append(name)
+                continue
 
-            table.append(
+            column = f"c{index}"
+            columns.append(
                 {
-                    "id": row["model"],
-                    "MLIP": models[row["model"]]["name"],
-                    "status": "Ranked" if ranked_row else "Unranked",
-                    "frames": shared if mode == "common" and ranked_row else scored,
-                    **{stat: row[f"{prop}_{stat}"] for stat in STATISTICS},
+                    "id": column,
+                    "name": name,
+                    "type": "numeric",
+                    "format": number("-", precision),
                 }
             )
-
-            if prop == "energy":
-                text = f"Scored on {scored} of {total} frames, {row['energies']}."
-            else:
-                text = f"Scored on {scored} of {total} labelled frames. "
-                text += reasons_text(row["not_scored"])
-
-            tooltips.append(
-                {
-                    "MLIP": model_tooltip(models[row["model"]]),
-                    "frames": {"value": text, "type": "markdown"},
-                }
+            labelled = summary["stress_labels" if prop == "stress" else "labels"]
+            headers[column] = (
+                f"{label}, {class_label}. {labelled} of "
+                f"{summary['benchmark_frames']} benchmark frames have labels. "
+                f"Ranked models share "
+                f"{summary['common_frames'][prop]} frames."
             )
 
-        colours = rank_colours(
-            [
-                {**line, **dict.fromkeys(STATISTICS)} if index >= len(ranked) else line
-                for index, line in enumerate(table)
-            ],
-            list(STATISTICS),
-        )
+            rows = self.data[key]["errors"]["rows"]
+            selection = f"{reference}|{class_name}"
+            common = {r["model"]: r for r in rows[f"{selection}|common"]}
+            available = {r["model"]: r for r in rows[f"{selection}|available"]}
+            lookups[column] = (common, available, summary)
+            models.update(self.data[key]["models"])
+
         notes = [
             self.missing_text(dataset),
-            f"{summary['labels']} of {summary['benchmark_frames']} benchmark frames "
-            "labelled by this reference.",
+            f"Hidden, with excluded elements: {', '.join(hidden)}." if hidden else "",
+        ]
+
+        if not lookups:
+            if not hidden:
+                notes.insert(0, "No labels in this selection.")
+            return [], [], [], {}, [], " ".join(filter(None, notes))
+
+        table = []
+        tooltips = []
+        ranked = set()
+        mismatched = []
+        without_energy = 0
+
+        for model in sorted(models):
+            if selected_models is not None and model not in selected_models:
+                continue
+
+            mismatch, functional = functional_note(self.levels.get(model), reference)
+            line = {"id": model, "MLIP": model}
+            tips = {"MLIP": model_tooltip(models[model], functional)}
+
+            for column, (rows, available, summary) in lookups.items():
+                row = rows.get(model)
+                value, text = error_cell(row, prop, summary)
+                line[column] = value
+
+                if row and row[f"{prop}_ranked"]:
+                    ranked.add((model, column))
+                    scored = row[f"{prop}_scored"]
+
+                    # a ranked model can have more compatible energies than its peers
+                    if scored > summary["common_frames"][prop]:
+                        extra = statistics_text(available[model], prop)
+                        text += f"  \nOn all its {scored} eligible frames, {extra}"
+
+                if mismatch:
+                    text += "  \n" + functional
+                    if value is not None:
+                        mismatched.append((model, column))
+
+                tips[column] = {"value": text, "type": "markdown"}
+
+            # a model without any compared energy is left out
+            if prop == "energy" and all(line[column] is None for column in lookups):
+                without_energy += 1
+                continue
+
+            table.append(line)
+            tooltips.append(tips)
+
+        styles = rank_colours(table, ranked, list(lookups)) + outlines(mismatched)
+        notes += [
+            "Hover for RMSE, p95, max and frame counts. Samples are never pooled.",
+            "Stress on bulk only." if prop == "stress" else "",
+            f"Models without comparable absolute energies omitted ({without_energy})."
+            if without_energy
+            else "",
             RANK_NOTE,
             ENERGY_NOTE if prop == "energy" else "",
         ]
 
-        return table, columns, tooltips, colours, " ".join(filter(None, notes))
+        return (
+            table,
+            columns,
+            tooltips,
+            headers,
+            styles,
+            " ".join(filter(None, notes)),
+        )
 
     def register_callbacks(self) -> None:
         """Register the selector and table callbacks."""
-        self.link_selectors()
+        self.link_properties()
 
         @callback(
             Output(f"{self.name}-reference", "options"),
@@ -851,13 +1232,12 @@ class ErrorsApp(MadbenchApp):
             Output(f"{self.name}-mad-table", "data"),
             Output(f"{self.name}-mad-table", "columns"),
             Output(f"{self.name}-mad-table", "tooltip_data"),
+            Output(f"{self.name}-mad-table", "tooltip_header"),
             Output(f"{self.name}-mad-table", "style_data_conditional"),
             Output(f"{self.name}-summary", "children"),
             Input(f"{self.name}-dataset", "value"),
             Input(f"{self.name}-reference", "value"),
             Input(f"{self.name}-property", "value"),
-            Input(f"{self.name}-class", "value"),
-            Input(f"{self.name}-mode", "value"),
             Input("selected-models-store", "data"),
             Input("element-filter", "data"),
         )
@@ -865,26 +1245,20 @@ class ErrorsApp(MadbenchApp):
             dataset: str,
             reference: str,
             prop: str,
-            class_name: str,
-            mode: str,
             selected_models: list[str] | None,
             excluded: list[str] | None,
-        ) -> tuple[list[dict], list[dict], list[dict], list[dict], str]:
+        ) -> tuple[list[dict], list[dict], list[dict], dict, list[dict], str]:
             """
-            Show one property of every model for the selected reference and frames.
+            Show the MAE of every model on each sample, or each class of one sample.
 
             Parameters
             ----------
             dataset
-                Selected dataset ID.
+                Selected dataset ID, or all datasets.
             reference
                 Selected reference key.
             prop
                 Selected property, forces, energy or stress.
-            class_name
-                Selected structure class.
-            mode
-                Common frames or the frames predicted by each model.
             selected_models
                 Models selected in the global model filter, None before it loads.
             excluded
@@ -892,23 +1266,14 @@ class ErrorsApp(MadbenchApp):
 
             Returns
             -------
-            tuple[list[dict], list[dict], list[dict], list[dict], str]
-                Rows, columns, tooltips, colours and the summary line.
+            tuple[list[dict], list[dict], list[dict], dict, list[dict], str]
+                Rows, columns, cell tooltips, header tooltips, styles and the summary.
             """
-            message = self.notice(dataset, class_name, excluded)
-
-            if message:
-                return [], [], [], [], message
-
-            return self.errors_view(
-                dataset, reference, prop, class_name, mode, selected_models
-            )
+            return self.errors_view(dataset, reference, prop, selected_models, excluded)
 
 
 class ComparisonApp(MadbenchApp):
     """The six references compared with each other and with every model."""
-
-    part = "comparison"
 
     def build_layout(self) -> Div:
         """
@@ -927,6 +1292,7 @@ class ComparisonApp(MadbenchApp):
                 Div(id=f"{self.name}-disagreement", style={"marginBottom": "24px"}),
                 html.H3("Model errors against each reference"),
                 Div(id=f"{self.name}-summary", style=NOTE_STYLE),
+                mismatch_key(),
                 data_table(
                     f"{self.name}-comparison-table",
                     columns=[],
@@ -1052,6 +1418,7 @@ class ComparisonApp(MadbenchApp):
         _, unit, precision, suffix = PROPERTIES[prop]
         field = f"{prop}_mae_{suffix}"
         rows = []
+        mismatched = []
 
         for model, cells in entry["models"].items():
             if model not in models:
@@ -1061,7 +1428,7 @@ class ComparisonApp(MadbenchApp):
 
             row = {
                 "id": model,
-                "MLIP": models[model]["name"],
+                "MLIP": model,
                 **{key: cells["references"][key][field] for key in references},
             }
             tooltip = {"MLIP": model_tooltip(models[model])}
@@ -1088,9 +1455,19 @@ class ComparisonApp(MadbenchApp):
                 row["status"] = "Ranked" if used["in_cohort"] else "Unranked"
                 row["frames"] = used["frames"]
                 ranked = dict.fromkeys(references, used["in_cohort"])
+
+            # the reasons are counted for forces only
+            if prop == "forces":
                 tooltip["MLIP"] = model_tooltip(
                     models[model], reasons_text(cells["not_scored"])
                 )
+
+            for key in references:
+                mismatch, functional = functional_note(self.levels.get(model), key)
+                tooltip[key] = f"{tooltip.get(key, '')} {functional}".strip()
+
+                if mismatch and row[key] is not None:
+                    mismatched.append((model, key))
 
             rows.append((row, ranked, tooltip))
 
@@ -1115,16 +1492,14 @@ class ComparisonApp(MadbenchApp):
             for key, name in references.items()
         ]
 
-        colours = rank_colours(
-            [
-                {
-                    **row,
-                    **{key: row[key] if ranked[key] else None for key in references},
-                }
-                for row, ranked, _ in rows
-            ],
-            list(references),
-        )
+        cohort = {
+            (row["id"], key)
+            for row, ranked, _ in rows
+            for key in references
+            if ranked[key]
+        }
+        colours = rank_colours([row for row, _, _ in rows], cohort, list(references))
+        colours += outlines(mismatched)
         selected = self.classes(dataset) if class_name == "all" else [class_name]
         mad_frames = dataset == INTERNAL_DATASET and any(
             name != "bulk" for name in selected
@@ -1146,7 +1521,8 @@ class ComparisonApp(MadbenchApp):
 
     def register_callbacks(self) -> None:
         """Register the selector, matrix and table callbacks."""
-        self.link_selectors()
+        self.link_properties()
+        self.link_classes()
 
         @callback(
             Output(f"{self.name}-disagreement", "children"),

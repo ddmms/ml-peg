@@ -9,12 +9,11 @@ import pytest
 
 from ml_peg.app.madbench import tables
 
-REFERENCES = {"mad/r2scan": "MAD-2 r2SCAN", "mp/pbe": "MP PBE"}
+REFERENCES = {"mad/r2scan": "MAD-2 r2SCAN", "matpes/pbe": "MatPES PBE"}
 
 MODELS = {
     name: {
         "name": name.title(),
-        "identifier": name,
         "checkpoint": "a",
         "training_data": "bulk",
     }
@@ -23,9 +22,19 @@ MODELS = {
 
 DATASETS = {
     "datasets": [
-        {"id": "mad2", "label": "MAD-2", "classes": ["bulk", "molecule"]},
-        {"id": "spice", "label": "SPICE", "classes": ["molecule"]},
-        {"id": "missing", "label": "Missing", "classes": ["bulk"]},
+        {
+            "id": "mad2",
+            "label": "MAD-2",
+            "classes": ["bulk", "molecule"],
+            "elements": {"all": ["H", "Si"], "bulk": ["Si"], "molecule": ["H"]},
+        },
+        {
+            "id": "spice",
+            "label": "SPICE",
+            "classes": ["molecule"],
+            "elements": {"all": ["C", "H"], "molecule": ["C", "H"]},
+        },
+        {"id": "missing", "label": "Missing", "classes": ["bulk"], "elements": {}},
     ]
 }
 
@@ -204,6 +213,7 @@ def make_app(app_class: type, name: str, data_root: Path) -> tables.MadbenchApp:
     """
     app = app_class.__new__(app_class)
     app.name = name
+    app.levels = {}
 
     with pytest.warns(UserWarning, match="missing"):
         app.datasets, app.data = tables.load_data(data_root)
@@ -286,46 +296,155 @@ def test_class_reset_on_dataset_switch() -> None:
     assert class_name == "molecule"
 
 
-def test_errors_follow_dataset(errors_app: tables.ErrorsApp) -> None:
-    """The table follows the dataset and the global model filter."""
-    mad2, *_, summary = errors_app.errors_view(
-        "mad2", "mad/r2scan", "forces", "molecule", "common", None
-    )
-    spice, *_ = errors_app.errors_view(
-        "spice", "mad/r2scan", "forces", "molecule", "common", None
+def test_errors_all_side_by_side(errors_app: tables.ErrorsApp) -> None:
+    """All shows each sample in its own column with its own values, never pooled."""
+    rows, columns, tooltips, headers, styles, summary = errors_app.errors_view(
+        tables.ALL_DATASETS, "mad/r2scan", "forces", None, None
     )
 
-    assert {row["mae"] for row in mad2} == {1.0, 2.0}
-    assert {row["mae"] for row in spice} == {10.0, 20.0}
-    assert "4 of 5 benchmark frames" in summary
+    assert [column["name"] for column in columns[1:]] == ["MAD-2", "SPICE"]
+    assert [row["MLIP"] for row in rows] == ["first", "second"]
+    assert (rows[0]["c0"], rows[0]["c1"]) == (1.0, 10.0)
+    assert "never pooled" in summary
+    assert "4 of 5 benchmark frames" in headers["c0"]
+    assert styles
 
-    filtered, *_ = errors_app.errors_view(
-        "mad2", "mad/r2scan", "forces", "bulk", "common", []
+    details = tooltips[0]["c1"]["value"]
+    assert "RMSE 10.0" in details
+    assert "p95 10.0" in details
+    assert "4 frames shared by the ranked models" in details
+
+    _, reference = errors_app.reference_choices(tables.ALL_DATASETS, None)
+    assert reference == "mad/r2scan"
+
+
+def test_errors_one_sample_by_class(errors_app: tables.ErrorsApp) -> None:
+    """One sample shows a column per structure class and follows the model filter."""
+    rows, columns, *_ = errors_app.errors_view(
+        "mad2", "mad/r2scan", "forces", None, None
     )
+    assert [column["name"] for column in columns[1:]] == ["All", "Bulk", "Molecules"]
+    assert len(rows) == 2
+
+    filtered, *_ = errors_app.errors_view("mad2", "mad/r2scan", "forces", [], None)
     assert filtered == []
 
 
-def test_errors_no_stress_for_molecules(errors_app: tables.ErrorsApp) -> None:
-    """Stress on a selection without bulk shows no table."""
-    rows, columns, *_, message = errors_app.errors_view(
-        "spice", "mad/r2scan", "stress", "molecule", "common", None
+def test_errors_stress_on_bulk_only(errors_app: tables.ErrorsApp) -> None:
+    """Stress shows only samples with bulk stress labels."""
+    counts = errors_app.data["mad2"]["errors"]["summaries"]["mad/r2scan|bulk"]
+    counts["stress_labels"] = 3
+    counts["common_frames"]["stress"] = 3
+    _, columns, _, headers, _, summary = errors_app.errors_view(
+        tables.ALL_DATASETS, "mad/r2scan", "stress", None, None
+    )
+    assert "3 of 5 benchmark frames" in headers["c0"]
+    assert [column["name"] for column in columns[1:]] == ["MAD-2"]
+    assert "Stress on bulk only." in summary
+
+    rows, columns, *_, summary = errors_app.errors_view(
+        "spice", "mad/r2scan", "stress", None, None
     )
     assert rows == []
     assert columns == []
-    assert "stress" in message
+    assert "No labels" in summary
 
 
 def test_energy_ranked_only_when_complete(errors_app: tables.ErrorsApp) -> None:
-    """An energy on part of the comparable frames is shown but not ranked."""
-    key = "mad/r2scan|bulk|common"
+    """An energy on part of the comparable frames is shown but not coloured."""
+    key = "mad/r2scan|all|common"
     errors_app.data["mad2"]["errors"]["rows"][key] = [make_row("first", 1.0, 3)]
-    rows, _, tooltips, colours, _ = errors_app.errors_view(
-        "mad2", "mad/r2scan", "energy", "bulk", "common", None
+    rows, _, tooltips, _, styles, _ = errors_app.errors_view(
+        "mad2", "mad/r2scan", "energy", None, None
     )
-    assert rows[0]["frames"] == 3
-    assert rows[0]["status"] == "Unranked"
-    assert colours == []
-    assert "3 of 4" in tooltips[0]["frames"]["value"]
+
+    assert rows[0]["c0"] == 1.0
+    assert rows[1]["c0"] is None
+    assert "3 of 4" in tooltips[0]["c0"]["value"]
+    assert "Unranked" in tooltips[0]["c0"]["value"]
+    assert "No prediction" in tooltips[1]["c0"]["value"]
+    assert not [rule for rule in styles if rule["if"]["column_id"] == "c0"]
+
+
+def test_extra_energy_frames_in_tooltip(errors_app: tables.ErrorsApp) -> None:
+    """Keep the all-frame result separate from the ranked, shared-frame MAE."""
+    errors = errors_app.data["spice"]["errors"]
+    key = "mad/r2scan|molecule"
+    errors["summaries"][key]["common_frames"]["energy"] = 3
+    errors["rows"][f"{key}|available"] = [make_row("first", 2.5)]
+    rows, _, tips, *_ = errors_app.errors_view(
+        "spice", "mad/r2scan", "energy", ["first"], None
+    )
+    assert rows[0]["c0"] == 10.0
+    text = tips[0]["c0"]["value"]
+    assert "3 frames shared" in text
+    assert "On all its 4 eligible frames, MAE 2.5" in text
+    assert "Unranked" not in text
+
+
+def test_colours_only_ranked_cells() -> None:
+    """An unranked cell with the value of a ranked one stays uncoloured."""
+    rows = [{"id": "first", "x": 1.0}, {"id": "second", "x": 1.0}]
+    styles = tables.rank_colours(rows, {("first", "x")}, ["x"])
+
+    assert len(styles) == 1
+    assert styles[0]["if"]["filter_query"] == '{id} = "first"'
+
+
+def test_errors_element_filter(errors_app: tables.ErrorsApp) -> None:
+    """Columns with an excluded element are hidden and named."""
+    _, columns, *_, summary = errors_app.errors_view(
+        "mad2", "mad/r2scan", "forces", None, ["H"]
+    )
+    assert [column["name"] for column in columns[1:]] == ["Bulk"]
+    assert "All, Molecules" in summary
+
+    _, columns, *_, summary = errors_app.errors_view(
+        tables.ALL_DATASETS, "mad/r2scan", "forces", None, ["H"]
+    )
+    assert columns == []
+    assert summary == "Hidden, with excluded elements: MAD-2, SPICE."
+
+
+def test_training_functional() -> None:
+    """The registry level gives a functional only when it names one."""
+    assert tables.training_functional("PBE+U") == "PBE"
+    assert tables.training_functional("r2SCAN") == "r²SCAN"
+    assert tables.training_functional("ωB97M-V/def2-TZVPD") == "ωB97M-V"
+    assert tables.training_functional("PBE0+MBD and ωB97M-V") is None
+    for level in (None, "", "Unspecified", "unknown", "DFT"):
+        assert tables.training_functional(level) is None
+
+    assert tables.functional_note("PBE", "omat24/static")[0] is False
+    assert tables.functional_note("PBEsol", "matpes/pbe")[0] is True
+    assert tables.functional_note("PBE", "unknown/reference")[0] is False
+
+
+def test_functional_mismatch_outline(
+    errors_app: tables.ErrorsApp, comparison_app: tables.ComparisonApp
+) -> None:
+    """Known mismatches are outlined, unknown levels are not."""
+    errors_app.levels = {"first": "r2SCAN", "second": "PBE"}
+    _, _, tooltips, _, styles, _ = errors_app.errors_view(
+        tables.ALL_DATASETS, "matpes/pbe", "forces", None, None
+    )
+    outlined = {rule["if"]["filter_query"] for rule in styles if "boxShadow" in rule}
+    assert outlined == {'{id} = "first"'}
+    assert "mismatch" in tooltips[0]["c0"]["value"]
+    assert "Same functional" in tooltips[1]["MLIP"]["value"]
+
+    errors_app.levels = {}
+    _, _, _, _, styles, _ = errors_app.errors_view(
+        tables.ALL_DATASETS, "matpes/pbe", "forces", None, None
+    )
+    assert not [rule for rule in styles if "boxShadow" in rule]
+
+    comparison_app.levels = {"first": "r2SCAN"}
+    _, _, _, styles, _ = comparison_app.comparison_view(
+        "mad2", "forces", "molecule", None
+    )
+    cells = {rule["if"]["column_id"] for rule in styles if "boxShadow" in rule}
+    assert cells == {"matpes/pbe"}
 
 
 def test_disagreement_follows_dataset(
@@ -336,8 +455,8 @@ def test_disagreement_follows_dataset(
     spice = comparison_app.disagreement_table("spice", "forces", "molecule")
 
     assert "another cell or periodicity" in mad2[0].children
-    assert mad2[1].data[0]["mp/pbe"] == 1.0
-    assert spice[1].data[0]["mp/pbe"] == 10.0
+    assert mad2[1].data[0]["matpes/pbe"] == 1.0
+    assert spice[1].data[0]["matpes/pbe"] == 10.0
 
     energy = comparison_app.disagreement_table("mad2", "energy", "molecule")
     assert len(energy) == 1
@@ -360,7 +479,20 @@ def test_comparison_ranking(comparison_app: tables.ComparisonApp) -> None:
         "mad2", "energy", "molecule", None
     )
     assert "status" not in {column["id"] for column in columns}
-    assert "not ranked" in tooltips[1]["mp/pbe"]
+    assert "not ranked" in tooltips[1]["matpes/pbe"]
+
+
+def test_comparison_reasons_follow_property(
+    comparison_app: tables.ComparisonApp,
+) -> None:
+    """Force failures are listed on forces, not on stress."""
+    entry = comparison_app.data["mad2"]["comparison"]["entries"]["bulk"]
+    entry["models"]["second"]["not_scored"] = {"prediction failed": 2}
+
+    _, _, forces, _, _ = comparison_app.comparison_view("mad2", "forces", "bulk", None)
+    _, _, stress, _, _ = comparison_app.comparison_view("mad2", "stress", "bulk", None)
+    assert "prediction failed" in forces[1]["MLIP"]["value"]
+    assert "prediction failed" not in stress[1]["MLIP"]["value"]
 
 
 def test_element_filter_for_selection() -> None:
