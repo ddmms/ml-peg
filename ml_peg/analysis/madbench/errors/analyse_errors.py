@@ -993,12 +993,18 @@ def same_geometry(atoms: Atoms, other: Atoms) -> bool:
     shifts = atoms.positions - other.positions
     relative = shifts - shifts[0]
 
-    # shifts by lattice vectors along periodic directions
-    for cell, pbc in ((other.cell, other.pbc), (atoms.cell, atoms.pbc)):
-        if any(pbc):
-            relative, _ = find_mic(relative, cell, pbc)
+    # shifts by lattice vectors along periodic directions, in either order
+    for frames in ((other, atoms), (atoms, other)):
+        reduced = relative
 
-    return bool(np.abs(relative).max() <= ALIGNMENT_TOLERANCE)
+        for frame in frames:
+            if any(frame.pbc):
+                reduced, _ = find_mic(reduced, frame.cell, frame.pbc)
+
+        if np.abs(reduced).max() <= ALIGNMENT_TOLERANCE:
+            return True
+
+    return False
 
 
 def same_inputs(atoms: Atoms, other: Atoms) -> bool:

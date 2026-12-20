@@ -1170,8 +1170,11 @@ class ErrorsApp(MadbenchApp):
 
                 tips[column] = {"value": text, "type": "markdown"}
 
-            # a model without any compared energy is left out
-            if prop == "energy" and all(line[column] is None for column in lookups):
+            # a model without any comparable energy is left out
+            if prop == "energy" and not any(
+                model in rows and rows[model]["comparable"]
+                for rows, _, _ in lookups.values()
+            ):
                 without_energy += 1
                 continue
 
@@ -1437,7 +1440,7 @@ class ComparisonApp(MadbenchApp):
             if prop == "energy":
                 energy = cells["energy"]
 
-                if not any(energy[key]["frames"] for key in references):
+                if not any(energy[key]["comparable"] for key in references):
                     continue
 
                 ranked = {key: energy[key]["ranked"] for key in references}

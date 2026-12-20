@@ -76,8 +76,8 @@ A score enters the ranking only when the model has a prediction on every eligibl
 frame. Ranked models are compared on the frames they share. Other scores keep their
 frame counts, stay uncoloured and have no rank, so a failed prediction cannot remove
 a difficult frame from a ranking. An empty intersection has no ranking. A reference
-frame without forces is reported, and no model is ranked against that reference in
-its selections.
+frame without forces is reported, and no model is scored on it. Forces, and any energy
+or stress labelled on that frame, then have no ranking in its selections.
 
 A thin red outline marks a score where the model's training functional differs from
 the reference functional, for example an r2SCAN model against a PBE reference. The
@@ -114,8 +114,8 @@ record per registry name.
    * - ``energy_scale_sources``
      - References whose DFT setup the training energies follow.
    * - ``energy_corrections``
-     - Corrections of the training energies. No energy is compared while this
-       starts with ``unknown``.
+     - Corrections of the training energies. No energy is compared with a VASP
+       reference while this starts with ``unknown``.
    * - ``energy_reference_verified``
      - False when the energy zero or training target is inferred, which excludes
        every energy comparison.

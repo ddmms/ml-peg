@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from ase import Atoms
 from ase.calculators.singlepoint import SinglePointCalculator
 import numpy as np
 import pytest
@@ -270,3 +271,12 @@ def test_reference_without_forces(tmp_path):
     assert omat24["not_scored"] == {analysis.NO_LABEL: 1}
     assert matpes["forces_ranked"]
     assert content["disagreement"]["all"]["forces_frames"] == 0
+
+
+def test_same_geometry_either_order():
+    """An atom shifted by a vector of either cell matches in both argument orders."""
+    small = Atoms("H2", positions=[[0, 0, 0], [12, 0, 0]], cell=[10, 10, 10], pbc=True)
+    large = Atoms("H2", positions=[[0, 0, 0], [2, 0, 0]], cell=[11, 10, 10], pbc=True)
+
+    assert analysis.same_geometry(small, large)
+    assert analysis.same_geometry(large, small)

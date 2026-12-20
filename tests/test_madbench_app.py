@@ -382,6 +382,33 @@ def test_extra_energy_frames_in_tooltip(errors_app: tables.ErrorsApp) -> None:
     assert "Unranked" not in text
 
 
+def test_failed_energy_is_shown(
+    errors_app: tables.ErrorsApp, comparison_app: tables.ComparisonApp
+) -> None:
+    """A model with comparable energies but no scored energy is shown, not left out."""
+    for found in errors_app.data["spice"]["errors"]["rows"].values():
+        for row in found:
+            if row["model"] == "first":
+                row.update(energy_scored=0, energy_ranked=False, energy_mae=None)
+
+    rows, _, tips, _, _, summary = errors_app.errors_view(
+        "spice", "mad/r2scan", "energy", None, None
+    )
+    assert [row["id"] for row in rows] == ["first", "second"]
+    assert rows[0]["c0"] is None
+    assert "Scored on 0 of 4" in tips[0]["c0"]["value"]
+    assert "omitted" not in summary
+
+    entry = comparison_app.data["mad2"]["comparison"]["entries"]["molecule"]
+    first = entry["models"]["first"]
+    for key in REFERENCES:
+        first["energy"][key]["frames"] = 0
+        first["references"][key]["energy_mae_meV_per_atom"] = None
+
+    rows, *_ = comparison_app.comparison_view("mad2", "energy", "molecule", None)
+    assert "first" in [row["id"] for row in rows]
+
+
 def test_colours_only_ranked_cells() -> None:
     """An unranked cell with the value of a ranked one stays uncoloured."""
     rows = [{"id": "first", "x": 1.0}, {"id": "second", "x": 1.0}]
@@ -464,12 +491,24 @@ def test_disagreement_follows_dataset(
 
 def test_comparison_ranking(comparison_app: tables.ComparisonApp) -> None:
     """Ranked models come first and only their scores are coloured."""
+    # the unranked model comes first by name
+    entry = comparison_app.data["mad2"]["comparison"]["entries"]["molecule"]
+    entry["models"] = {
+        "first": model_cells(1.0, ranked=False),
+        "second": model_cells(2.0),
+    }
+
     rows, columns, _, colours, summary = comparison_app.comparison_view(
         "mad2", "forces", "molecule", None
     )
+    coloured = {
+        (rule["if"]["filter_query"], rule["if"]["column_id"]) for rule in colours
+    }
+
+    assert [row["id"] for row in rows] == ["second", "first"]
     assert [row["status"] for row in rows] == ["Ranked", "Unranked"]
     assert {column["id"] for column in columns} >= {"status", "frames", *REFERENCES}
-    assert colours
+    assert coloured == {('{id} = "second"', key) for key in REFERENCES}
     assert tables.MAD_COLUMN_NOTE in summary
 
     _, _, _, _, summary = comparison_app.comparison_view("mad2", "forces", "bulk", None)
