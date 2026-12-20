@@ -142,22 +142,16 @@ Metrics
 
 1. Mean absolute density error, in g/cm^3.
 
-Each NPT run uses a 1 fs timestep and records a sample every 100 steps. We
-check the full sampling grid and average the 5,000 densities from 500.1 to
-1,000 ps inclusive, even when a run continued beyond 1 ns. The app shows
-the structure at 1 ns. All five concentrations are required for an MAE.
-
-The score decreases linearly from 1 for exact agreement to 0 at an MAE of
-0.02 g/cm^3 and stays at 0 for larger errors. This cutoff is below the
-smallest experimental density change between adjacent molalities
-(0.0253 g/cm^3). Even the best constant prediction, the median reference
-density, has an MAE of 0.0330 g/cm^3 and scores 0.
+For each concentration, density is averaged after the first 500 ps of a 1 ns NPT
+dynamics and compared with experiment.
 
 Benchmark speed
 ---------------
 
-This multi-day benchmark takes about five days per concentration (1 ns) with
-``mace-polar-1-m`` on a single NVIDIA A100-SXM4-80GB GPU.
+With the `Symmetrix backend <https://github.com/ddmms/ml-peg/pull/1078>`_,
+each 1 ns simulation took about 7 hours on a single NVIDIA A100-SXM4-80GB GPU.
+Running all five concentrations took 34–37 GPU-hours per model for
+``mace-mh-1-omol``, ``mace-mp-0a`` + D3 and ``nequip-oam-m-0p2`` + D3.
 
 Data availability
 -----------------
@@ -176,11 +170,6 @@ Reference data:
 
 Densities are linearly interpolated in molality and between 293.15 and
 298.15 K to obtain 298.00 K references.
-
-The mock calculation copies the five starting structures and the experimental
-CSV to ``outputs/mock/`` without running dynamics. Analysis reads these files
-locally. For previously tagged runs, the selected tag's status files determine
-completion independently of subsequent runs.
 
 Tool and computational resource disclosure
 ------------------------------------------
