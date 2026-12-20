@@ -3,27 +3,33 @@ implementers:
     github: "sofiia-chorna"
 
 citations:
+  - bibtex_key: chorna-2026-madbench-proposal
+    role: benchmark_method
+  - bibtex_key: malosso2026mad15
+    role: reference_method
+    detail: MAD-2 r2SCAN, MAD-1.5 settings
+  - bibtex_key: blum-2009-fhi-aims
+    role: reference_method
+    detail: MAD-2 r2SCAN
   - bibtex_key: kaplan2025foundationalpotentialenergysurface
     role: reference_method
     detail: MatPES PBE and r2SCAN
   - bibtex_key: barroso-luque-2024-omat24
     role: reference_method
-    detail: OMat24 and sAlex
+    detail: OMat24 PBE(+U)
   - bibtex_key: schmidt-2023-alexandria
     role: reference_method
-    detail: Alexandria PBE
+    detail: sAlex PBE(+U)
   - bibtex_key: deng-2023-chgnet
     role: reference_method
-    detail: Materials Project relaxation settings used in the MPtrj recipe
+    detail: MPtrj PBE(+U)
   - bibtex_key: eastman-2023-spice
     role: reference_data
-    detail: SPICE molecular structures
   - bibtex_key: moore-2024-mace-off23-data
     role: reference_data
-    detail: Test split used to select SPICE structures
   - bibtex_key: huddleston-2023-comp6v2
     role: reference_data
-    detail: COMP6v2 molecular structures
   - bibtex_key: blum-2009-gdb13
     role: reference_data
-    detail: GDB-13 molecular enumeration
+  - bibtex_key: chanussot2021open
+    role: reference_data
