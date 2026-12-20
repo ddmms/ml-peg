@@ -37,12 +37,12 @@ def structure_key(atoms: Atoms) -> bytes:
     # the prefix keeps saved keys valid
     # adding 0.0 maps -0.0 to 0.0
     return b"[]" + b"".join(
-        np.ascontiguousarray(array).tobytes()
-        for array in (
-            atoms.numbers,
-            atoms.cell.array + 0.0,
-            atoms.positions + 0.0,
-            atoms.pbc,
+        np.ascontiguousarray(array, dtype=dtype).tobytes()
+        for array, dtype in (
+            (atoms.numbers, "<i8"),
+            (atoms.cell.array + 0.0, "<f8"),
+            (atoms.positions + 0.0, "<f8"),
+            (atoms.pbc, "?"),
         )
     )
 
@@ -65,8 +65,11 @@ def load_datasets(data_root: Path) -> list[dict[str, Any]]:
     ids = [dataset["id"] for dataset in datasets]
 
     for dataset in datasets:
-        if not isinstance(dataset["id"], str) or not DATASET_ID.fullmatch(
-            dataset["id"]
+        # the app data of a dataset must not replace the manifest
+        if (
+            not isinstance(dataset["id"], str)
+            or not DATASET_ID.fullmatch(dataset["id"])
+            or dataset["id"] == "datasets"
         ):
             raise ValueError(f"invalid dataset id: {dataset['id']!r}")
         if not dataset.get("classes"):

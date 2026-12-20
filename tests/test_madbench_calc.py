@@ -218,6 +218,10 @@ def test_structure_key_unchanged():
 
     assert key == "799c5419a04d79d44776bd34e828c05f680bad42ed2318743d2b7dbf1c765adc"
 
+    # 32 bit atomic numbers, as on Windows, give the same key
+    atoms.arrays["numbers"] = atoms.numbers.astype(np.int32)
+    assert hashlib.sha256(structure_key(atoms)).hexdigest() == key
+
 
 def test_state_skip_reason():
     """Only models that predict from the geometry alone are run."""
@@ -360,17 +364,25 @@ def test_failures_keep_successful_properties(tmp_path):
     path = tmp_path / "out" / "fake" / "mad2" / "predictions.xyz"
     assert len(read(path, ":")) == 2
 
+    # failed properties are retried on the next run
+    model = FakeModel()
+    with pytest.warns(UserWarning, match="2 of 2 structures"):
+        run(tmp_path, model)
+
+    assert model.calls == [1, 1]
+    assert len(rows(tmp_path, "mad2")) == 2
+
 
 @pytest.mark.parametrize(
     ("class_name", "number", "limit"),
     [("MatterSimCalculator", 95, 94), ("FAIRChemCalculator", 100, 99)],
 )
 def test_heavy_atoms_are_not_evaluated(tmp_path, class_name, number, limit):
-    """Atoms beyond the coverage of a calculator fail before it is loaded."""
+    """Atoms beyond the coverage fail before loading, a model without results fails."""
     add_dataset(tmp_path / "data", "mad2", {"mad2_r2scan": [frame([number], id=1)]})
     model = FakeModel(class_name)
 
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning), pytest.raises(RuntimeError, match="no usable"):
         run(tmp_path, model)
 
     assert model.loads == 0
@@ -381,12 +393,34 @@ def test_invalid_datasets(tmp_path):
     """Unsafe dataset ids and undeclared frame classes are rejected."""
     data = tmp_path / "data"
     data.mkdir()
-    (data / "datasets.json").write_text(
-        json.dumps({"datasets": [{"id": "../x", "label": "x", "classes": ["bulk"]}]})
-    )
-    with pytest.raises(ValueError, match="invalid dataset id"):
-        calc_errors.load_datasets(data)
+
+    # datasets.json is also the name of the app manifest
+    for name in ("../x", "datasets"):
+        entry = {"id": name, "label": "x", "classes": ["bulk"]}
+        (data / "datasets.json").write_text(json.dumps({"datasets": [entry]}))
+
+        with pytest.raises(ValueError, match="invalid dataset id"):
+            calc_errors.load_datasets(data)
 
     add_dataset(data, "ok", {"omat24": [frame([6], id=1)]})
     with pytest.raises(ValueError, match="undeclared class"):
         calc_errors.load_structures(data / "ok", ["bulk"])
+
+
+def test_mock_keeps_labels(tmp_path, monkeypatch):
+    """The mock run predicts every input like a model and replaces the labels."""
+    cache = tmp_path / "cache"
+    add_dataset(cache / "madbench", "d", {"omat24": [frame([6], id=1)]})
+    monkeypatch.setattr(calc_errors, "download_s3_data", lambda **kwargs: cache)
+    monkeypatch.setattr(calc_errors, "OUT_PATH", tmp_path / "out")
+
+    mock = tmp_path / "out" / "mock"
+    (mock / "madbench" / "old").mkdir(parents=True)
+
+    mock_model = load_models(run_mock=True, mock_only=True)["mock"]
+    calc_errors.test_madbench_predictions(("mock", mock_model))
+
+    assert (mock / "madbench" / "datasets.json").is_file()
+    assert (mock / "madbench" / "d" / "omat24.xyz").is_file()
+    assert not (mock / "madbench" / "old").exists()
+    assert (mock / "d" / "predictions.jsonl").is_file()

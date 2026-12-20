@@ -8,6 +8,7 @@ import hashlib
 from importlib.metadata import PackageNotFoundError, packages_distributions, version
 import json
 from pathlib import Path
+import shutil
 from typing import Any
 from warnings import warn
 
@@ -384,6 +385,10 @@ def cached_rows(
         if not isinstance(row, dict) or row.get("model_sha256") != fingerprint:
             continue
 
+        # failed properties are retried
+        if any(key in row for key in ERROR_KEYS):
+            continue
+
         entry = expected.get(row.get("input_sha256"))
 
         # rows without stress are redone when stress is needed
@@ -553,9 +558,10 @@ def run_benchmark(model_name: str, model: Any, data_root: Path, out_root: Path) 
 
     # load the calculator only when needed
     calc = cache(lambda: model.get_calculator(precision=PRECISION))
+    usable = False
 
     for dataset in load_datasets(data_root):
-        run_dataset(
+        rows = run_dataset(
             model,
             data_root / dataset["id"],
             out_root / model_name / dataset["id"],
@@ -564,6 +570,15 @@ def run_benchmark(model_name: str, model: Any, data_root: Path, out_root: Path) 
             dataset["classes"],
             f"{dataset['label']} structures for {model_name}",
         )
+        usable = usable or any(
+            key in row
+            for row in rows.values()
+            for key in ("energy", "forces", "stress")
+        )
+
+    # the run log then records the model as failed
+    if not usable:
+        raise RuntimeError(f"{model_name} gave no usable prediction")
 
 
 @pytest.mark.test_suite("madbench")
@@ -579,11 +594,17 @@ def test_madbench_predictions(mlip: tuple[str, Any]) -> None:
         Name of model and model to get calculator.
     """
     model_name, model = mlip
-    reason = state_skip_reason(model)
+    reason = None if model_name == "mock" else state_skip_reason(model)
 
     if reason:
         pytest.skip(f"{model_name}: {reason}")
 
     data_root = download_s3_data(key=S3_KEY, filename=S3_FILENAME) / ARCHIVE_ROOT
+
+    # the mock run also keeps the labels the analysis reads
+    if model_name == "mock":
+        labels = OUT_PATH / "mock" / ARCHIVE_ROOT
+        shutil.rmtree(labels, ignore_errors=True)
+        shutil.copytree(data_root, labels)
 
     run_benchmark(model_name, model, data_root, OUT_PATH)
