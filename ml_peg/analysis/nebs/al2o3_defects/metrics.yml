@@ -10,4 +10,4 @@ metrics:
     bad: 1.0
     unit: null
     tooltip: "Fraction of short model-driven dopant-hop NEBs that crash or rise over 5 eV above the higher endpoint"
-    level_of_theory: null
+    level_of_theory: Reference-free

@@ -143,8 +143,8 @@ def _write_plots(case_key: str, case_label: str, model: str, results: _Results) 
     @plot_parity(
         filename=OUT_PATH / f"figure_{model}_{case_key}_forces.json",
         title=f"Force comparison ({case_label})",
-        x_label="Predicted force component / (eV/Å)",
-        y_label="Reference force component / (eV/Å)",
+        x_label="Reference force component / (eV/Å)",
+        y_label="Predicted force component / (eV/Å)",
     )
     def plot_forces() -> dict[str, list[float]]:
         """
@@ -302,6 +302,7 @@ def _plot_hop_barriers(model_name: str, barriers: dict[str, float]) -> None:
         x_label="Hop",
         y_label="Barrier above higher endpoint / eV",
         hoverdata={"Hop": list(barriers)},
+        hovertemplate="<b>Barrier above higher endpoint: </b>%{y:.3f} eV<br>",
         horizontal_lines=[{"y": BARRIER_LIMIT, "name": "failure cap"}],
     )
     def plot_barriers() -> dict[str, list[list]]:
