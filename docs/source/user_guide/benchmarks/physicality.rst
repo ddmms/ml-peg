@@ -796,8 +796,9 @@ and its atoms are rattled (standard deviation 0.03 Å), both seeded. The strain 
 the stress sizeable and every cell triclinic; the rattle removes any residual order.
 Packmol places molecules differently across versions even with the same seed, so the
 prepared boxes are generated once and stored in the ML-PEG S3 bucket, and every
-calculation downloads the stored boxes. A model's outputs of a different structure are
-left unscored.
+calculation downloads the stored boxes. The calculation writes a copy of the boxes to
+its outputs, which the analysis reads, so the analysis downloads nothing. A model's
+outputs of a different structure are left unscored.
 
 Energy and stress are evaluated at each box and at strains of :math:`\pm\delta`
 and :math:`\pm 2\delta` (:math:`\delta = 3 \times 10^{-3}`) along each of the six Voigt

@@ -9,9 +9,10 @@ structures wherever they run.
 
 Run with ``uv run python -m
 ml_peg.calcs.physicality.stress_consistency.generate_water_boxes`` to write
-`water_boxes.extxyz` to the current directory, then upload it with
-``ml_peg upload --key inputs/physicality/stress_consistency/water_boxes.extxyz
---filename water_boxes.extxyz --credentials credentials.json``. Regenerate the
+`stress_consistency/water_boxes.extxyz` in the current directory, zip the
+`stress_consistency` directory into `stress_consistency.zip`, then upload it with
+``ml_peg upload --key inputs/physicality/stress_consistency/stress_consistency.zip
+--filename stress_consistency.zip --credentials credentials.json``. Regenerate the
 boxes only to change the structures: upload them under a new key, so existing
 results stay reproducible, and bump `CALC_VERSION` in `calc_stress_consistency`.
 """
@@ -27,9 +28,14 @@ import numpy as np
 
 from ml_peg.calcs.utils.strain import strained
 
-# Location of the stored boxes in the ML-PEG S3 bucket, and the name of the file
-S3_KEY = "inputs/physicality/stress_consistency/water_boxes.extxyz"
-S3_FILENAME = "water_boxes.extxyz"
+# Location of the zipped boxes in the ML-PEG S3 bucket, and the name of the archive.
+# The archive is named after the benchmark so that it cannot collide with the data
+# of another benchmark in the shared download cache.
+S3_KEY = "inputs/physicality/stress_consistency/stress_consistency.zip"
+S3_FILENAME = "stress_consistency.zip"
+
+# Path of the boxes within the archive
+WATER_BOXES_PATH = Path("stress_consistency") / "water_boxes.extxyz"
 
 # Several independently packed boxes average over where individual atom pairs
 # happen to sit, for example relative to a model's cutoff.
@@ -114,4 +120,5 @@ def water_boxes() -> list[Atoms]:
 
 
 if __name__ == "__main__":
-    write(Path(S3_FILENAME), water_boxes())
+    WATER_BOXES_PATH.parent.mkdir(exist_ok=True)
+    write(WATER_BOXES_PATH, water_boxes())

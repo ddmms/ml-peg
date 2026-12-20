@@ -30,8 +30,8 @@ from ml_peg.calcs.physicality.stress_consistency.calc_stress_consistency import 
 )
 from ml_peg.calcs.physicality.stress_consistency.generate_water_boxes import (
     N_WATER_BOXES,
-    S3_FILENAME,
     STRUCTURE_NAMES,
+    WATER_BOXES_PATH,
     prepared,
     water_boxes,
 )
@@ -271,7 +271,8 @@ def stored_boxes(
         Water boxes keyed by name, as the calculation loads them.
     """
     root = tmp_path_factory.mktemp("stored_boxes")
-    write(root / S3_FILENAME, water_boxes())
+    (root / WATER_BOXES_PATH).parent.mkdir()
+    write(root / WATER_BOXES_PATH, water_boxes())
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(calc_module, "download_s3_data", lambda key, filename: root)
         yield calc_module.load_structures()
@@ -617,6 +618,30 @@ def test_outputs_of_different_structure_are_not_scored(
     for metric in scores.values():
         assert metric["other_box"] is None
         assert metric["mock"] < CONSISTENT_TOLERANCE
+
+
+def test_analysis_reads_water_boxes_without_downloading(
+    analysis_module, monkeypatch, stored_boxes
+):
+    """Test the analysis takes the boxes from the calculation outputs."""
+
+    def fail_download(key: str, filename: str) -> Path:
+        raise AssertionError("The analysis must not download the water boxes")
+
+    monkeypatch.setattr(calc_module, "download_s3_data", fail_download)
+    structures = analysis_module.structures.__wrapped__()
+    assert list(structures) == list(stored_boxes)
+    for name, struct in stored_boxes.items():
+        assert analysis_module.matches_structure(structures[name], struct)
+
+
+def test_analysis_without_saved_water_boxes_asks_for_calculation(
+    analysis_module, monkeypatch, tmp_path
+):
+    """Test missing boxes give an error naming the calculation to run."""
+    monkeypatch.setattr(analysis_module, "CALC_PATH", tmp_path / "no_outputs")
+    with pytest.raises(FileNotFoundError, match="run the stress consistency"):
+        analysis_module.structures.__wrapped__()
 
 
 def test_structure_files_are_written_from_stored_boxes(

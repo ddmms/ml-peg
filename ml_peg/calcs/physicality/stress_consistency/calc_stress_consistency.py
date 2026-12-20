@@ -31,6 +31,7 @@ from ml_peg.calcs.physicality.stress_consistency.generate_water_boxes import (
     S3_FILENAME,
     S3_KEY,
     STRUCTURE_NAMES,
+    WATER_BOXES_PATH,
 )
 from ml_peg.calcs.utils.strain import strained, voigt_strain_matrix
 from ml_peg.calcs.utils.utils import download_s3_data
@@ -41,8 +42,12 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Copy of the water boxes written alongside the model outputs, so the analysis
+# reads the evaluated structures without downloading anything
+STRUCTURES_FILENAME = WATER_BOXES_PATH.name
+
 # Bumped when a change here would change the results produced
-CALC_VERSION = 2
+CALC_VERSION = 1
 
 # Central-difference strain step (dimensionless; engineering shear strain for the
 # shear components). It balances round-off against truncation: for MACE-MPA-0 the
@@ -54,6 +59,34 @@ STRAIN_STEP = 3e-3
 # Fourth-order central-difference stencil: the weight of each positive multiple k
 # of the step, applied to value(+k step) - value(-k step).
 STRAIN_STENCIL = {1: 2 / 3, 2: -1 / 12}
+
+
+def read_structures(path: Path) -> dict[str, Atoms]:
+    """
+    Read the strained, rattled water boxes from a file.
+
+    Parameters
+    ----------
+    path
+        File holding the water boxes, each named by info "name".
+
+    Returns
+    -------
+    dict[str, Atoms]
+        Water boxes keyed by name, in the order of `STRUCTURE_NAMES`.
+
+    Raises
+    ------
+    ValueError
+        If the file does not hold exactly the boxes of `STRUCTURE_NAMES`.
+    """
+    structures = {box.info["name"]: box for box in read(path, index=":")}
+    if sorted(structures) != sorted(STRUCTURE_NAMES):
+        raise ValueError(
+            f"Water boxes {sorted(structures)} in {path} do not match the expected "
+            f"{STRUCTURE_NAMES}. Delete the file and rerun the calculation."
+        )
+    return {name: structures[name] for name in STRUCTURE_NAMES}
 
 
 def load_structures() -> dict[str, Atoms]:
@@ -72,14 +105,7 @@ def load_structures() -> dict[str, Atoms]:
         Water boxes keyed by name, in the order of `STRUCTURE_NAMES`.
     """
     data_path = download_s3_data(key=S3_KEY, filename=S3_FILENAME)
-    boxes = read(data_path / S3_FILENAME, index=":")
-    structures = {box.info["name"]: box for box in boxes}
-    if sorted(structures) != sorted(STRUCTURE_NAMES):
-        raise ValueError(
-            f"Stored water boxes {sorted(structures)} do not match the expected "
-            f"{STRUCTURE_NAMES}. Delete the cached {S3_FILENAME} and rerun."
-        )
-    return {name: structures[name] for name in STRUCTURE_NAMES}
+    return read_structures(data_path / WATER_BOXES_PATH)
 
 
 def evaluate(calc, struct: Atoms, model_name: str, struct_name: str) -> Atoms:
@@ -173,7 +199,11 @@ def test_stress_consistency(mlip: tuple[str, Any]) -> None:
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
 
-    for struct_name, struct in tqdm(load_structures().items(), desc=model_name):
+    structures = load_structures()
+    OUT_PATH.mkdir(parents=True, exist_ok=True)
+    write(OUT_PATH / STRUCTURES_FILENAME, list(structures.values()))
+
+    for struct_name, struct in tqdm(structures.items(), desc=model_name):
         reference = struct.copy()
         reference.info.update(component=0, step=0)
         frames = [reference, *strained_structures(struct)]

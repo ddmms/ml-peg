@@ -39,7 +39,8 @@ from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.physicality.stress_consistency.calc_stress_consistency import (
     STRAIN_STENCIL,
     STRAIN_STEP,
-    load_structures,
+    STRUCTURES_FILENAME,
+    read_structures,
 )
 from ml_peg.calcs.physicality.stress_consistency.generate_water_boxes import (
     STRUCTURE_NAMES,
@@ -363,14 +364,28 @@ def get_deviations(
 @pytest.fixture
 def structures() -> dict[str, Atoms]:
     """
-    Get the stored water boxes every calculation evaluates.
+    Get the water boxes every calculation evaluates.
+
+    They are read from the copy the calculation writes to its outputs, so the
+    analysis downloads nothing.
 
     Returns
     -------
     dict[str, Atoms]
         Water boxes keyed by name.
+
+    Raises
+    ------
+    FileNotFoundError
+        If no calculation has written the water boxes.
     """
-    return load_structures()
+    structures_path = CALC_PATH / STRUCTURES_FILENAME
+    if not structures_path.exists():
+        raise FileNotFoundError(
+            f"Water boxes not found at {structures_path}. Please run the stress "
+            "consistency calculation, which writes them."
+        )
+    return read_structures(structures_path)
 
 
 @pytest.fixture
