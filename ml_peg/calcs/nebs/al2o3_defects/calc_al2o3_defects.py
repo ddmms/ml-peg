@@ -150,9 +150,9 @@ def test_al2o3_defects(mlip: tuple[str, Any]) -> None:
 
             atoms_pred = atoms.copy()
             atoms_pred.calc = calc
-            # Set default charge and spin
-            atoms_pred.info.setdefault("charge", 0)
-            atoms_pred.info.setdefault("spin", 1)
+            # Ensure charge and spin are integer values
+            atoms_pred.info["charge"] = int(atoms_pred.info.get("charge", 0))
+            atoms_pred.info["spin"] = int(atoms_pred.info.get("spin", 1))
 
             out_atoms = atoms.copy()
             out_atoms.info["ref_energy_ev"] = ref_energy_ev

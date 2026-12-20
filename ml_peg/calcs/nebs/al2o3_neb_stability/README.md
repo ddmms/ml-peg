@@ -6,14 +6,17 @@ the MACE-MP-0 paper ("Alumina defects and bulk diffusion").
 
 ## Protocol
 
-- **Type**: Model-driven NEB stability sweep (one pytest case per dopant hop).
+- **Type**: Model-driven NEB stability sweep over all enumerated dopant hops per model.
 - **Structure**: 120-atom 2×2×1 α-Al₂O₃ supercell built from `data/al2o3_mp-1143.xyz`,
   doped at the sites in `STABILITY_SITES` (default: Al site `0` and O site `12`) with
   each element in `STABILITY_DOPANTS` (default: `Y`). Every in-cell neighbour within
   `DOPANT_CUTOFF = 2.0 Å` defines one vacancy-hop pair (`start` = neighbour removed;
   `end` = dopant moved into the vacated site).
-- **NEB**: Each model relaxes both endpoints (fixed cell, `RELAX_STEPS = 10`) and runs
-  an ASE-interpolated 5-image NEB (`NEB_STEPS = 10`) via `janus_core`.
+- **NEB**: Each model loads its calculator once (`precision="high"`), relaxes both
+  endpoints (fixed cell, `RELAX_FMAX = 0.1 eV/Å`, `RELAX_STEPS = 10`), and runs an
+  ASE IDPP-interpolated 5-image NEB (`NEB_FMAX = 0.1 eV/Å`, `NEB_STEPS = 10`) via
+  `janus_core`, recording `<label>-neb-results.dat`, `<label>-neb-band.extxyz`, and
+  `<label>-status.json` (including `neb.converged`).
 - **Metric**: `NEB failure rate` — fraction of hops in `[0, 1]` that crash (`NaN`) or
   whose barrier above the higher endpoint, `barrier - max(dE, 0)`, exceeds `5.0 eV`.
 
