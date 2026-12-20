@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+from ase import Atoms
 from ase.build import molecule
 import numpy as np
 import pytest
@@ -18,32 +19,96 @@ ACEFF_REPO_ID = "Acellera/AceFF-2.0"
 ACEFF_FILENAME = "aceff_v2.0.ckpt"
 ACEFF_REVISION = "67ad6a3b06ee9b44cfbac3bc32117dd6276e9122"
 
-# Reference AceFF-2.0 (pinned revision) predictions for ``molecule("H2O")``, with
-# TorchMD-Net's default atomic reference energy removal. Units: eV and eV/Å.
-WATER_REFERENCE = {
-    0: (
-        -0.98872077,
+# Registry metadata and reference predictions for each pinned checkpoint. The water
+# references are for ``molecule("H2O")`` on CPU, with TorchMD-Net's default atomic
+# reference energy removal, keyed by total charge. Units: eV and eV/Å.
+MODELS = {
+    ACEFF_MODEL: {
+        "repo_id": ACEFF_REPO_ID,
+        "filename": ACEFF_FILENAME,
+        "revision": ACEFF_REVISION,
+        "level_of_theory": "ωB97M-V/def2-TZVPPD",
+        "water": {
+            0: (
+                -0.98872077,
+                [
+                    [0.0, 0.0, -0.829859],
+                    [0.0, -0.406309, 0.41493],
+                    [0.0, 0.40631, 0.414929],
+                ],
+            ),
+            -1: (
+                0.14240241,
+                [
+                    [0.0, 0.0, 0.358114],
+                    [0.0, 0.450995, -0.179057],
+                    [0.0, -0.450995, -0.179057],
+                ],
+            ),
+        },
+    },
+    "aceff-2-omol": {
+        "repo_id": "Acellera/AceFF-2-OMOL",
+        "filename": "aceff_v2_omol.ckpt",
+        "revision": "3e4e7e22b87cf0b3fe73d9eb32cc0a9f77e640d6",
+        "level_of_theory": "ωB97M-V/def2-TZVPD",
+        "water": {
+            0: (
+                0.02773815,
+                [
+                    [0.0, 0.0, -0.488079],
+                    [0.0, -0.225271, 0.24404],
+                    [0.0, 0.225271, 0.24404],
+                ],
+            ),
+            -1: (
+                1.36775064,
+                [
+                    [0.0, 2e-06, 0.044069],
+                    [0.0, 0.068739, -0.022034],
+                    [0.0, -0.068741, -0.022035],
+                ],
+            ),
+        },
+    },
+}
+
+# AceFF-2-OMOL references for a cation 2.4 Å from the water oxygen, along the
+# molecule's C2 axis, with total charge +1. These cover the elements it adds to
+# AceFF-2.0. Units: eV and eV/Å.
+OMOL_ION_REFERENCE = {
+    "Na": (
+        1.38522482,
         [
-            [0.0, 0.0, -0.829859],
-            [0.0, -0.406309, 0.41493],
-            [0.0, 0.40631, 0.414929],
+            [0.0, 0.0, -0.157361],
+            [0.0, -0.091695, 0.198259],
+            [0.0, 0.091695, 0.198259],
+            [0.0, 0.0, -0.239158],
         ],
     ),
-    -1: (
-        0.14240241,
+    "K": (
+        4.41221189,
         [
-            [0.0, 0.0, 0.358114],
-            [0.0, 0.450995, -0.179057],
-            [0.0, -0.450995, -0.179057],
+            [0.0, 0.0, -1.679738],
+            [0.0, -0.129697, 0.026217],
+            [0.0, 0.129698, 0.026217],
+            [0.0, 0.0, 1.627303],
         ],
     ),
 }
 
+WATER_CASES = [(name, charge) for name in MODELS for charge in MODELS[name]["water"]]
 
-@pytest.fixture(scope="module")
-def aceff() -> TorchMDNetCalc:
+
+@pytest.fixture(scope="module", params=list(MODELS))
+def aceff(request) -> TorchMDNetCalc:
     """
-    Load the registered AceFF model.
+    Load each registered AceFF model.
+
+    Parameters
+    ----------
+    request
+        Pytest request, whose ``param`` is the registry name.
 
     Returns
     -------
@@ -51,7 +116,7 @@ def aceff() -> TorchMDNetCalc:
         Registered AceFF model wrapper.
     """
     pytest.importorskip("torchmdnet")
-    return load_models((ACEFF_MODEL,))[ACEFF_MODEL]
+    return load_models((request.param,))[request.param]
 
 
 @pytest.fixture(scope="module")
@@ -94,20 +159,52 @@ def water(calculator):
     return atoms
 
 
-def test_aceff_registry_metadata():
-    """The AceFF entry records its wrapper, pinned checkpoint, and D3 behaviour."""
+def _model_calculator(name: str):
+    """
+    Build the calculator for one registered AceFF model.
+
+    Parameters
+    ----------
+    name
+        Registry name of the model.
+
+    Returns
+    -------
+    Calculator
+        AceFF TorchMD-Net calculator.
+    """
+    pytest.importorskip("torchmdnet")
+    return load_models((name,))[name].get_calculator(precision="high")
+
+
+@pytest.mark.parametrize("name", MODELS)
+def test_aceff_registry_metadata(name):
+    """Each AceFF entry records its wrapper, pinned checkpoint, and D3 behaviour."""
     registry_path = Path(__file__).parents[1] / "ml_peg" / "models" / "models.yml"
-    config = yaml.safe_load(registry_path.read_text(encoding="utf8"))[ACEFF_MODEL]
+    config = yaml.safe_load(registry_path.read_text(encoding="utf8"))[name]
+    expected = MODELS[name]
 
     assert config["class_name"] == "TMDNETCalculator"
     assert "overwrite_dtype" not in config
     assert config["trained_on_dispersion"]
-    assert config["level_of_theory"] == "ωB97M-V/def2-TZVPPD"
+    assert config["level_of_theory"] == expected["level_of_theory"]
     assert config["kwargs"] == {
-        "repo_id": ACEFF_REPO_ID,
-        "filename": ACEFF_FILENAME,
-        "revision": ACEFF_REVISION,
+        "repo_id": expected["repo_id"],
+        "filename": expected["filename"],
+        "revision": expected["revision"],
     }
+
+
+def test_aceff_omol_element_coverage():
+    """AceFF-2-OMOL covers the AceFF-2.0 elements plus Na and K, and no others."""
+    registry_path = Path(__file__).parents[1] / "ml_peg" / "models" / "models.yml"
+    registry = yaml.safe_load(registry_path.read_text(encoding="utf8"))
+    omol = registry["aceff-2-omol"]
+
+    assert omol["datasets"] is None
+    assert set(omol["additional_supported_elements"]) == set(
+        registry[ACEFF_MODEL]["additional_supported_elements"]
+    ) | {"Na", "K"}
 
 
 def test_aceff_uses_dedicated_wrapper(aceff):
@@ -117,25 +214,40 @@ def test_aceff_uses_dedicated_wrapper(aceff):
     assert aceff.trained_on_dispersion
 
 
-def test_aceff_downloads_pinned_checkpoint(calculator):
+@pytest.mark.parametrize("name", MODELS)
+def test_aceff_downloads_pinned_checkpoint(name):
     """The checkpoint is downloaded at the pinned revision."""
-    model_file = Path(calculator.model_file)
+    model_file = Path(_model_calculator(name).model_file)
 
-    assert model_file.name == ACEFF_FILENAME
-    assert model_file.parent.name == ACEFF_REVISION
-
-
-@pytest.mark.parametrize("charge", WATER_REFERENCE)
-def test_aceff_reference_energy_and_forces(water, charge):
-    """The pinned checkpoint reproduces reference energies and forces."""
-    energy, forces = WATER_REFERENCE[charge]
-    water.info["charge"] = charge
-
-    assert water.get_potential_energy() == pytest.approx(energy, abs=1e-4)
-    np.testing.assert_allclose(water.get_forces(), forces, atol=1e-4)
+    assert model_file.name == MODELS[name]["filename"]
+    assert model_file.parent.name == MODELS[name]["revision"]
 
 
-@pytest.mark.parametrize("charge", WATER_REFERENCE)
+@pytest.mark.parametrize(("name", "charge"), WATER_CASES)
+def test_aceff_reference_energy_and_forces(name, charge):
+    """Each pinned checkpoint reproduces reference energies and forces."""
+    energy, forces = MODELS[name]["water"][charge]
+    atoms = molecule("H2O")
+    atoms.info["charge"] = charge
+    atoms.calc = _model_calculator(name)
+
+    assert atoms.get_potential_energy() == pytest.approx(energy, abs=1e-4)
+    np.testing.assert_allclose(atoms.get_forces(), forces, atol=1e-4)
+
+
+@pytest.mark.parametrize("ion", OMOL_ION_REFERENCE)
+def test_aceff_omol_reference_ions(ion):
+    """AceFF-2-OMOL reproduces reference results for the Na and K it adds."""
+    energy, forces = OMOL_ION_REFERENCE[ion]
+    atoms = molecule("H2O") + Atoms(ion, positions=[[0.0, 0.0, 2.4]])
+    atoms.info["charge"] = 1
+    atoms.calc = _model_calculator("aceff-2-omol")
+
+    assert atoms.get_potential_energy() == pytest.approx(energy, abs=1e-4)
+    np.testing.assert_allclose(atoms.get_forces(), forces, atol=1e-4)
+
+
+@pytest.mark.parametrize("charge", [0, -1])
 def test_aceff_matches_torchmdnet_calculator(calculator, water, charge):
     """The wrapper gives the same results as TorchMD-Net's own calculator."""
     from torchmdnet.calculators import TMDNETCalculator

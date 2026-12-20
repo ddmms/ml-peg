@@ -1,21 +1,21 @@
 metrics:
   ω_max:
-    good: 0.0
-    bad: 50.0
+    good: 2.4
+    bad: 40.0
     unit: K
     tooltip: "MAE of the maximum phonon frequency across all materials."
     weight: 1.0
     level_of_theory: PBE
   ω_avg:
-    good: 0.0
-    bad: 50.0
+    good: 2.4
+    bad: 40.0
     unit: K
     tooltip: "MAE of the average phonon frequency across all materials."
     weight: 1.0
     level_of_theory: PBE
   ω_min:
-    good: 0.0
-    bad: 50.0
+    good: 2.4
+    bad: 40.0
     unit: K
     tooltip: "MAE of the minimum phonon frequency across all materials (imaginary-mode sensitivity)."
     weight: 1.0
@@ -42,8 +42,8 @@ metrics:
     weight: 1.0
     level_of_theory: PBE
   Avg BZ MAE:
-    good: 0.0
-    bad: 50.0
+    good: 2.4
+    bad: 40.0
     unit: K
     tooltip: "Average absolute error of the phonon dispersion across the entire Brillouin zone."
     weight: 1.0

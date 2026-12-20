@@ -17,6 +17,7 @@ from ml_peg.app.utils.plot_helpers import PARITY_LINE_NAME
 from ml_peg.app.utils.speed import speed_for_table_path
 from ml_peg.app.utils.utils import (
     HIDE_COLUMN_WIDTH,
+    add_uncertainty_tooltips,
     apply_column_decimals,
     build_level_of_theory_warnings,
     build_run_state_warnings,
@@ -93,8 +94,6 @@ def rebuild_table(
     data = table_json["data"]
     columns = table_json["columns"]
     weights = clean_weights(table_json.get("weights"))
-    # Remove values greater than int64 limits, and NaN any score they invalidate.
-    # Weights are needed to know which metrics contribute to the score.
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
@@ -153,7 +152,22 @@ def rebuild_table(
     style = get_table_style(data, scored_data=scored_data)
     column_widths = calculate_column_widths(width_labels, min_metric_width=170)
     model_levels = table_json.get("model_levels_of_theory") or {}
-    metric_levels = table_json.get("metric_levels_of_theory") or {}
+    saved_levels = table_json.get("metric_levels_of_theory") or {}
+    metric_levels = {}
+    # Only the saved table can attest to the reference used for this run.
+    # Older tables may record it only in the saved thresholds.
+    for metric, threshold in table_json["thresholds"].items():
+        level = saved_levels.get(
+            metric, threshold.get("level_of_theory", threshold.get("level"))
+        )
+        # Older tables stored the functional and dispersion correction separately.
+        if isinstance(level, dict):
+            method = level.get("level_of_theory")
+            dispersion = level.get("dispersion_method")
+            level = f"{method}+{dispersion}" if method and dispersion else method
+        if isinstance(level, str) and level.strip().casefold() == "reference free":
+            level = "Reference-free"
+        metric_levels[metric] = level
     model_configs = table_json.get("model_configs") or {}
 
     # Add model configs and levels missing from older table metadata
@@ -181,6 +195,10 @@ def rebuild_table(
     )
     run_state_styles, run_state_tooltips = build_run_state_warnings(data, run_states)
     tooltip_rows = merge_tooltip_rows(tooltip_rows, run_state_tooltips)
+    uncertainties = table_json.get("uncertainties") or {}
+    tooltip_rows = add_uncertainty_tooltips(
+        data, tooltip_rows or [{} for _ in data], uncertainties, thresholds
+    )
     style_with_warnings = style + warning_styles + run_state_styles
 
     # Proportional widths (percent of total) with a pixel minWidth floor, matching
@@ -255,6 +273,7 @@ def rebuild_table(
     table.metric_levels_of_theory = metric_levels
     table.model_configs = model_configs
     table.model_run_states = run_states
+    table.uncertainties = uncertainties
     table.tooltip_data = tooltip_rows
     table.model_name_map = model_name_map
     table.column_widths = column_widths
@@ -407,8 +426,27 @@ def read_density_plot_for_model(
         Dash Graph displaying only the requested model (plus reference line).
         Returns None if the model has no data in the plot.
     """
-    fig_dict = read_json(filename)
+    return density_plot_for_model(read_json(filename), model, id)
 
+
+def density_plot_for_model(fig_dict: dict, model: str, id: str) -> Graph | None:
+    """
+    Extract a single model from a previously loaded density plot.
+
+    Parameters
+    ----------
+    fig_dict
+        Plot data shared by all models.
+    model
+        Model to show with the parity line.
+    id
+        Dash component ID.
+
+    Returns
+    -------
+    Graph | None
+        Model plot, or None if that model has no trace.
+    """
     filtered_fig = _filter_density_figure_for_model(fig_dict, model)
 
     # Check if model has actual data (not just the reference line)

@@ -1,5 +1,6 @@
 metrics:
   Stability Score:
+    level_of_theory: Reference-free
     good: 1.0
     bad: 0.0
     unit: null

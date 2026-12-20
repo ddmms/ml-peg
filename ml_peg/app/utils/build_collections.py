@@ -319,7 +319,7 @@ def build_collection_controls(index: dict[str, BenchmarkEntry]) -> Div:
                                 autoComplete="off",
                                 placeholder=(
                                     "Search names, metrics, theory… "
-                                    "e.g. theory:PBE speed:fast"
+                                    "e.g. theory:GGA speed:fast"
                                 ),
                                 className="mlpeg-search-input",
                             ),
