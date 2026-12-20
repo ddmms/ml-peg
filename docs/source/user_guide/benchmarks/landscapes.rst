@@ -366,10 +366,9 @@ others count in none of items 1 to 4, 7 and 8.
    matches as it can, then picks the closest. One reference saddle,
    paracetamol's ts2_3_2, is so flat (curvature -0.0045 eV/Å²) that its
    position along the reaction mode is uncertain by about 0.3 Å, the matching
-   radius itself: the four models that find most saddles sit 0.239 to
-   0.325 Å from it, three inside the radius and one just outside, so whether
-   it counts as recovered can turn on that uncertainty rather than on the
-   model.
+   radius itself: the four models that find most saddles sit 0.240 to
+   0.248 Å from it, within 0.06 Å of the radius, so whether it counts as
+   recovered can turn on that uncertainty rather than on the model.
 
 2. RMSD to the matched reference structure
 
@@ -408,9 +407,10 @@ others count in none of items 1 to 4, 7 and 8.
    structure. Divided by the reference count rather than by what the model
    found, so that finding more cannot dilute it. Neither is scored. The
    reference maps the low-energy landscape, and a search can wander far above
-   it: all ten of mace-omol's extra minima come from one of its five salicylic
-   acid searches, each a reference conformer with the benzene ring bent into a
-   boat, 4 to 5 eV above its lowest minimum in its own energies. How many such
+   it: all nine of mace-omol's extra minima come from one of its five
+   salicylic acid searches, each a reference conformer with the benzene ring
+   twisted by about 80° about one of its C-C bonds, 4 to 5 eV above its lowest
+   minimum in its own energies. How many such
    structures a model turns up depends on where its searches happen to go.
    Extra transition states may also be genuine DFT saddles the reference lacks,
    as it was built with a narrower search than this one.
@@ -445,10 +445,8 @@ others count in none of items 1 to 4, 7 and 8.
    does not flatter a model that found two structures precisely and missed the
    rest. It is a mean rather than a median. Every model measured misses a
    third or more of the saddles, so the median falls among the furthest found
-   ones, or past half on the cap itself: over three runs of an earlier version
-   of these searches, scored
-   against Landscape17 v2, it moved by up to 0.13 Å, the capped mean by at
-   most 0.01 Å.
+   ones, or past half on the cap itself: over three runs of these searches, it
+   moved by up to 0.053 Å, the capped mean by at most 0.017 Å.
 
 8. Minima near-missed
 
@@ -485,7 +483,7 @@ The thresholds:
   the same for every model, and a model that agreed with DFT exactly would
   still miss reference saddles that the search does not propose. mace-omol,
   trained at the reference's own level of theory, recovers all 29 minima but
-  43 of the 67 saddles.
+  39 of the 67 saddles.
 * **Distances** (nearest and matched RMSD). As for drift in the stationary
   points benchmark: *bad* is 0.34 Å, the separation of the closest two
   distinct reference minima, and *good* 0.01 Å. The matched RMSD cannot exceed
@@ -537,8 +535,9 @@ The settings are fixed in ``calc_landscape_search.py``:
   that the step is rerun with the search. A structure that raised is
   evaluated again the next time the step runs, as is any whose found file
   has changed since.
-* Every saddle guess that came to nothing is written, with where Sella left it
-  and why, beside the structures found; the analysis does not read it.
+* A search that finishes writes every saddle guess that came to nothing, with
+  where Sella left it and why, beside the structures found; the analysis does
+  not read it.
 * Every structure is a neutral singlet, and no dispersion correction is added
   to any model.
 
@@ -565,14 +564,14 @@ never clears.
 Benchmark speed
 ---------------
 
-Multi-day: one search takes from 12 minutes to 4 hours, and the thirty of one
-model add up to 30 to 35 hours on an NVIDIA H200 for four of the five MACE
-models measured, with four searches sharing each GPU. mace-omol took 53 hours,
+Multi-day: for four of the five MACE models measured, one search takes from 11
+minutes to 3.3 hours, and the thirty of one model add up to 27 to 32 hours on
+an NVIDIA H200, with four searches sharing each GPU. mace-omol took 54.5 hours,
 almost 12 of them in one aspirin search. The searches are independent, so they
 can be spread over GPUs. The check step adds 40 to 90 minutes per model on one
 H200 (the five models measured, run side by side); it is marked multi-day with
 the search it judges, so that one option runs both. The analysis of those five
-models together takes about an hour and three quarters on CPU.
+models together takes about two hours on CPU.
 
 Data availability
 -----------------
