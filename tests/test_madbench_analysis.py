@@ -244,3 +244,29 @@ def test_state_dependent_predictions_are_refused(tmp_path):
 
     with pytest.raises(ValueError, match="charge or spin inputs"):
         analysis.write_app_data(data, tmp_path / "out", tmp_path / "app", ["fake"])
+
+
+def test_reference_without_forces(tmp_path):
+    """A reference frame without results is reported, its reference is unranked."""
+    atom = frame([1, 1], id="h2")
+    atom.calc = SinglePointCalculator(atom, forces=np.zeros((2, 3)))
+    labels = {name: [atom] for name in calc_errors.LABEL_FILES}
+    labels["omat24"] = [frame([1, 1], id="h2")]
+
+    data = tmp_path / "data"
+    add_dataset(data, "d", labels)
+    (data / "d" / "protocols.json").write_text("{}")
+    run(tmp_path, FakeModel())
+
+    with pytest.warns(UserWarning, match="have no forces"):
+        analysis.write_app_data(data, tmp_path / "out", tmp_path / "app", ["fake"])
+
+    content = json.loads((tmp_path / "app" / "d.json").read_text())
+    rows = content["errors"]["rows"]
+    omat24 = rows["omat24/static|all|common"][0]
+    matpes = rows["matpes/pbe|all|common"][0]
+
+    assert not omat24["forces_ranked"]
+    assert omat24["not_scored"] == {analysis.NO_LABEL: 1}
+    assert matpes["forces_ranked"]
+    assert content["disagreement"]["all"]["forces_frames"] == 0

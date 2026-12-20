@@ -16,18 +16,15 @@ from ase.io import read
 import numpy as np
 import yaml
 
-from ml_peg.analysis.utils.run_log import completed_models
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.madbench.errors.inputs import (
     ARCHIVE_ROOT,
-    S3_FILENAME,
-    S3_KEY,
     load_datasets,
     prediction_rows,
     structure_key,
 )
-from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -98,6 +95,7 @@ ALIGNMENT_TOLERANCE = 1e-4
 NO_PREDICTION = "no saved prediction"
 NOT_COVERED = "element not covered by the model"
 FAILED = "prediction failed"
+NO_LABEL = "reference forces missing"
 
 # keys only a charge and spin run writes
 STATE_KEYS = {"charge", "multiplicity", "skipped"}
@@ -124,9 +122,20 @@ def load_labels(data_path: Path) -> list[dict[str, Any]]:
         path = data_path / f"{spec['file']}.xyz"
         if not path.is_file():
             continue
+        missing = 0
+
         for atoms in read(path, ":"):
             info = atoms.info
+            results = atoms.calc.results if atoms.calc else {}
             symbols = atoms.get_chemical_symbols()
+
+            # a frame without forces is kept, so no model is ranked without it
+            if "forces" in results:
+                forces = atoms.get_forces()
+            else:
+                forces = np.full((len(atoms), 3), np.nan)
+                missing += 1
+
             protocol = protocols.get(reference, {}).get(info["protocol"])
             hubbard_u = {
                 element: float(value)
@@ -145,11 +154,11 @@ def load_labels(data_path: Path) -> list[dict[str, Any]]:
                     "atoms": atoms,
                     "natoms": len(atoms),
                     "symbols": set(symbols),
-                    "energy": atoms.calc.results.get("energy"),
+                    "energy": results.get("energy"),
                     "atomization_energy": info.get("atomization_energy"),
-                    "forces": atoms.get_forces(),
+                    "forces": forces,
                     "stress": atoms.get_stress(voigt=True)
-                    if class_name == "bulk" and "stress" in atoms.calc.results
+                    if class_name == "bulk" and "stress" in results
                     else None,
                     "potcars": {
                         element: protocol["potcars"][element]
@@ -168,6 +177,9 @@ def load_labels(data_path: Path) -> list[dict[str, Any]]:
                     else None,
                 }
             )
+
+        if missing:
+            warn(f"{missing} frames of {path} have no forces", stacklevel=2)
 
     return labels
 
@@ -460,6 +472,10 @@ def evaluate(
         "stress": None,
     }
 
+    if not np.isfinite(label["forces"]).all():
+        frame["reason"] = NO_LABEL
+        return frame
+
     if prediction is None:
         return frame
 
@@ -491,7 +507,7 @@ def evaluate(
         field = record["mad_energy_target"] if label["reference"] == MAD else "energy"
         frame["energy"] = abs(prediction["energy"] - label[field]) / label["natoms"]
 
-    if valid("forces", (label["natoms"], 3)) and np.isfinite(label["forces"]).all():
+    if valid("forces", (label["natoms"], 3)):
         frame["status"] = "predicted"
         frame["reason"] = None
         forces = np.abs(np.asarray(prediction["forces"]) - label["forces"])
@@ -1039,7 +1055,7 @@ def pair_difference(
     values = {
         reference: np.concatenate(
             [
-                by_reference[reference][key]["atoms"].get_forces().ravel()
+                by_reference[reference][key]["forces"].ravel()
                 if prop == "forces"
                 else np.asarray(by_reference[reference][key]["stress"])
                 for key in keys
@@ -1106,7 +1122,10 @@ def reference_disagreement(labels: list[dict[str, Any]]) -> dict[str, Any]:
         key
         for key in labelled
         if key not in geometry_mismatch
-        and all(np.isfinite(frame.get_forces()).all() for frame in atoms[key])
+        and all(
+            np.isfinite(by_reference[reference][key]["forces"]).all()
+            for reference in REFERENCES
+        )
     ]
     stress_frames = [
         key
@@ -1252,13 +1271,15 @@ def write_app_data(
 
     out_path.mkdir(parents=True, exist_ok=True)
     (out_path / "datasets.json").write_text(json.dumps(manifest))
-    for name in ("errors", "comparison"):
-        path = out_path / name / f"{name}_metrics_table.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(placeholder_table(name)))
-        path.with_name("info.json").write_text(
-            json.dumps({"elements": sorted(all_elements)})
-        )
+
+    # both pages read this table, its folder names the calculation for credits
+    path = out_path / "errors" / "errors_metrics_table.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(placeholder_table("errors")))
+    path.with_name("info.json").write_text(
+        json.dumps({"elements": sorted(all_elements)})
+    )
+
     return sorted(included)
 
 
@@ -1333,7 +1354,6 @@ def score_dataset(
     entries = {
         model: {
             "name": record["name"],
-            "identifier": model,
             "checkpoint": record["checkpoint"],
             "training_data": record["training_data"],
         }
@@ -1356,7 +1376,7 @@ def score_dataset(
 
 def test_madbench_errors() -> None:
     """Write the app data of the MADBench errors and comparison pages."""
-    data_path = download_s3_data(key=S3_KEY, filename=S3_FILENAME) / ARCHIVE_ROOT
+    data_path = reference_path(CALC_PATH) / ARCHIVE_ROOT
     included = write_app_data(
         data_path, CALC_PATH, OUT_PATH, completed_models(CALC_PATH, MODELS)
     )
