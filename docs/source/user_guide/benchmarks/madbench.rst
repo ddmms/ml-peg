@@ -53,8 +53,14 @@ multiplicity.
 Metrics
 -------
 
-**Errors by reference** compares every model with one reference. It reports the
-MAE, RMSE, 95th percentile and maximum of the absolute errors. Force errors pool
+**Errors by reference** compares every model with one reference. The table shows
+the MAE, and each cell's tooltip gives the RMSE, 95th percentile and maximum of the
+absolute errors with the frame count of that score. If a model has compatible
+energies beyond the shared frames, its tooltip also reports the statistics on all
+its eligible frames. With **All**, each sample is one
+column, scored on its own frames. Samples are never pooled, because these
+statistics cannot be combined from per-sample values. One sample shows one column per
+structure class. Stress uses bulk only. Force errors pool
 Cartesian components in meV/Å. Bulk stress errors pool the six Voigt components in
 meV/Å³. Energy errors are taken per atom, giving equal weight to each structure, in
 meV/atom. Force and stress errors are therefore not averages of per-structure
@@ -69,8 +75,16 @@ compared with each reference by MAE on the structures labelled by all six.
 A score enters the ranking only when the model has a prediction on every eligible
 frame. Ranked models are compared on the frames they share. Other scores keep their
 frame counts, stay uncoloured and have no rank, so a failed prediction cannot remove
-a difficult frame from a ranking. The coverage switch of the errors table also shows
-ranked models on all frames each predicted. An empty intersection has no ranking.
+a difficult frame from a ranking. An empty intersection has no ranking. A reference
+frame without forces is reported, and no model is ranked against that reference in
+its selections.
+
+A thin red outline marks a score where the model's training functional differs from
+the reference functional, for example an r2SCAN model against a PBE reference. The
+training functional comes from the level of theory of the model, and of its head, in
+the ML-PEG model registry. PBE and PBE+U count as the same functional. An unknown or
+mixed level of theory is not outlined. The same functional does not imply the same
+DFT settings.
 
 Energies are compared only where the training energies of a model follow the same
 DFT setup as the label. For MAD-2 this distinguishes total and atomization
@@ -81,8 +95,8 @@ eligible energy frames of a model are those with a comparable target. In the
 reference comparison an energy is ranked per reference, only with an energy on every
 frame.
 
-The element filter hides a selection that contains an excluded element. It does not
-recompute the remaining frames.
+The element filter hides a selection, or a column of the errors table, that contains
+an excluded element. It does not recompute the remaining frames.
 
 The analysis reads ``ml_peg/analysis/madbench/errors/model_metadata.yml``, with one
 record per registry name.
@@ -124,9 +138,14 @@ Data availability
 -----------------
 
 The calculation caches the input archive as ``madbench-matched-v1.zip`` under
-``~/.cache/ml_peg``. In the archive, ``madbench/datasets.json`` lists each sample
-with its ``id``, ``label``, structure ``classes`` and label ``counts`` per file.
-Each ``madbench/<dataset>/`` folder holds one extended XYZ file per reference and a
+``~/.cache/ml_peg``. The mock calculation, which ``ml_peg calc`` runs by default,
+predicts every input with zeros and copies the archive to
+``ml_peg/calcs/madbench/errors/outputs/mock/madbench/``. The analysis reads the
+labels from there and skips if the mock run is missing or stale.
+
+In the archive, ``madbench/datasets.json`` lists each sample with its ``id``,
+``label``, structure ``classes`` and label ``counts`` per file. Each
+``madbench/<dataset>/`` folder holds one extended XYZ file per reference and a
 ``protocols.json`` file. It maps the protocol identifiers in the XYZ headers to the
 PAW identifiers and energy definition of each VASP reference, and each frame header
 gives its element-specific Hubbard U. A missing reference file disables the six-way
@@ -141,9 +160,10 @@ comparison of that sample, its other errors remain available.
 The calculation writes ``predictions.jsonl`` and ASE ``predictions.xyz`` to
 ``ml_peg/calcs/madbench/errors/outputs/<model>/<dataset>/``. Each prediction
 records the hash of its model input and a fingerprint of the model configuration.
-A restart reuses a prediction only when both match and any needed stress was
-requested. The fingerprint does not cover the weight files, so pin the weights
-separately when verifying archived runs.
+A restart reuses a prediction only when both match, no property failed and any
+needed stress was requested. A model without any usable prediction fails, so the
+run log records it. The fingerprint does not cover the weight files, so pin the
+weights separately when verifying archived runs.
 
 The original `benchmark proposal <https://github.com/ddmms/ml-peg/issues/915>`_
 describes the scientific question and the initial MAD-2 selection.
