@@ -37,7 +37,9 @@ class _Case:
     ref_file: str
 
 
-CASES: tuple[_Case, ...] = (_Case(key="all_dopants", ref_file="rmse-input.xyz"),)
+CASES: tuple[_Case, ...] = (
+    _Case(key="all_dopants", ref_file="mace_mp_0b3_paths_castep.extxyz"),
+)
 
 
 def _read_frames(path: Path) -> list[Atoms]:

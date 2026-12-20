@@ -14,7 +14,12 @@ import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_scatter
 from ml_peg.analysis.utils.run_log import completed_models
-from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_struct_info
+from ml_peg.analysis.utils.utils import (
+    load_metrics_config,
+    mae,
+    rmse,
+    write_struct_info,
+)
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -52,6 +57,7 @@ class _ModelResults:
     """Aggregated errors and per-path data for one model."""
 
     force_mae: float
+    force_rmse: float
     rel_energy_mae: float
     barrier_mae: float
     paths: list[_PathResult]
@@ -161,7 +167,10 @@ def _compute(structs: list[Atoms]) -> _ModelResults:
             )
         )
 
-    force_mae = float(mae(np.concatenate(all_ref_f), np.concatenate(all_pred_f)))
+    all_ref_f_flat = np.concatenate(all_ref_f)
+    all_pred_f_flat = np.concatenate(all_pred_f)
+    force_mae = float(mae(all_ref_f_flat, all_pred_f_flat))
+    force_rmse = float(rmse(all_ref_f_flat, all_pred_f_flat))
     rel_energy_mae = (
         float(mae(all_ref_rel_e, all_pred_rel_e)) if all_ref_rel_e else float("nan")
     )
@@ -174,6 +183,7 @@ def _compute(structs: list[Atoms]) -> _ModelResults:
 
     return _ModelResults(
         force_mae=force_mae,
+        force_rmse=force_rmse,
         rel_energy_mae=rel_energy_mae,
         barrier_mae=barrier_mae,
         paths=path_results,
@@ -372,6 +382,7 @@ def metrics_dict(
     """
     return {
         "Force MAE": {m: r.force_mae for m, r in model_results.items()},
+        "Force RMSE": {m: r.force_rmse for m, r in model_results.items()},
         "Relative Energy MAE": {m: r.rel_energy_mae for m, r in model_results.items()},
         "Barrier MAE": {m: r.barrier_mae for m, r in model_results.items()},
     }

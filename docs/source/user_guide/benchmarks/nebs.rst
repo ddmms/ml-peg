@@ -278,14 +278,20 @@ along fixed nudged-elastic-band (NEB) images for substitutional dopant migration
 Metrics
 -------
 
-MLIPs are evaluated on archived CASTEP-ordered frames spanning multiple dopant
-migration paths in a 120-atom :math:`2\times 2\times 1` :math:`\alpha\text{-Al}_2\text{O}_3`
-supercell (one dopant atom plus one neighbouring vacancy, 119 atoms per frame).
+MLIPs are evaluated on the 152 CASTEP PBE single points reported in the MACE-MP paper:
+22 dopant migration paths (Si, S, Ti, V, Cr, Fe, Co, Ni, Cu, Y, Ag, Pt) in a 120-atom
+:math:`2\times 2\times 1` :math:`\alpha\text{-Al}_2\text{O}_3` supercell (one dopant atom
+plus one neighbouring vacancy, 119 atoms per frame). The paths are fixed 51-image NEBs
+obtained with MACE-MP-0b3; images 0, 10, ..., 50 and the highest-energy image of each path
+were evaluated with DFT. As in the silicon interstitial benchmark, this tests only the
+sampled MACE-MP-0b3 paths, not whether each model recovers the DFT minimum-energy path.
 
 1. Force MAE
 
 Component-wise mean absolute error (MAE) of forces across all atoms and images
-along the dopant NEB paths.
+along the dopant NEB paths. The corresponding root-mean-square error (Force RMSE) is
+also reported, unscored, for comparison with the MACE-MP paper (0.35 eV/Å for
+MACE-MP-0b3).
 
 2. Relative Energy MAE
 
@@ -301,19 +307,20 @@ Mean absolute error (MAE) of forward migration barrier heights
 Benchmark speed
 ---------------
 
-Fast: single-point evaluations run in under one minute for ``mace-mp-0a`` on an A100 GPU.
+Fast: 152 single-point evaluations take about 2 minutes for ``mace-mp-0b3`` on a laptop CPU (Apple silicon, float64).
 
 Data availability
 -----------------
 
 Input/reference data:
 
-* Reference trajectories (including per-image CASTEP PBE energies and forces,
-  in CASTEP atom ordering) are distributed as a zip archive downloaded on-demand
-  from the ML-PEG S3 store (``inputs/nebs/al2o3_defects/al2o3_defects.zip``).
-* Reference DFT single-point calculations come from the MACE-MP-0 study
+* Reference frames (CASTEP PBE energies and forces, in CASTEP atom ordering, labelled
+  by ``NEB_label`` and ``NEB_index``) are distributed as a zip archive downloaded on-demand
+  from the ML-PEG S3 store (``inputs/nebs/al2o3_defects/al2o3_defects.zip``), built with
+  ``ml_peg/calcs/nebs/al2o3_defects/data_generation/build_reference.py``.
+* Reference DFT single-point calculations come from the MACE-MP study
   (Batatia et al., 2025) using spin-polarised CASTEP PBE with EDFT, 520 eV plane-wave
-  cutoff, and 0.05 :math:`\text{\AA}^{-1}` k-point spacing.
+  cutoff, 0.05 :math:`\text{\AA}^{-1}` k-point spacing and 0.05 eV smearing.
 
 
 Al2O3 NEB stability
