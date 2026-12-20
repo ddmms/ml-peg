@@ -27,6 +27,7 @@ from pymatgen.io.ase import AseAtomsAdaptor
 import pytest
 from tqdm import tqdm
 
+from ml_peg.calcs.utils.strain import strained, voigt_strain_matrix
 from ml_peg.calcs.utils.utils import download_s3_data
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -1247,58 +1248,6 @@ def solute_solute_binding(
     return distances, binding_energies
 
 
-def voigt_strain_matrix(component: int, magnitude: float) -> np.ndarray:
-    """
-    Build a small strain matrix for one Voigt component.
-
-    Parameters
-    ----------
-    component
-        Voigt component index in ASE order: xx, yy, zz, yz, xz, xy.
-    magnitude
-        Engineering strain magnitude for the selected component.
-
-    Returns
-    -------
-    np.ndarray
-        Symmetric 3x3 strain matrix.
-    """
-    strain = np.zeros((3, 3))
-    if component < 3:
-        strain[component, component] = magnitude
-        return strain
-
-    shear_pairs = ((1, 2), (0, 2), (0, 1))
-    row, column = shear_pairs[component - 3]
-    strain[row, column] = magnitude / 2.0
-    strain[column, row] = magnitude / 2.0
-    return strain
-
-
-def strained_atoms(atoms: Atoms, component: int, magnitude: float) -> Atoms:
-    """
-    Apply one small Voigt strain to a copy of a structure.
-
-    Parameters
-    ----------
-    atoms
-        Structure to strain.
-    component
-        Voigt component index in ASE order: xx, yy, zz, yz, xz, xy.
-    magnitude
-        Engineering strain magnitude for the selected component.
-
-    Returns
-    -------
-    Atoms
-        Strained copy with atoms scaled by the cell deformation.
-    """
-    strained = atoms.copy()
-    deformation = np.eye(3) + voigt_strain_matrix(component, magnitude)
-    strained.set_cell(atoms.cell.array @ deformation, scale_atoms=True)
-    return strained
-
-
 def stress_voigt(atoms: Atoms, calculator: Calculator) -> np.ndarray:
     """
     Calculate one stress vector in ASE Voigt order.
@@ -1347,8 +1296,8 @@ def finite_strain_elastic_tensor(
     """
     tensor = np.zeros((6, 6))
     for component in range(6):
-        positive = strained_atoms(atoms, component, strain)
-        negative = strained_atoms(atoms, component, -strain)
+        positive = strained(atoms, voigt_strain_matrix(component, strain))
+        negative = strained(atoms, voigt_strain_matrix(component, -strain))
         tensor[:, component] = (
             stress_voigt(positive, calculator) - stress_voigt(negative, calculator)
         ) / (2.0 * strain * GPa)
