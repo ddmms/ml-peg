@@ -237,6 +237,9 @@ def already_completed(item: Item) -> bool:
     the calculation module's ``RESULT_PATHS``, if it writes them elsewhere. That may
     instead be a function of the case's parameters other than the model.
     """
+    # Some benchmarks check individual outputs inside a single model test.
+    if getattr(item.module, "RESUME_BY_OUTPUT", False):
+        return False
     target = _target(item)
     if target is None:
         return False
