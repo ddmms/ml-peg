@@ -32,7 +32,6 @@ TRAINING = {
     "mace-omat-0": ("OMat24", ["omat24"]),
     "mattersim-5M": ("MatterSim", []),
     "nequip-oam-xl-0p2": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
-    "orb-v3-consv-inf-omat": ("OMat24", ["omat24"]),
     "pet-oam-xl": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
     "sevennet-omni-mpa": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
     "uma-s-1p1-omat": ("OMat24", ["omat24"]),
@@ -282,7 +281,8 @@ class MadbenchApp(BaseApp):
                 table(f"{self.name}-references"),
                 html.H3("Model against reference", style={"marginTop": "32px"}),
                 Div(
-                    "Colour: the reference is the model's training reference.",
+                    "Cells are coloured only where the model is compared with the "
+                    "reference it was trained on.",
                     style={"color": "#555555", "margin": "6px 0"},
                 ),
                 table(f"{self.name}-models"),
