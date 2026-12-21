@@ -5,9 +5,9 @@ implementers:
 citations:
   - bibtex_key: chorna-2026-madbench-proposal
     role: benchmark_method
-  - bibtex_key: malosso2026mad15
+  - bibtex_key: malosso-2026-mad2
     role: reference_method
-    detail: MAD-2 r2SCAN, MAD-1.5 settings
+    detail: MAD-2 r2SCAN
   - bibtex_key: blum-2009-fhi-aims
     role: reference_method
     detail: MAD-2 r2SCAN
