@@ -1338,3 +1338,97 @@ Reference data:
   Phys. 2018 20 063020
 * PBE (all-electron, without zero-point correction) and experiment (0 K, from C.
   Kittel, Introduction to Solid State Physics, 7th edition)
+
+
+Materials discovery (WBM)
+=========================
+
+Summary
+-------
+
+Each model relaxes 10,000 hypothetical crystals from WBM and predicts which are stable against the Materials Project convex hull. The same relaxations are compared with the PBE(+U) relaxed structures, as in Matbench Discovery. ASE L-BFGS relaxes the atoms and cell together using the Fréchet cell filter. The force threshold is 0.05 eV/Å and the limit is 500 steps.
+
+Negative curvature can send L-BFGS uphill. ``GuardedLBFGS`` gives an update zero weight when the dot product of the displacement and the change in gradient is at most ``1e-12``.
+
+The output stores the final energy, forces and stress alongside the relaxed crystal. It also records the number of steps, whether the relaxation converged and the maximum force used to check convergence, including the cell forces. The PBE(+U) relaxed structures are copied once to ``outputs/references/pbe_relaxed.extxyz``, shared by all models, where the analysis reads them.
+
+The sample comes from the unique prototypes in Matbench Discovery. It excludes compounds containing ytterbium because the reference calculations used a Yb\ :sup:`2+` pseudopotential, while Yb is trivalent in most compounds (see `pymatgen issue 2968 <https://github.com/materialsproject/pymatgen/issues/2968>`_).
+
+It also excludes the 4,622 suspected DFT errors flagged in `the WBM audit <https://github.com/janosh/matbench-discovery/issues/430#issuecomment-7594430436>`_. All ten leading models predicted energies more than 0.1 eV/atom below WBM for these crystals. Quenched magnetic moments or incomplete DFT relaxation could explain the discrepancy. Filtering on model agreement may favour the models used in the audit.
+
+The sample preserves the stable fraction of the 203,484 remaining prototypes, with 1,522 stable crystals out of 10,000. Replacing the 225 flagged crystals in the original sample raised F1 by a median of 0.010 across 81 models. The same ten models ranked highest.
+
+**Energy offsets**
+
+Different DFT settings can shift the zero of energy for each element. For example, the fitted offset for Cu in ``mace-omat-0`` was 0.35 eV/atom. These shifts cancel when the same model supplies all competing phases, but they bias comparisons against a fixed PBE(+U) hull.
+
+Fit one offset per element to minimise the mean absolute error per atom against the uncorrected PBE(+U) energies. If any absolute errors exceed 5 eV/atom after subtracting the offsets, refit once without those crystals. All finite predictions still count towards the scores.
+
+The fit requires more than ten usable structures per element on average. If too few remain for a second fit, keep the first. If even the first fit is impossible, report the failure rate and leave scores requiring offsets undefined.
+
+Add the remaining error to each structure's reference energy above the hull. This keeps the Materials Project hull and MP2020 corrections fixed. Matbench Discovery instead recalculates the corrections for the model-relaxed structures and uses models already on the Materials Project energy scale. Elemental offsets cannot correct differences in bonding between functionals.
+
+Across 81 models with published formation energies on Matbench Discovery, the median absolute change in F1 after fitting offsets was 0.004. The Spearman correlation between rankings was 0.998. For the 10,000 ``mace-omat-0`` relaxations, F1 rose from 0.557 to 0.837. Fitting on four fifths of the sample and predicting the held-out fifth in turn gave 0.835.
+
+Metrics
+-------
+
+A relaxation fails if it raises an error or returns a non-finite result. For metrics 5-8, a relaxation that ends with a singular cell also fails. A finite result at the step limit still counts as a prediction.
+
+Convergence alone does not guarantee a physical structure. Without the curvature check, ``mace-omat-0`` expanded ``wbm-4-23419`` until every atom was beyond the model's 6 Å cutoff and the forces vanished. With the check, the number of crystals that expanded to more than four times their initial volume fell from 15 to 1.
+
+1. Stability F1
+
+   F1 score for the stable class. A predicted energy on or below the hull counts as stable. Failed relaxations count as predicted unstable.
+
+2. DAF
+
+   Discovery acceleration factor, the precision for stable structures divided by their prevalence. Random selection gives 1 and a perfect classifier reaches 1 / 0.1522 ≈ 6.57. DAF is reported separately because it ranks models much like F1.
+
+3. Energy above hull MAE
+
+   Mean absolute error in meV/atom over all 10,000 structures. Each failure contributes 5 eV/atom, adding 0.5 meV/atom to the mean. Finite errors count at their full value.
+
+4. Failed relaxations
+
+   Percentage of structures whose relaxation failed.
+
+5. RMSD AUC
+
+   Mean of max(1 - RMSD / 0.05, 0) over all structures, where the RMSD of the atomic positions relative to the PBE(+U) structure is found with pymatgen's ``StructureMatcher`` (``stol=1``, without rescaling the cells) and normalised by (V / n)\ :sup:`1/3`. Unmatched structures and failed relaxations score 0. This is the area under the cumulative distribution of the RMSDs up to 0.05, divided by 0.05. As the positions are compared in fractional coordinates, lattice errors within the matcher's tolerances (20% in length, 5° in angle) do not raise the RMSD; the volume plot shows them.
+
+6. Symmetry match
+
+   Percentage of the relaxed structures with the space group of the PBE(+U) structure, found with moyopy at ``symprec`` = 0.01 Å, as in Matbench Discovery. Failed relaxations, and structures whose symmetry moyopy cannot find, count as mismatches, while Matbench Discovery leaves them out. Structures whose PBE(+U) symmetry is unknown are left out of metrics 6-8. Space-group changes that keep the number of symmetry operations are in neither metric 7 nor 8. Not included in the score.
+
+7. Symmetry decrease
+
+   Percentage of the relaxed structures whose space group differs from the PBE(+U) one and has fewer symmetry operations. Not included in the score.
+
+8. Symmetry increase
+
+   Percentage of the relaxed structures whose space group differs from the PBE(+U) one and has more symmetry operations. Not included in the score.
+
+On this sample the estimated standard error of F1 is about 0.004 for the best models, and of RMSD AUC about 0.003. Click metrics 1-4 to compare the model's energies above the hull with PBE(+U). The plot shows the failure count and omits failed predictions. Click metrics 5-8 to compare the volumes per atom. Relaxed structures whose reduced lattice lengths differ from PBE(+U) by more than a factor of 2 cannot match within the matcher's tolerances, and blown-up, collapsed or squashed cells crash it, so they count as unmatched without running it. The plot omits them and failed relaxations, and shows how many it omits. Hover over a point for its WBM ID.
+
+For ``mace-mpa-0``, the RMSD AUC from these L-BFGS relaxations is 0.732, against 0.733 from the FIRE relaxations submitted to Matbench Discovery for the same 10,000 crystals.
+
+**Score thresholds**
+
+Classifying every structure as stable gives F1 = 0.26. The lower threshold of 0.6 requires substantially better predictions. The MAE thresholds of 10 and 50 meV/atom follow the Alexandria convex hull benchmark. For comparison, known metastable inorganic crystals have a median energy above the hull of 15 meV/atom and a 90th percentile of 67 meV/atom (Sun *et al.*). The failure-rate score falls to zero at 10% because failing on one crystal in ten limits screening across the periodic table.
+
+Without any relaxation, the unrelaxed structures score an RMSD AUC of 0.52 and a symmetry match of 84%, about as high as the best models, so the symmetry metrics only show whether a model breaks or raises the symmetry of the prototype, and only the RMSD AUC is scored. Its lower threshold of 0.6 lies just above this baseline, so a model only scores by moving the structures towards PBE(+U). Its upper threshold of 1, like that of F1, is agreement with PBE(+U) for every structure. Current models in Matbench Discovery reach 0.6 to 0.83 on all WBM structures with unique prototypes.
+
+Benchmark speed
+---------------
+
+Slow. Relaxing 10,000 crystals with ``mace-omat-0`` took about 14 minutes on Viper using 48 single-threaded CPU workers. Each crystal took 13 L-BFGS steps on average. The benchmark runs serially by default. Interrupted runs resume from the last complete relaxation when the inputs, model settings and protocol version match.
+
+Data availability
+-----------------
+
+The input archive contains the initial structures, relaxed PBE(+U) reference energies and corrected hull distances. A second archive contains the PBE(+U) relaxed structures. The sampling script is ``ml_peg/calcs/bulk_crystal/materials_discovery/prepare_inputs.py``.
+
+* WBM dataset: H.-C. Wang *et al.*, Predicting stable crystalline compounds using chemical similarity, npj Comput. Mater. 7, 12 (2021).
+* Hull distances and unique prototypes: J. Riebesell *et al.*, A framework to evaluate machine learning crystal stability predictions, Nat. Mach. Intell. 7, 836 (2025).
+* Score thresholds: W. Sun *et al.*, The thermodynamic scale of inorganic crystalline metastability, Sci. Adv. 2, e1600225 (2016). https://doi.org/10.1126/sciadv.1600225

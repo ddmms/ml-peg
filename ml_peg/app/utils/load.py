@@ -94,8 +94,6 @@ def rebuild_table(
     data = table_json["data"]
     columns = table_json["columns"]
     weights = clean_weights(table_json.get("weights"))
-    # Remove values greater than int64 limits, and NaN any score they invalidate.
-    # Weights are needed to know which metrics contribute to the score.
     clean_table_data(data, weights)
     # Replace None scores with NaN
     none_to_nan(data)
@@ -428,8 +426,27 @@ def read_density_plot_for_model(
         Dash Graph displaying only the requested model (plus reference line).
         Returns None if the model has no data in the plot.
     """
-    fig_dict = read_json(filename)
+    return density_plot_for_model(read_json(filename), model, id)
 
+
+def density_plot_for_model(fig_dict: dict, model: str, id: str) -> Graph | None:
+    """
+    Extract a single model from a previously loaded density plot.
+
+    Parameters
+    ----------
+    fig_dict
+        Plot data shared by all models.
+    model
+        Model to show with the parity line.
+    id
+        Dash component ID.
+
+    Returns
+    -------
+    Graph | None
+        Model plot, or None if that model has no trace.
+    """
     filtered_fig = _filter_density_figure_for_model(fig_dict, model)
 
     # Check if model has actual data (not just the reference line)

@@ -18,7 +18,7 @@ REFERENCE_CATEGORIES = {
         "PW91",
         "Perdew-Wang",
     },
-    "GGA + U": {"PBE+U"},
+    "GGA + U": {"PBE+U", "PBE(+U)"},
     "Meta-GGA": {"RSCAN", "SCAN", "r²SCAN", "TPSS"},
     "Hybrid DFT": {"B3LYP", "ωB97M-D3(BJ)", "B3LYP-D3(BJ)", "wB97X-D3", "ωB97M-V"},
     "Nonlocal vdW functionals": {"optB86b+vdW", "optB88-vdW"},
