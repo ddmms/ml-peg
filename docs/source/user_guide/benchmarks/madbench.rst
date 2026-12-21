@@ -74,5 +74,4 @@ per dataset and one extended XYZ file per DFT protocol.
 Tool and computational resource disclosure
 ------------------------------------------
 
-OpenAI Codex and Claude assisted with implementation, validation and documentation.
 The calculations were run on CSCS Daint and Clariden.
