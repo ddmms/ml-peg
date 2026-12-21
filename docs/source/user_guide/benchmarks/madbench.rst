@@ -44,8 +44,9 @@ percentile and maximum error for every dataset. The maximum usually comes from a
 strongly distorted structures.
 
 In the model table a cell is grey when the reference is not the one with which the
-training labels of the model were computed. The colours rank the other models within
-each column. The table of the DFT protocols uses one logarithmic colour scale.
+training labels of the model were computed, or when that reference is unknown. The
+colours rank the other models within each column. A model whose run the run log marks
+as stale is left out of both tables until it is rerun. The table of the DFT protocols uses one logarithmic colour scale.
 
 Models that need a charge and a spin multiplicity as input are not run. For 530 MAD-2
 structures the MAD-2 calculation uses another cell or other periodic boundary

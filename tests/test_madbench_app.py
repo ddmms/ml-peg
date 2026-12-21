@@ -115,7 +115,7 @@ def test_reference_colours(app):
 
 def test_colours_and_training_reference(app):
     """Grey cells are not ranked, so the best model on its own reference is yellow."""
-    *_, tips, styles = app.view("one", "forces", None, None)
+    *_, rows, tips, styles = app.view("one", "forces", None, None)
     cells = {
         style["if"]["filter_query"]: style["backgroundColor"]
         for style in styles
@@ -127,28 +127,26 @@ def test_colours_and_training_reference(app):
         if style.get("backgroundColor") == app_errors.GREY
         and style["color"] == "#555555"
     }
-    yellow, dark = (
-        style["backgroundColor"]
-        for style in get_table_style(
-            [{"x": 1}, {"x": 2}], scored_data=[{"x": 1.0}, {"x": 0.0}], normalized=True
-        )
-    )
+    yellow = get_table_style(
+        [{"x": 1}, {"x": 2}], scored_data=[{"x": 1.0}, {"x": 0.0}], normalized=True
+    )[0]["backgroundColor"]
 
     # yellow for the smallest error, as in other ML-PEG tables
     assert cells["{omat24} = 1.0"] == yellow
-    assert cells["{omat24} = 100.0"] == dark
 
     # the smallest error on MatPES r2SCAN is grey, so the r2SCAN model is yellow
     assert "{matpes_r2scan} = 1.0" not in cells
     assert cells["{matpes_r2scan} = 2.0"] == yellow
     assert not any("backgroundImage" in style for style in styles)
 
-    # a PBE model is grey against the other PBE references too
+    # a PBE model is grey against the other PBE references too, and a model with
+    # an unknown training reference is grey in every column
+    own = {OMAT_MODEL: "omat24", R2SCAN_MODEL: "matpes_r2scan", OUTLIER: None}
     assert grey == {
         (f'{{id}} = "{model}"', stem)
-        for model, own in ((OMAT_MODEL, "omat24"), (R2SCAN_MODEL, "matpes_r2scan"))
+        for model in own
         for stem in STEMS
-        if stem != own
+        if stem != own[model]
     }
 
     omat = tips[0]
@@ -159,12 +157,17 @@ def test_colours_and_training_reference(app):
         "Trained on OMat24, reference MPtrj PBE(+U)."
     )
     assert omat["omat24"]["value"].endswith("|")
+
+    # its errors stay visible, without a rank
+    assert rows[2]["omat24"] == 100.0
+    assert "{omat24} = 100.0" not in cells
     assert tips[2]["omat24"]["value"].endswith("Training reference unknown.")
 
 
 def test_rank_colours_and_grey_column(app, monkeypatch):
     """Colours follow ranks, a column without an own model stays all grey."""
     monkeypatch.setitem(app_errors.TRAINING, R2SCAN_MODEL, ("OMat24", ["omat24"]))
+    monkeypatch.setitem(app_errors.TRAINING, OUTLIER, ("OMat24", ["omat24"]))
     styles = app.view("one", "forces", None, None)[-1]
     cells = {style["if"]["filter_query"]: style for style in styles}
     expected = get_table_style(

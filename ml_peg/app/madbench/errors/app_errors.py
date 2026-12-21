@@ -105,11 +105,11 @@ def training_note(model: str, key: str, name: str) -> tuple[bool, str]:
     Returns
     -------
     tuple[bool, str]
-        Whether the model was trained on another reference, and a sentence when
-        it was or when its training reference is unknown.
+        Whether the cell is grey, because the model was trained on another
+        reference or its training reference is unknown, and a sentence saying why.
     """
     if model not in TRAINING:
-        return False, "Training reference unknown."
+        return True, "Training reference unknown."
 
     trained, keys = TRAINING[model]
 
@@ -274,7 +274,8 @@ class MadbenchApp(BaseApp):
                 table(f"{self.name}-references"),
                 html.H3("Model against reference", style={"marginTop": "32px"}),
                 Div(
-                    "Grey: reference differs from the model's training reference.",
+                    "Grey: reference differs from the model's training reference, "
+                    "or that reference is unknown.",
                     style={"color": "#555555", "margin": "6px 0"},
                 ),
                 table(f"{self.name}-models"),

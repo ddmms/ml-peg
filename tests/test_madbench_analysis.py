@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 
 from ase import Atoms
 from ase.calculators.singlepoint import SinglePointCalculator
@@ -10,6 +11,7 @@ import numpy as np
 import pytest
 from test_madbench_calc import FakeModel, add_dataset, run
 
+import ml_peg.analysis
 from ml_peg.analysis.madbench.errors import analyse_errors as analysis
 
 STEMS = list(analysis.REFERENCES)
@@ -106,3 +108,55 @@ def test_prediction_to_app(tmp_path):
     assert sample["forces"]["models"]["fake"]["omat24"]["mae"] == pytest.approx(4.8)
     assert sample["stress"]["models"]["fake"]["mad2_r2scan"]["mae"] == 1000
     assert json.loads((app / "info.json").read_text()) == {"elements": ["Si"]}
+
+
+def two_models(tmp_path):
+    """Run the fake model and copy its outputs to a second model."""
+    add_dataset(tmp_path / "data", "d", labels())
+    run(tmp_path, FakeModel())
+    shutil.copytree(tmp_path / "out" / "fake", tmp_path / "out" / "other")
+
+
+def written(tmp_path, models):
+    """Write the app data for some models and read it back."""
+    app = tmp_path / "app"
+    analysis.write_app_data(tmp_path / "data", tmp_path / "out", app, models)
+    return json.loads((app / "madbench.json").read_text())
+
+
+def test_update_keeps_other_models(tmp_path, monkeypatch):
+    """Updating one model keeps the saved results of the others."""
+    two_models(tmp_path)
+    written(tmp_path, ["fake", "other"])
+    monkeypatch.setattr(ml_peg.analysis, "update_results", True)
+    monkeypatch.setattr(analysis, "get_preserved_models", lambda: {"other"})
+    content = written(tmp_path, ["fake"])
+    forces = content["samples"]["d"]["forces"]["models"]
+
+    assert content["models"] == ["fake", "other"]
+    assert forces["other"]["omat24"]["mae"] == pytest.approx(4.8)
+
+
+def test_stale_runs_left_out(tmp_path, monkeypatch):
+    """A model whose run is stale is in neither table, also after an update."""
+    two_models(tmp_path)
+    states = {"fake": "completed", "other": "completed"}
+    monkeypatch.setattr(
+        analysis,
+        "model_run_states",
+        lambda path, models: {model: {"state": states[model]} for model in models},
+    )
+    written(tmp_path, ["fake", "other"])
+
+    states["other"] = "stale"
+    content = written(tmp_path, ["fake", "other"])
+    sample = content["samples"]["d"]
+
+    assert content["models"] == ["fake"]
+    assert "other" not in sample["forces"]["models"]
+    assert "other" not in sample["stress"]["models"]
+
+    # nor kept from the saved results when another model is updated
+    monkeypatch.setattr(ml_peg.analysis, "update_results", True)
+    monkeypatch.setattr(analysis, "get_preserved_models", lambda: {"other"})
+    assert written(tmp_path, ["fake"])["models"] == ["fake"]

@@ -12,7 +12,13 @@ from ase.geometry import find_mic
 from ase.io import read
 import numpy as np
 
-from ml_peg.analysis.utils.run_log import completed_models, reference_path
+from ml_peg import analysis
+from ml_peg.analysis.utils.decorators import get_preserved_models, load_saved_models
+from ml_peg.analysis.utils.run_log import (
+    completed_models,
+    model_run_states,
+    reference_path,
+)
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.madbench.errors.inputs import ARCHIVE_ROOT, REFERENCES, load_datasets
@@ -266,6 +272,26 @@ def score_sample(
     return sample
 
 
+def fresh_models(calc_path: Path, models: list[str]) -> list[str]:
+    """
+    Leave out models whose run the run log marks as stale, until they are rerun.
+
+    Parameters
+    ----------
+    calc_path
+        Folder with one output folder per model.
+    models
+        Models to check.
+
+    Returns
+    -------
+    list[str]
+        Models whose results reflect the current benchmark and model definition.
+    """
+    states = model_run_states(calc_path, models)
+    return [model for model in models if states[model]["state"] != "stale"]
+
+
 def write_app_data(
     data_path: Path, calc_path: Path, out_path: Path, models: list[str]
 ) -> None:
@@ -283,8 +309,17 @@ def write_app_data(
     models
         Models to include, those without predictions are skipped.
     """
+    models = fresh_models(calc_path, models)
     samples = {}
     included = set()
+
+    # with --update, models outside this run keep their saved results
+    saved = {}
+    preserved = []
+
+    if analysis.update_results:
+        saved = load_saved_models(out_path / "madbench.json", key="samples")
+        preserved = fresh_models(calc_path, sorted(get_preserved_models()))
 
     for dataset in load_datasets(data_path):
         slug = dataset["id"]
@@ -296,6 +331,19 @@ def write_app_data(
         }
         included.update(predictions)
         samples[slug] = {"label": dataset["label"], **score_sample(labels, predictions)}
+
+        for prop in PROPERTIES:
+            old = saved.get(slug, {}).get(prop)
+            new = samples[slug].get(prop)
+
+            # saved results on another set of structures cannot be mixed in
+            if not old or not new or old["structures"] != new["structures"]:
+                continue
+
+            for model in preserved:
+                if model in old["models"] and model not in new["models"]:
+                    new["models"][model] = old["models"][model]
+                    included.add(model)
 
     elements = sorted({e for sample in samples.values() for e in sample["elements"]})
     content = {
