@@ -24562,6 +24562,9 @@ prod = [
 so3lr = [
     { name = "so3lr", marker = "python_full_version >= '3.12' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
 ]
+symmetrix = [
+    { name = "symmetrix" },
+]
 thermal-conductivity = [
     { name = "phono3py" },
     { name = "phono3py-wte" },
@@ -24656,6 +24659,7 @@ pre-commit = [
 ]
 prod = [{ name = "gunicorn", specifier = ">=23" }]
 so3lr = [{ name = "so3lr", marker = "python_full_version >= '3.12'", git = "https://github.com/general-molecular-simulations/so3lr.git?rev=900a0f04fcf09a3c5d56c6ea33f76f542333f487" }]
+symmetrix = [{ name = "symmetrix", git = "https://github.com/wcwitt/symmetrix.git?subdirectory=symmetrix&rev=f82a095252e4a43e789e4a486f6f560ce5a2f4ba" }]
 thermal-conductivity = [
     { name = "phono3py", specifier = ">=4.8.2,<5" },
     { name = "phono3py-wte", git = "https://github.com/MSimoncelli/phono3py-wte.git?rev=6463b233a350a842c5238a2efeade80428c99ecf" },
@@ -47006,6 +47010,16 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/bc/00/31b8791e374b614bb999d790552ac54ca0dca0277810c505cffeabcc0ae2/symfc-1.9.0.tar.gz", hash = "sha256:1d759a2d1b69935f7a3eba8efa52442d5ab4611062c5ff28433fa8a073ecfd88", size = 1246219, upload-time = "2026-11-30T07:50:39.439Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/27/45/2938ef5311c5a78fddcb5873a0a5dbd5528fef4e5065eb71506e362310a7/symfc-1.9.0-py3-none-any.whl", hash = "sha256:103763ef0c5e6c2e58dc49455362a63d757104e9dca1da7e67684a760191d253", size = 116454, upload-time = "2026-11-30T07:50:38.235Z" },
+]
+
+[[package]]
+name = "symmetrix"
+version = "0.3.1"
+source = { git = "https://github.com/wcwitt/symmetrix.git?subdirectory=symmetrix&rev=f82a095252e4a43e789e4a486f6f560ce5a2f4ba#f82a095252e4a43e789e4a486f6f560ce5a2f4ba" }
+dependencies = [
+    { name = "ase" },
+    { name = "numpy" },
+    { name = "scipy" },
 ]
 
 [[package]]

@@ -65,6 +65,10 @@ def test_copper_water_interface(mlip: tuple[str, Any]) -> None:
     """
     # Setup calculator with d3 correction
     model_name, model = mlip
+    if getattr(model, "requires_full_pbc", False):
+        pytest.skip(
+            f"{model_name} requires full periodicity, but the slab uses xy only"
+        )
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
     failed_marker = write_dir / "md-failed"

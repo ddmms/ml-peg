@@ -5,15 +5,19 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 from functools import lru_cache
+from os import environ
 from pathlib import Path
 from typing import Any
 from warnings import warn
 
 import yaml
 
+from ml_peg.models import BACKEND_ENV_VAR, SYMMETRIX_BACKENDS
+
 #: Keys that may be set for a model in models.yml. Anything else would be ignored.
 MODEL_KEYS = frozenset(
     {
+        "backend",
         "module",
         "class_name",
         "device",
@@ -143,6 +147,32 @@ def default_models_file() -> Path:
     return models.models_file
 
 
+def supports_symmetrix(cfg: dict[str, Any]) -> bool:
+    """
+    Check the model family before downloading a checkpoint.
+
+    Parameters
+    ----------
+    cfg
+        Model registry entry.
+
+    Returns
+    -------
+    bool
+        Whether the family has a Symmetrix exporter. Custom checkpoint
+        architectures are checked by Symmetrix on first evaluation.
+    """
+    if cfg.get("class_name") == "NequIPCalculator":
+        # Allegro shares the native NequIP ASE factory.
+        model = (cfg.get("kwargs") or {}).get("model")
+        filename = str(model).removesuffix("/content").split("/")[-1]
+        return not filename.lower().startswith("allegro")
+    if cfg.get("class_name") == "mace_polar":
+        # The pinned Polar exporter requires exactly two interaction blocks.
+        return (cfg.get("kwargs") or {}).get("model") == "polar-1-m"
+    return cfg.get("class_name") in {"mace_mp", "mace_off"}
+
+
 def validate_config(name: str, cfg: dict[str, Any]) -> None:
     """
     Check that a model's configuration only sets keys that are read.
@@ -172,6 +202,30 @@ def validate_config(name: str, cfg: dict[str, Any]) -> None:
             f"'{name}' sets key(s) that would be ignored: {', '.join(unknown)}. "
             f"Valid keys are: {', '.join(sorted(MODEL_KEYS))}"
         )
+
+    if "backend" in cfg:
+        if cfg["backend"] not in SYMMETRIX_BACKENDS:
+            raise ValueError(f"Unknown backend for '{name}': {cfg['backend']}")
+        cls = cfg["class_name"]
+        if not supports_symmetrix(cfg):
+            raise ValueError(f"Symmetrix does not support {name} ({cls})")
+        options = cfg.get("kwargs") or {}
+        allowed = {"model", "head"} if cls == "mace_mp" else {"model"}
+        if (
+            not isinstance(options.get("model"), str)
+            or not options["model"]
+            or set(options) - allowed
+        ):
+            raise ValueError(
+                f"'{name}' requires model and accepts only {sorted(allowed)}"
+            )
+        if cfg.get("device", "auto") not in ("auto", "cpu", "cuda"):
+            raise ValueError("Symmetrix requires auto, cpu or cuda")
+        if cls == "mace_polar" and cfg.get("overwrite_dtype") == "float32-mixed":
+            if cfg.get("device") == "cpu":
+                raise ValueError("Symmetrix MACEPolar mixed precision requires CUDA")
+        elif cfg.get("overwrite_dtype") not in (None, "float32", "float64"):
+            raise ValueError("Symmetrix requires float32 or float64")
 
     validate_elements(name, cfg)
 
@@ -217,18 +271,22 @@ def _load_models_yaml(
         Parsed models.yml registry.
     """
     # Resolved before caching, so a change to the default is not hidden
-    return _read_models_yaml(Path(filepath or default_models_file()).resolve())
+    return _read_models_yaml(
+        Path(filepath or default_models_file()).resolve(), environ.get(BACKEND_ENV_VAR)
+    )
 
 
 @lru_cache(maxsize=8)
-def _read_models_yaml(filepath: Path) -> dict[str, Any]:
+def _read_models_yaml(filepath: Path, backend: str | None = None) -> dict[str, Any]:
     """
-    Parse a models file, cached by its resolved path.
+    Parse a models file, cached by its resolved path and backend.
 
     Parameters
     ----------
     filepath
         Absolute path to YAML file with models.
+    backend
+        Optional calculation override, also reflected in the run log.
 
     Returns
     -------
@@ -236,7 +294,15 @@ def _read_models_yaml(filepath: Path) -> dict[str, Any]:
         Parsed models registry.
     """
     with open(filepath, encoding="utf8") as file:
-        return yaml.safe_load(file) or {}
+        registry = yaml.safe_load(file) or {}
+    for cfg in registry.values():
+        if backend == "native":
+            cfg.pop("backend", None)
+        elif backend in SYMMETRIX_BACKENDS and supports_symmetrix(cfg):
+            cfg["backend"] = "symmetrix"
+        elif cfg.get("backend") == "symmetrix-foundation":
+            cfg["backend"] = "symmetrix"
+    return registry
 
 
 def load_model_configs(
@@ -378,6 +444,19 @@ def load_models(
         # Copy, as the parsed registry is cached and shared between loaded models
         cfg = deepcopy(cfg)
         validate_config(name, cfg)
+
+        if cfg.get("backend") == "symmetrix":
+            from ml_peg.models.symmetrix_backend import SymmetrixCalc
+
+            loaded_models[name] = SymmetrixCalc(
+                class_name=cfg["class_name"],
+                device=cfg.get("device", "auto"),
+                default_dtype=cfg.get("overwrite_dtype"),
+                trained_on_dispersion=cfg["trained_on_dispersion"],
+                dispersion_kwargs=cfg.get("dispersion_kwargs", {}),
+                **cfg["kwargs"],
+            )
+            continue
 
         match cfg["class_name"]:
             case "AIMNet2ASE":
