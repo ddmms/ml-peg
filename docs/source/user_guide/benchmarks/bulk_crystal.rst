@@ -801,7 +801,7 @@ Percentage of 2D structures that successfully converged during relaxation.
 (4) Length MAE (1D)
 
 Mean absolute error of chain length per atom compared to PBE reference. The length
-is the magnitude of the first lattice vector (the chain direction).
+is the magnitude of the third lattice vector (the chain direction).
 
 (5) Energy MAE (1D)
 
@@ -816,7 +816,7 @@ applied to preserve crystallographic symmetry. Cell relaxation is constrained us
 cell masks:
 
 * 2D: Only in-plane cell components (a, b, and γ) are allowed to relax
-* 1D: Only the chain direction (a) is allowed to relax
+* 1D: Only the chain direction (c) is allowed to relax
 
 Relaxation continues until the maximum force component is below 0.0002 eV/Å or until
 500 steps are reached. If not converged, relaxation is repeated up to 3 times.

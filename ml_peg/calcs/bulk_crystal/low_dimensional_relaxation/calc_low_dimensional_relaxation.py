@@ -45,7 +45,7 @@ DATA_PATH = BENCHMARK_DATA_DIR / "low_dimensional_relaxation"
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 # Relaxation parameters
 FMAX = 0.0002  # eV/A - tight convergence
@@ -58,12 +58,17 @@ N_STRUCTURES = 3000
 # Vacuum padding for non-periodic directions (Angstrom)
 VACUUM_PADDING = 100.0
 
+# Lattice vectors along non-periodic (vacuum) directions. Alexandria 2D layers lie in
+# the a-b plane, while 1D chains run along c, with vacuum along a and b.
+VACUUM_AXES = {"2D": (2,), "1D": (0, 1)}
+CHAIN_AXIS = 2
+
 # Dimensionality configurations
 # For 2D: mask allows in-plane cell relaxation only (fix z)
-# For 1D: mask allows along-chain relaxation only (fix y and z)
+# For 1D: mask allows along-chain relaxation only (fix x and y)
 CELL_MASKS = {
     "2D": np.array([[1, 1, 0], [1, 1, 0], [0, 0, 0]], dtype=bool),
-    "1D": np.array([[1, 0, 0], [0, 0, 0], [0, 0, 0]], dtype=bool),
+    "1D": np.array([[0, 0, 0], [0, 0, 0], [0, 0, 1]], dtype=bool),
 }
 
 
@@ -148,7 +153,8 @@ def get_length_per_atom(atoms: Atoms) -> float:
     """
     Calculate the chain length per atom for 1D structures.
 
-    For 1D materials, the length is the magnitude of the first lattice vector.
+    For 1D materials, the length is the magnitude of the third lattice vector,
+    which is the chain direction in the Alexandria 1D dataset.
 
     Parameters
     ----------
@@ -161,8 +167,37 @@ def get_length_per_atom(atoms: Atoms) -> float:
         Chain length per atom in Å.
     """
     cell = atoms.get_cell()
-    length = np.linalg.norm(cell[0])
+    length = np.linalg.norm(cell[CHAIN_AXIS])
     return length / len(atoms)
+
+
+def make_contiguous(atoms: Atoms, axis: int) -> None:
+    """
+    Translate atoms by a lattice vector so none are split across a cell boundary.
+
+    The largest empty gap along the axis is taken as the vacuum. If it lies inside the
+    cell, atoms above it are moved down by one lattice vector. Atoms are modified in
+    place, and are unchanged if the vacuum already spans the cell boundary.
+
+    Parameters
+    ----------
+    atoms
+        ASE Atoms object.
+    axis
+        Index of the lattice vector to make atoms contiguous along.
+    """
+    cell = np.array(atoms.get_cell())
+    if len(atoms) < 2 or np.linalg.norm(cell[axis]) == 0:
+        return
+
+    scaled = atoms.get_scaled_positions(wrap=False)[:, axis]
+    ordered = np.sort(scaled)
+    gaps = np.diff(ordered)
+    largest = np.argmax(gaps)
+    boundary_gap = ordered[0] + 1 - ordered[-1]
+
+    if gaps[largest] > boundary_gap:
+        atoms.positions[scaled > ordered[largest]] -= cell[axis]
 
 
 def set_vacuum_padding(
@@ -172,8 +207,10 @@ def set_vacuum_padding(
     Set lattice constants in non-periodic directions to specified vacuum padding.
 
     For 2D materials, sets the c lattice vector magnitude to the vacuum value.
-    For 1D materials, sets both b and c lattice vector magnitudes to the vacuum value.
-    The direction of each lattice vector is preserved.
+    For 1D materials, sets both a and b lattice vector magnitudes to the vacuum value.
+    The direction of each lattice vector is preserved. Atoms are first made contiguous
+    across the vacuum directions, so that padding does not split structures that
+    straddle a cell boundary.
 
     Parameters
     ----------
@@ -191,31 +228,12 @@ def set_vacuum_padding(
     """
     cell = np.array(atoms.get_cell())
 
-    if dimensionality == "2D":
-        # Set c vector magnitude to vacuum while preserving direction
-        c_vec = cell[2]
-        c_norm = np.linalg.norm(c_vec)
-        if c_norm > 0:
-            cell[2] = c_vec / c_norm * vacuum
-        else:
-            # If c vector is zero, set it along z direction
-            cell[2] = np.array([0.0, 0.0, vacuum])
-    else:  # 1D
-        # Set b vector magnitude to vacuum while preserving direction
-        b_vec = cell[1]
-        b_norm = np.linalg.norm(b_vec)
-        if b_norm > 0:
-            cell[1] = b_vec / b_norm * vacuum
-        else:
-            cell[1] = np.array([0.0, vacuum, 0.0])
-
-        # Set c vector magnitude to vacuum while preserving direction
-        c_vec = cell[2]
-        c_norm = np.linalg.norm(c_vec)
-        if c_norm > 0:
-            cell[2] = c_vec / c_norm * vacuum
-        else:
-            cell[2] = np.array([0.0, 0.0, vacuum])
+    for axis in VACUUM_AXES[dimensionality]:
+        make_contiguous(atoms, axis)
+        norm = np.linalg.norm(cell[axis])
+        # If the lattice vector is zero, set it along the Cartesian axis
+        direction = cell[axis] / norm if norm > 0 else np.eye(3)[axis]
+        cell[axis] = direction * vacuum
 
     atoms.set_cell(cell, scale_atoms=False)
     return atoms
