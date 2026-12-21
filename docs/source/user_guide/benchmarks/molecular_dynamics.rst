@@ -467,6 +467,17 @@ in its scalar log, and gives NaN for every metric that uses it. If either of the
 MAZEs (ΔHmix and V^E) is NaN, the other is set to NaN too, so an incomplete model gets no
 score.
 
+Models run
+----------
+
+* ``uma-s-1p2p1-ft-d4rev``: standard workflow.
+* ``so3lr-tauri-m-2606``: run with SO3LR's own, much faster, JAX-MD code (SO3LR 0.2.0,
+  commit ``8d76ce112672c6f5b79b2b49213153dcc3508ace``, JAX 0.10.1), using P3M
+  electrostatics and PME dispersion with 10 Å real-space cutoffs instead of the
+  ML-PEG model entry's 12 Å cutoffs. Results with the 1 fs timestep used here
+  and SO3LR's default of 0.5 fs were very similar. See the `code and full settings
+  <https://github.com/fjclark/ml-peg/tree/so3lr-flash-binary-mixtures/ml_peg/calcs/molecular_dynamics/binary_mixtures/so3lr_native>`__.
+
 Data availability
 -----------------
 
