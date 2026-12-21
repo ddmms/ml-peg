@@ -44,6 +44,7 @@ from ml_peg.analysis.molecular_dynamics.binary_mixtures.mixing import (
     read_production,
     require_all,
     used_columns,
+    wrap_molecules,
 )
 from ml_peg.analysis.utils.decorators import (
     build_table,
@@ -1064,7 +1065,7 @@ def flag_plots(box_results, flags) -> None:
 @pytest.fixture(scope="module")
 def final_structures(box_results) -> None:
     """
-    Write the last frame of each run for the app.
+    Write the last frame of each run for the app, with molecules in the box.
 
     The structure from an earlier analysis is removed for a run that is now
     missing or whose trajectory cannot be read, so the app does not show it.
@@ -1094,7 +1095,7 @@ def final_structures(box_results) -> None:
                 struct_path.unlink(missing_ok=True)
                 continue
             struct_path.parent.mkdir(parents=True, exist_ok=True)
-            write(struct_path, atoms)
+            write(struct_path, wrap_molecules(atoms))
 
 
 @pytest.fixture(scope="module")

@@ -687,6 +687,41 @@ def molecule_centres(atoms: Atoms, labels: np.ndarray) -> np.ndarray:
     return positions[first] + weighted_sum / molecule_mass[:, None]
 
 
+def wrap_molecules(atoms: Atoms) -> Atoms:
+    """
+    Move whole molecules into the box, for viewing.
+
+    MD leaves positions unwrapped, so molecules drift out of the box. Each
+    molecule is made whole and shifted by lattice vectors so that its centre
+    of mass is inside the box. Atoms of molecules on the boundary still poke
+    out, but no molecule is split.
+
+    Parameters
+    ----------
+    atoms
+        Periodic box.
+
+    Returns
+    -------
+    Atoms
+        A copy with the new positions.
+    """
+    labels = find_molecules(atoms)
+    cell = atoms.cell.array
+    positions = atoms.get_positions()
+    _, first = np.unique(labels, return_index=True)  # first atom of each molecule
+    # Each atom at its nearest periodic copy to its molecule's first atom
+    whole = positions[first[labels]] + _minimum_image(
+        positions - positions[first[labels]], cell
+    )
+    centres = molecule_centres(atoms, labels)
+    fractional = centres @ np.linalg.inv(cell)
+    shifts = -np.floor(fractional) @ cell  # whole lattice vectors into the box
+    wrapped = atoms.copy()
+    wrapped.set_positions(whole + shifts[labels])
+    return wrapped
+
+
 def like_fraction(atoms: Atoms, labels: np.ndarray, is_a: np.ndarray) -> float:
     """
     Mean fraction of a molecule's neighbours that are the same component.
