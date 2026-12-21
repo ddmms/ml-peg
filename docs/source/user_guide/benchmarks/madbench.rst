@@ -46,19 +46,14 @@ strongly distorted structures.
 
 In the model table a cell is grey when the reference is not the one with which the
 training labels of the model were computed, or when that reference is unknown. The
-colours rank the other models within each column. A model whose run the run log marks
-as stale is left out of both tables until it is rerun. The table of the DFT protocols uses one logarithmic colour scale.
+colours rank the other models within each column. A model whose run is stale, failed
+or incomplete is left out of both tables until it is rerun. The table of the DFT
+protocols uses one logarithmic colour scale.
 
 Models that need a charge and a spin multiplicity as input are not run. For 530 MAD-2
 structures the MAD-2 calculation uses another cell or other periodic boundary
 conditions than the VASP calculations. A model is evaluated on both inputs, and each
 prediction is compared with the labels computed for the same input.
-
-Benchmark speed
----------------
-
-Medium. MACE-MP-0b3 at float64 takes about 3 minutes for 5,000 structures on one
-NVIDIA GH200 GPU.
 
 Data availability
 -----------------

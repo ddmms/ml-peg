@@ -12,7 +12,7 @@ S3_FILENAME = "madbench-v1.zip"
 # top folder inside the archive
 ARCHIVE_ROOT = "madbench"
 
-# label file and name of each reference, in the order of the paper
+# label file and name of each reference
 REFERENCES = {
     "mad2_r2scan": "MAD-2 r2SCAN",
     "matpes_r2scan": "MatPES r2SCAN",

@@ -3,8 +3,6 @@ implementers:
     github: "sofiia-chorna"
 
 citations:
-  - bibtex_key: chorna-2026-madbench-proposal
-    role: benchmark_method
   - bibtex_key: malosso-2026-mad2
     role: reference_method
     detail: MAD-2 r2SCAN

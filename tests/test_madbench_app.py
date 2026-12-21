@@ -93,7 +93,7 @@ def test_one_sample_and_filters(app):
     assert not any(tables)
 
     note, *_ = app.view("one", "stress", None, None)
-    assert note == "No bulk stress labels in this sample."
+    assert note == "No bulk stress labels in this dataset."
 
 
 def test_reference_colours(app):

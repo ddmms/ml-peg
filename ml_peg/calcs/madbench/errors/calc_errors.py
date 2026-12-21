@@ -28,7 +28,7 @@ from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
 
-CALC_VERSION = 2
+CALC_VERSION = 1
 
 OUT_PATH = Path(__file__).parent / "outputs"
 

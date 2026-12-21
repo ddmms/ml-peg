@@ -220,7 +220,7 @@ class MadbenchApp(BaseApp):
         Div
             Benchmark layout.
         """
-        samples = [{"label": "Mean over samples", "value": MEAN}] + [
+        samples = [{"label": "Mean over datasets", "value": MEAN}] + [
             {"label": sample["label"], "value": key}
             for key, sample in self.data["samples"].items()
         ]
@@ -326,7 +326,7 @@ class MadbenchApp(BaseApp):
             note = (
                 f"Hidden, with excluded elements: {', '.join(hidden)}."
                 if hidden
-                else f"No {name.lower()} labels in this sample."
+                else f"No {name.lower()} labels in this dataset."
             )
             return note, [], [], [], [], [], [], [], []
 
@@ -408,7 +408,7 @@ class MadbenchApp(BaseApp):
             for model, key in grey
         ]
 
-        # one log scale over the whole matrix, as in the paper figure
+        # one log scale over the whole matrix
         logs = {
             (a, b): np.log(row[b])
             for a, row in zip(references, reference_rows, strict=True)
