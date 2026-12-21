@@ -27,7 +27,6 @@ class OSOSTAEApp(BaseApp):
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""
-
         density_plots = {}
         for model in MODELS:
             plot = read_density_plot_for_model(
