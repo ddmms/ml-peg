@@ -116,14 +116,15 @@ def test_reference_colours(app):
 def test_colours_and_training_reference(app):
     """Only cells against the training reference are coloured, the others are white."""
     *_, rows, tips, styles = app.view("one", "forces", None, None)
+    columns = [style for style in styles if style["if"].get("column_id") in STEMS]
     cells = {
         style["if"]["filter_query"]: style["backgroundColor"]
-        for style in styles
+        for style in columns
         if style.get("backgroundColor", "").startswith("rgb")
     }
     white = {
         (style["if"]["filter_query"], style["if"]["column_id"])
-        for style in styles
+        for style in columns
         if style.get("backgroundColor") == "white" and style["color"] == "inherit"
     }
     ends = get_table_style(
@@ -181,6 +182,64 @@ def test_log_colours_and_white_column(app, monkeypatch):
     styles = app.view("one", "forces", [OMAT_MODEL, R2SCAN_MODEL], None)[-1]
     column = [style for style in styles if style["if"].get("column_id") == "matpes_pbe"]
     assert [style.get("backgroundColor") for style in column] == ["white"] * 2
+
+
+def test_training_reference_column(app, monkeypatch):
+    """The column after the name holds the error against the training reference."""
+    two = ("MatPES r2SCAN and MPtrj", ["matpes_r2scan", "mptrj"])
+    monkeypatch.setitem(app_errors.TRAINING, R2SCAN_MODEL, two)
+    one = app.data["samples"]["one"]
+    one["forces"]["models"][R2SCAN_MODEL]["mptrj"] = stats(4.0)
+    one["stress"] = one["forces"]
+    app.data["models"] = [OUTLIER, OMAT_MODEL, R2SCAN_MODEL]
+
+    # sorted by it, smallest first, the unknown training reference last
+    in_one = {OMAT_MODEL: 1.0, R2SCAN_MODEL: 3.0, OUTLIER: None}
+    in_mean = {OMAT_MODEL: 2.0, OUTLIER: None}
+    views = {
+        ("one", "forces"): in_one,
+        ("one", "stress"): in_one,
+        ("mean", "stress"): in_one,
+        ("mean", "forces"): in_mean,
+    }
+
+    for (sample_key, prop), expected in views.items():
+        columns, rows = app.view(sample_key, prop, None, None)[5:7]
+        assert [column["name"] for column in columns[:2]] == [
+            f"Model, MAE [{app_errors.PROPERTIES[prop][1]}]",
+            "Training reference",
+        ]
+        assert [(row["MLIP"], row["training"]) for row in rows] == list(
+            expected.items()
+        )
+
+    # on the scale of the coloured cells, from 1 to 4
+    styles = app.view("one", "forces", None, None)[-1]
+    colours = {
+        style["if"]["filter_query"]: style["backgroundColor"]
+        for style in styles
+        if style["if"].get("column_id") == "training"
+    }
+    expected = get_table_style(
+        [{"x": 1}, {"x": 3}],
+        scored_data=[{"x": 1.0}, {"x": 1 - math.log(3) / math.log(4)}],
+        normalized=True,
+    )
+    assert colours == {
+        "{training} = 1.0": expected[0]["backgroundColor"],
+        "{training} = 3.0": expected[1]["backgroundColor"],
+        f'{{id}} = "{OUTLIER}"': "white",
+    }
+
+    # also white when the training data is none of the six references
+    monkeypatch.setitem(app_errors.TRAINING, OUTLIER, ("MatterSim", []))
+    styles = app.view("one", "forces", None, None)[-1]
+    assert {"filter_query": f'{{id}} = "{OUTLIER}"', "column_id": "training"} in [
+        style["if"] for style in styles if style.get("backgroundColor") == "white"
+    ]
+
+    header = app.build_layout().children[-1].tooltip_header
+    assert header == {"training": app_errors.TRAINING_TIP}
 
 
 def test_two_training_references():

@@ -20,6 +20,9 @@ from ml_peg.app.utils.build_credits import build_benchmark_credit_components
 DATA_PATH = APP_ROOT / "data" / "madbench" / "errors"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/madbench.html"
 MEAN = "mean"
+TRAINING_TIP = (
+    "MAE against the reference the model was trained on; the mean when there are two."
+)
 
 # training data of each model head and the references it matches
 TRAINING = {
@@ -155,7 +158,7 @@ def log_scores(rows: list[dict], columns: list[str]) -> list[dict]:
     ]
 
 
-def table(identifier: str) -> DataTable:
+def table(identifier: str, tooltip_header: dict[str, str]) -> DataTable:
     """
     Build an empty table that the callback fills.
 
@@ -163,6 +166,8 @@ def table(identifier: str) -> DataTable:
     ----------
     identifier
         Component ID.
+    tooltip_header
+        Tooltip of each column header that has one.
 
     Returns
     -------
@@ -180,6 +185,7 @@ def table(identifier: str) -> DataTable:
         style_table={"overflowX": "auto"},
         style_cell={"fontSize": "13px", "padding": "4px 10px", "textAlign": "left"},
         style_header={"fontWeight": "bold", "whiteSpace": "normal"},
+        tooltip_header=tooltip_header,
         tooltip_delay=0,
         tooltip_duration=None,
     )
@@ -278,14 +284,14 @@ class MadbenchApp(BaseApp):
                     style={"color": "#555555", "margin": "6px 0"},
                 ),
                 html.H3("Reference against reference"),
-                table(f"{self.name}-references"),
+                table(f"{self.name}-references", {}),
                 html.H3("Model against reference", style={"marginTop": "32px"}),
                 Div(
                     "Cells are coloured only where the model is compared with the "
                     "reference it was trained on.",
                     style={"color": "#555555", "margin": "6px 0"},
                 ),
-                table(f"{self.name}-models"),
+                table(f"{self.name}-models", {"training": TRAINING_TIP}),
             ]
         )
 
@@ -385,8 +391,27 @@ class MadbenchApp(BaseApp):
                 incomplete.append(model)
                 continue
 
+            # the mean of the cells against the training reference
+            trained_on = TRAINING.get(model, ("", []))[1]
+            own = [row[key] for key in trained_on if row[key] is not None]
+            row["training"] = float(np.mean(own)) if own else None
+
+            if not trained_on:
+                uncoloured.append((model, "training"))
+
             model_rows.append(row)
             model_tips.append(tips)
+
+        # smallest error against the training reference first, empty last
+        order = sorted(
+            range(len(model_rows)),
+            key=lambda index: (
+                model_rows[index]["training"] is None,
+                model_rows[index]["training"] or 0.0,
+            ),
+        )
+        model_rows = [model_rows[index] for index in order]
+        model_tips = [model_tips[index] for index in order]
 
         # only cells against the training reference are coloured, on one log scale
         coloured = [
@@ -398,7 +423,7 @@ class MadbenchApp(BaseApp):
         ]
         model_styles = get_table_style(
             coloured,
-            scored_data=log_scores(coloured, list(references)),
+            scored_data=log_scores(coloured, ["training", *references]),
             normalized=True,
             score_rows=model_rows,
         )
@@ -441,7 +466,16 @@ class MadbenchApp(BaseApp):
             reference_tips,
             # the diagonal stays blank
             [style for style in reference_styles if "backgroundImage" not in style],
-            [{"id": "MLIP", "name": f"Model, MAE [{unit}]"}, *value_columns],
+            [
+                {"id": "MLIP", "name": f"Model, MAE [{unit}]"},
+                {
+                    "id": "training",
+                    "name": "Training reference",
+                    "type": "numeric",
+                    "format": number,
+                },
+                *value_columns,
+            ],
             model_rows,
             model_tips,
             model_styles,

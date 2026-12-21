@@ -46,9 +46,11 @@ strongly distorted structures.
 
 In the model table a cell is coloured only when the reference is the one with which
 the training labels of the model were computed. The coloured cells share one
-logarithmic colour scale, with yellow for the smallest error. A model whose run is
-stale, failed or incomplete is left out of both tables until it is rerun. The table of
-the DFT protocols uses one logarithmic colour scale.
+logarithmic colour scale, with yellow for the smallest error. The column "Training
+reference" gives this error, the mean of the two when a model has two training
+references, and the rows are sorted by it. A model whose run is stale, failed or
+incomplete is left out of both tables until it is rerun. The table of the DFT protocols
+uses one logarithmic colour scale.
 
 Models that need a charge and a spin multiplicity as input are not run. For 530 MAD-2
 structures the MAD-2 calculation uses another cell or other periodic boundary
