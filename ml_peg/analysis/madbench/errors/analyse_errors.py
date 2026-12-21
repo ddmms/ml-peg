@@ -15,6 +15,7 @@ import numpy as np
 from ml_peg import analysis
 from ml_peg.analysis.utils.decorators import get_preserved_models, load_saved_models
 from ml_peg.analysis.utils.run_log import (
+    UNUSABLE_STATES,
     completed_models,
     model_run_states,
     reference_path,
@@ -274,7 +275,7 @@ def score_sample(
 
 def fresh_models(calc_path: Path, models: list[str]) -> list[str]:
     """
-    Leave out models whose run the run log marks as stale, until they are rerun.
+    Leave out models whose run is stale, failed or incomplete, until they are rerun.
 
     Parameters
     ----------
@@ -289,7 +290,8 @@ def fresh_models(calc_path: Path, models: list[str]) -> list[str]:
         Models whose results reflect the current benchmark and model definition.
     """
     states = model_run_states(calc_path, models)
-    return [model for model in models if states[model]["state"] != "stale"]
+    left_out = (*UNUSABLE_STATES, "stale")
+    return [model for model in models if states[model]["state"] not in left_out]
 
 
 def write_app_data(

@@ -36,7 +36,8 @@ Metrics
 The page shows two tables. The first gives the MAE between each pair of the six DFT
 protocols on the same structures, and the second the MAE of each model against each
 protocol. Both can be shown for forces in meV/Å or for bulk stresses in meV/Å³, on one
-dataset or averaged over the seven datasets.
+dataset or averaged over the datasets. Stresses are available for the three datasets
+with bulk structures, MAD-2, MatPES and OMat24.
 
 The MAE is taken over all components of a dataset, and averages over datasets give
 each dataset the same weight. The tooltip of each cell lists the MAE, RMSE, 95th

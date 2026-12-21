@@ -138,7 +138,7 @@ def test_update_keeps_other_models(tmp_path, monkeypatch):
 
 
 def test_stale_runs_left_out(tmp_path, monkeypatch):
-    """A model whose run is stale is in neither table, also after an update."""
+    """A stale or failed run is in neither table, also after an update."""
     two_models(tmp_path)
     states = {"fake": "completed", "other": "completed"}
     monkeypatch.setattr(
@@ -159,4 +159,13 @@ def test_stale_runs_left_out(tmp_path, monkeypatch):
     # nor kept from the saved results when another model is updated
     monkeypatch.setattr(ml_peg.analysis, "update_results", True)
     monkeypatch.setattr(analysis, "get_preserved_models", lambda: {"other"})
+    assert written(tmp_path, ["fake"])["models"] == ["fake"]
+
+    # a failed run is not kept from the saved results either
+    states["other"] = "completed"
+    monkeypatch.setattr(ml_peg.analysis, "update_results", False)
+    written(tmp_path, ["fake", "other"])
+
+    states["other"] = "failed"
+    monkeypatch.setattr(ml_peg.analysis, "update_results", True)
     assert written(tmp_path, ["fake"])["models"] == ["fake"]
