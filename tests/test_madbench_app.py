@@ -64,20 +64,19 @@ def app(tmp_path, monkeypatch):
 
 def test_mean_over_samples(app):
     """The mean is over per-sample MAEs, and needs a score in every sample."""
-    _, _, references, reference_tips, _, _, rows, tips, _ = app.view(
+    note, _, references, reference_tips, _, _, rows, tips, _ = app.view(
         "mean", "forces", None, None
     )
-    pbe, r2scan, _ = rows
+    pbe, _ = rows
 
     assert pbe["omat24"] == pytest.approx(2.0)
-    assert r2scan["omat24"] is None
+    assert note.endswith(f"without a prediction for every structure: {R2SCAN_MODEL}.")
     assert references[0]["mad2_r2scan"] is None
     assert references[0]["mptrj"] == pytest.approx(10.0)
     assert "| One | 5.0 | 6.0 |" in reference_tips[0]["mptrj"]["value"]
 
     assert tips[0]["omat24"]["value"].startswith("| | MAE | RMSE | p95 | max | N |")
     assert "| One | 1.0 | 2.0 | 3.0 | 4.0 | 10 |" in tips[0]["omat24"]["value"]
-    assert "| Two | - | - | - | - | 3 of 10 |" in tips[1]["omat24"]["value"]
 
 
 def test_one_sample_and_filters(app):

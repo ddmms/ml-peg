@@ -25,12 +25,17 @@ GREY = "#eeeeee"
 
 # training data of each model head and the references it matches
 TRAINING = {
+    "dpa-4-plus-omat": ("OMat24", ["omat24"]),
     "mace-matpes-r2scan": ("MatPES r2SCAN", ["matpes_r2scan"]),
     "mace-mh-1-omat": ("OMat24", ["omat24"]),
     "mace-mp-0a": ("MPtrj", ["mptrj"]),
     "mace-mp-0b3": ("MPtrj", ["mptrj"]),
     "mace-mpa-0": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
     "mace-omat-0": ("OMat24", ["omat24"]),
+    "mattersim-5M": ("MatterSim", []),
+    "nequip-oam-xl-0p2": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
+    "orb-v3-consv-inf-omat": ("OMat24", ["omat24"]),
+    "pet-oam-xl": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
     "sevennet-omni-mpa": ("MPtrj and sAlex", ["mptrj", "alexandria"]),
     "uma-s-1p1-omat": ("OMat24", ["omat24"]),
     "uma-s-1p2p1-ft-r2scan": ("MAD-1.6", ["mad2_r2scan"]),
@@ -351,7 +356,7 @@ class MadbenchApp(BaseApp):
             reference_rows.append(row)
             reference_tips.append(tips)
 
-        model_rows, model_tips, grey = [], [], []
+        model_rows, model_tips, grey, incomplete = [], [], [], []
 
         for model in self.data["models"]:
             if selected is not None and model not in selected:
@@ -372,6 +377,11 @@ class MadbenchApp(BaseApp):
 
                 if mismatch and row[key] is not None:
                     grey.append((model, key))
+
+            # a model without a value in any column is named in the note instead
+            if all(row[key] is None for key in references):
+                incomplete.append(model)
+                continue
 
             model_rows.append(row)
             model_tips.append(tips)
@@ -424,8 +434,15 @@ class MadbenchApp(BaseApp):
             reference_rows, scored_data=scores, normalized=True
         )
 
+        note = (
+            f"Not shown, without a prediction for every structure: "
+            f"{', '.join(incomplete)}."
+            if incomplete
+            else ""
+        )
+
         return (
-            "",
+            note,
             [{"id": "MLIP", "name": f"Reference, MAE [{unit}]"}, *value_columns],
             reference_rows,
             reference_tips,
