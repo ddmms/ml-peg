@@ -86,5 +86,5 @@ metrics:
     tooltip: Number of the 49 boxes with a convergence, sampling, bonding or demixing
       flag, a missing or unfinished run, or an unreadable or incomplete trajectory.
       Metrics that use a missing run are NaN
-    level_of_theory: null
+    level_of_theory: Reference-free
     weight: 0
