@@ -63,7 +63,6 @@ def tae() -> dict[str, list]:
         for mol_name in mol_names:
             xyz_file = model_path / f"{mol_name}.xyz"
             if not xyz_file.exists():
-                preds.append(np.nan)
                 continue
             
             try:
