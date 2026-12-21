@@ -25,6 +25,15 @@ OUT_PATH = APP_ROOT / "data" / "thermochemistry" / "MSR_ACC_TAE25"
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, _ = load_metrics_config(METRICS_CONFIG_PATH)
 
+INFO = get_struct_info(
+    calc_path=CALC_PATH,
+    glob_pattern="*.xyz",
+    info_keys=["name"],
+    write_info=True,
+    write_structs=True,
+    out_path=OUT_PATH,
+)
+
 EV_TO_KCAL_PER_MOL = units.mol / units.kcal
 
 PRED_KEY = "tae_pred"
