@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from mmap import ACCESS_READ, mmap
+import os
 from pathlib import Path
 import shutil
+import tempfile
 from warnings import warn
 
 from ase import Atoms
@@ -40,7 +42,16 @@ def stage_reference_data(
     """
     destination.mkdir(parents=True, exist_ok=True)
     for name in filenames:
-        shutil.copyfile(source / name, destination / name)
+        # Copy to a file unique to this writer, then rename, so neither an
+        # interrupted copy nor a concurrent one replaces a good file
+        handle, partial = tempfile.mkstemp(prefix=f".{name}.", dir=destination)
+        os.close(handle)
+        try:
+            # Copies the mode too, as the temporary file is created owner-only
+            shutil.copy(source / name, partial)
+            Path(partial).replace(destination / name)
+        finally:
+            Path(partial).unlink(missing_ok=True)
 
 
 def _trajectory_end(path: Path, step: int, atom_count: int) -> int:

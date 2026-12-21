@@ -1,0 +1,22 @@
+# Provisional cutoffs; their basis is in the "Thresholds" section of the
+# Metal Water Interfaces docs (docs/source/user_guide/benchmarks/surfaces.rst).
+metrics:
+  density_score:
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "Water O and H density profile similarity to RPBE-D3(0) AIMD, mean over the Ag, Au, Pd, Pt and Rh (111) surfaces (100 = identical curves; NaN if any MD fails)"
+    level_of_theory: RPBE+D3
+  rdf_score:
+    good: 100.0
+    bad: 80.0
+    unit: null
+    tooltip: "RDF similarity to RPBE-D3(0) AIMD over all element pairs, mean over the five surfaces (100 = identical curves; NaN if any MD fails)"
+    level_of_theory: RPBE+D3
+  stable_runs:
+    good: 100.0
+    bad: 60.0
+    unit: "%"
+    tooltip: "Percentage of the five surfaces whose 50 ps MD completed without crashing, producing non-finite positions or losing atoms across the vacuum. Blank while any run is missing, running, stale or could not start. Shown only: not part of the score"
+    level_of_theory: Reference-free
+    weight: 0
