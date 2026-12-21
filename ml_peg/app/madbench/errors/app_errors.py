@@ -20,8 +20,6 @@ from ml_peg.app.utils.build_credits import build_benchmark_credit_components
 DATA_PATH = APP_ROOT / "data" / "madbench" / "errors"
 DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/madbench.html"
 MEAN = "mean"
-# cells against a reference the model was not trained on lose their colour
-GREY = "#eeeeee"
 
 # training data of each model head and the references it matches
 TRAINING = {
@@ -110,7 +108,7 @@ def training_note(model: str, key: str, name: str) -> tuple[bool, str]:
     Returns
     -------
     tuple[bool, str]
-        Whether the cell is grey, because the model was trained on another
+        Whether the cell stays uncoloured, because the model was trained on another
         reference or its training reference is unknown, and a sentence saying why.
     """
     if model not in TRAINING:
@@ -124,9 +122,9 @@ def training_note(model: str, key: str, name: str) -> tuple[bool, str]:
     return False, ""
 
 
-def rank_scores(rows: list[dict], columns: list[str]) -> list[dict]:
+def log_scores(rows: list[dict], columns: list[str]) -> list[dict]:
     """
-    Score each value by its rank in its column, 1 for the lowest.
+    Score all values of a table on one logarithmic scale, 1 for the smallest.
 
     Parameters
     ----------
@@ -140,17 +138,22 @@ def rank_scores(rows: list[dict], columns: list[str]) -> list[dict]:
     list[dict]
         Scores from 0 to 1 by row, missing values left out.
     """
-    scores = [{} for _ in rows]
+    logs = [
+        {column: np.log(row[column]) for column in columns if row[column] is not None}
+        for row in rows
+    ]
+    values = [value for row in logs for value in row.values()]
 
-    for column in columns:
-        values = sorted({row[column] for row in rows if row[column] is not None})
+    if not values:
+        return logs
 
-        for row, score in zip(rows, scores, strict=True):
-            if row[column] is not None:
-                rank = values.index(row[column])
-                score[column] = 1 - rank / max(len(values) - 1, 1)
+    low, high = min(values), max(values)
+    span = high - low or 1.0
 
-    return scores
+    return [
+        {column: 1 - (value - low) / span for column, value in row.items()}
+        for row in logs
+    ]
 
 
 def table(identifier: str) -> DataTable:
@@ -279,8 +282,7 @@ class MadbenchApp(BaseApp):
                 table(f"{self.name}-references"),
                 html.H3("Model against reference", style={"marginTop": "32px"}),
                 Div(
-                    "Grey: reference differs from the model's training reference, "
-                    "or that reference is unknown.",
+                    "Colour: the reference is the model's training reference.",
                     style={"color": "#555555", "margin": "6px 0"},
                 ),
                 table(f"{self.name}-models"),
@@ -356,7 +358,7 @@ class MadbenchApp(BaseApp):
             reference_rows.append(row)
             reference_tips.append(tips)
 
-        model_rows, model_tips, grey, incomplete = [], [], [], []
+        model_rows, model_tips, uncoloured, incomplete = [], [], [], []
 
         for model in self.data["models"]:
             if selected is not None and model not in selected:
@@ -376,7 +378,7 @@ class MadbenchApp(BaseApp):
                 tips[key]["value"] += f"\n\n{text}" if text else ""
 
                 if mismatch and row[key] is not None:
-                    grey.append((model, key))
+                    uncoloured.append((model, key))
 
             # a model without a value in any column is named in the note instead
             if all(row[key] is None for key in references):
@@ -386,23 +388,23 @@ class MadbenchApp(BaseApp):
             model_rows.append(row)
             model_tips.append(tips)
 
-        # grey cells take no part in the ranks, so the best own model is yellow
-        ranked = [
+        # only cells against the training reference are coloured, on one log scale
+        coloured = [
             {
-                key: None if (row["id"], key) in grey else value
+                key: None if (row["id"], key) in uncoloured else value
                 for key, value in row.items()
             }
             for row in model_rows
         ]
         model_styles = get_table_style(
-            ranked,
-            scored_data=rank_scores(ranked, list(references)),
+            coloured,
+            scored_data=log_scores(coloured, list(references)),
             normalized=True,
             score_rows=model_rows,
         )
 
-        # the shared styles hatch the grey cells as missing, the grey replaces that
-        hatched = {(f"{{MLIP}} = '{model}'", key) for model, key in grey}
+        # the shared styles hatch the other cells as missing, plain white replaces that
+        hatched = {(f"{{MLIP}} = '{model}'", key) for model, key in uncoloured}
         model_styles = [
             style
             for style in model_styles
@@ -412,26 +414,17 @@ class MadbenchApp(BaseApp):
         model_styles += [
             {
                 "if": {"filter_query": "{id} = " + json.dumps(model), "column_id": key},
-                "backgroundColor": GREY,
-                "color": "#555555",
+                "backgroundColor": "white",
+                "color": "inherit",
             }
-            for model, key in grey
+            for model, key in uncoloured
         ]
 
         # one log scale over the whole matrix
-        logs = {
-            (a, b): np.log(row[b])
-            for a, row in zip(references, reference_rows, strict=True)
-            for b in references
-            if b != a
-        }
-        low, high = min(logs.values()), max(logs.values())
-        scores = [
-            {b: 1 - (logs[a, b] - low) / (high - low) for b in references if b != a}
-            for a in references
-        ]
         reference_styles = get_table_style(
-            reference_rows, scored_data=scores, normalized=True
+            reference_rows,
+            scored_data=log_scores(reference_rows, list(references)),
+            normalized=True,
         )
 
         note = (
@@ -451,7 +444,6 @@ class MadbenchApp(BaseApp):
             [{"id": "MLIP", "name": f"Model, MAE [{unit}]"}, *value_columns],
             model_rows,
             model_tips,
-            # ranks keep one large error from flattening the other colours
             model_styles,
         )
 
