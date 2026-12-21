@@ -6,8 +6,8 @@ from dash.html import Div
 
 from ml_peg.app import APP_ROOT
 from ml_peg.app.base_app import BaseApp
-from ml_peg.app.utils.build_callbacks import plot_from_table_column, struct_from_scatter
-from ml_peg.app.utils.load import read_plot
+from ml_peg.app.utils.build_callbacks import plot_from_table_cell, struct_from_scatter
+from ml_peg.app.utils.load import read_density_plot_for_model
 from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
@@ -24,29 +24,36 @@ class MSRACCTAE25App(BaseApp):
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""
-        scatter = read_plot(
-            DATA_PATH / "MSR_ACC_TAE25_parity_plot.json",
-            id=f"{BENCHMARK_NAME}-figure",
-        )
+        
+        density_plots = {}
+        for model in MODELS:
+            plot = read_density_plot_for_model(
+                DATA_PATH / "MSR_ACC_TAE25_density_plot.json",
+                id=f"{BENCHMARK_NAME}-{model}-figure",
+                model=model,
+            )
 
-        structs_dir = DATA_PATH / "mock"
-        structs = [
-            f"/assets/thermochemistry/MSR_ACC_TAE25/mock/{struct_file.stem}.xyz"
-            for struct_file in sorted(structs_dir.glob("*.xyz"))
-        ]
+            density_plots[model] = {"MAE": plot}
 
-        plot_from_table_column(
+        plot_from_table_cell(
             table_id=self.table_id,
             plot_id=f"{BENCHMARK_NAME}-figure-placeholder",
-            column_to_plot={"MAE": scatter},
+            column_to_plot=density_plots,
         )
 
-        struct_from_scatter(
-            scatter_id=f"{BENCHMARK_NAME}-figure",
-            struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
-            structs=structs,
-            mode="struct",
-        )
+        for model in MODELS:
+            structs_dir = DATA_PATH / model
+            structs = [
+                f"/assets/thermochemistry/MSR_ACC_TAE25/{model}/{struct_file.stem}.xyz"
+                for struct_file in sorted(structs_dir.glob("*.xyz"))
+            ]
+
+            struct_from_scatter(
+                scatter_id=f"{BENCHMARK_NAME}-{model}-figure",
+                struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
+                structs=structs,
+                mode="struct",
+            )
 
 
 def get_app() -> MSRACCTAE25App:
