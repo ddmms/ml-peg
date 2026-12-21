@@ -63,6 +63,9 @@ VACUUM_PADDING = 100.0
 VACUUM_AXES = {"2D": (2,), "1D": (0, 1)}
 CHAIN_AXIS = 2
 
+# All Alexandria 1D structures have at least 15 Å along both vacuum directions
+MIN_CHAIN_VACUUM = 14.9
+
 # Dimensionality configurations
 # For 2D: mask allows in-plane cell relaxation only (fix z)
 # For 1D: mask allows along-chain relaxation only (fix x and y)
@@ -169,6 +172,33 @@ def get_length_per_atom(atoms: Atoms) -> float:
     cell = atoms.get_cell()
     length = np.linalg.norm(cell[CHAIN_AXIS])
     return length / len(atoms)
+
+
+def check_chain_axis(atoms: Atoms, mat_id: str) -> None:
+    """
+    Check the vacuum directions of a 1D structure are long enough to be vacuum.
+
+    This guards against the chain running along a different axis to `CHAIN_AXIS`, in
+    which case padding would pull the chain apart.
+
+    Parameters
+    ----------
+    atoms
+        ASE Atoms object, before padding.
+    mat_id
+        Material identifier, used in the error message.
+
+    Raises
+    ------
+    ValueError
+        If any vacuum lattice vector is shorter than `MIN_CHAIN_VACUUM`.
+    """
+    lengths = atoms.cell.lengths()
+    if min(lengths[axis] for axis in VACUUM_AXES["1D"]) < MIN_CHAIN_VACUUM:
+        raise ValueError(
+            f"{mat_id}: expected a 1D chain along c, with vacuum along a and b, but "
+            f"cell lengths are {lengths.round(2).tolist()} Å"
+        )
 
 
 def make_contiguous(atoms: Atoms, axis: int) -> None:
@@ -301,6 +331,7 @@ def load_structures(
         if dimensionality == "2D":
             struct_data["ref_area_per_atom"] = get_area_per_atom(atoms)
         else:  # 1D
+            check_chain_axis(atoms, mat_id)
             struct_data["ref_length_per_atom"] = get_length_per_atom(atoms)
 
         structures.append(struct_data)

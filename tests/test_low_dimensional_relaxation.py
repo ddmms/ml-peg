@@ -8,6 +8,7 @@ import pytest
 
 from ml_peg.calcs.bulk_crystal.low_dimensional_relaxation.calc_low_dimensional_relaxation import (  # noqa: E501
     CELL_MASKS,
+    check_chain_axis,
     get_area_per_atom,
     get_length_per_atom,
     set_vacuum_padding,
@@ -60,3 +61,37 @@ def test_padding_keeps_split_structure_together(dimensionality: str, axis: int) 
 
     padded = set_vacuum_padding(atoms, dimensionality)
     assert padded.get_distance(0, 1) == pytest.approx(distance)
+
+
+# Ag2N chain (agm1000004688) from the Alexandria 1D dataset
+AG2N_CELL = [[19.083, 0.0, 0.0], [-9.542, 16.526, 0.0], [0.0, 0.0, 2.832]]
+AG2N_POSITIONS = [
+    [8.805, 7.637, 1.075],
+    [6.460, 7.141, 2.492],
+    [4.084, 6.671, 1.075],
+    [1.718, 6.290, 2.492],
+    [4.331, 10.853, 2.804],
+    [3.226, 10.988, 2.804],
+]
+
+
+def test_alexandria_chain() -> None:
+    """Test a real, hexagonal Alexandria chain is recognised and padded correctly."""
+    atoms = Atoms("Ag4N2", positions=AG2N_POSITIONS, cell=AG2N_CELL, pbc=True)
+    check_chain_axis(atoms, "agm1000004688")
+    assert get_length_per_atom(atoms) == pytest.approx(2.832 / 6)
+
+    padded = set_vacuum_padding(atoms.copy(), "1D")
+    assert padded.cell.lengths() == pytest.approx([100, 100, 2.832])
+    assert padded.cell.angles() == pytest.approx([90, 90, 120], abs=0.01)
+    # Bond lengths, including across the periodic chain direction, are unchanged
+    assert padded.get_all_distances(mic=True) == pytest.approx(
+        atoms.get_all_distances(mic=True)
+    )
+
+
+def test_check_chain_axis_raises() -> None:
+    """Test a chain along a, rather than c, is rejected."""
+    atoms = Atoms("H2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[5, 20, 20], pbc=True)
+    with pytest.raises(ValueError, match="expected a 1D chain along c"):
+        check_chain_axis(atoms, "test")
