@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+from warnings import warn
 
 from ase import units
-from ase.io import read
+from ase.io import read, write
 import numpy as np
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import build_table, plot_density_scatter
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -25,28 +27,16 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, _ = load_metrics_config(METRICS_CONFIG_PAT
 
 EV_TO_KCAL_PER_MOL = units.mol / units.kcal
 
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    info_keys=["name"],
-    write_info=True,
-    write_structs=True,
-    out_path=OUT_PATH,
-)
-
 PRED_KEY = "tae_pred"
 REF_KEY = "tae_ref"
 
 
 @pytest.fixture
-@plot_parity(
+@plot_density_scatter(
     title="Total Atomization Energy",
     x_label="Reference TAE (kcal/mol)",
     y_label="Predicted TAE (kcal/mol)",
-    filename=OUT_PATH / "MSR_ACC_TAE25_parity_plot.json",
-    hoverdata={
-        "Molecule": INFO["name"],
-    },
+    filename=OUT_PATH / "MSR_ACC_TAE25_density_plot.json",
 )
 def tae() -> dict[str, list]:
     """
@@ -54,33 +44,40 @@ def tae() -> dict[str, list]:
 
     Returns
     -------
-    dict[str, list]
+    dict[str, dict]
         Dictionary of reference and predicted tae.
     """
-    ref_files = sorted((CALC_PATH / "mock").glob("*.xyz"))
-    results = {
-        "ref": [float(read(f).info[REF_KEY]) * EV_TO_KCAL_PER_MOL for f in ref_files]
-    }
-
+    ref_dir = reference_path(CALC_PATH)
+    ref_files = sorted(ref_dir.glob("*.xyz"))
     mol_names = [f.stem for f in ref_files]
 
-    for model_name in MODELS:
+    results = {}
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_path = CALC_PATH / model_name
-        if not model_path.exists():
-            results[model_name] = []
-            continue
+
+        struct_dir = OUT_PATH / model_name
+        struct_dir.mkdir(parents=True, exist_ok=True)
 
         preds = []
+        refs = []
         for mol_name in mol_names:
             xyz_file = model_path / f"{mol_name}.xyz"
             if not xyz_file.exists():
                 preds.append(np.nan)
                 continue
+            
+            try:
+                atoms = read(xyz_file)
+                preds.append(float(atoms.info[PRED_KEY]) * EV_TO_KCAL_PER_MOL)
+                refs.append(float(atoms.info[REF_KEY]) * EV_TO_KCAL_PER_MOL)
+                write(struct_dir / f"{mol_name}.xyz", atoms)
+            except Exception as exc:
+                warn(
+                    f"Skipping unreadable {model_name}/{mol_name}.xyz: {exc}",
+                    stacklevel=2,
+                )
 
-            atoms = read(xyz_file)
-            preds.append(float(atoms.info[PRED_KEY]) * EV_TO_KCAL_PER_MOL)
-
-        results[model_name] = preds
+        results[model_name] = {'pred': preds, 'ref': refs}
 
     return results
 
@@ -103,7 +100,7 @@ def tae_errors(tae) -> dict[str, float]:
     results = {}
     for model_name in MODELS:
         if tae.get(model_name):
-            results[model_name] = mae(tae["ref"], tae[model_name])
+            results[model_name] = mae(tae[model_name]["ref"], tae[model_name]["pred"])
         else:
             results[model_name] = np.nan
     return results
