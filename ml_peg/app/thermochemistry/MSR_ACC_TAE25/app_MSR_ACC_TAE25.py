@@ -38,7 +38,7 @@ class MSRACCTAE25App(BaseApp):
         plot_from_table_cell(
             table_id=self.table_id,
             plot_id=f"{BENCHMARK_NAME}-figure-placeholder",
-            column_to_plot=density_plots,
+            cell_to_plot=density_plots,
         )
 
         for model in MODELS:
