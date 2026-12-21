@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_density_scatter
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.analysis.utils.run_log import completed_models, reference_path
+from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -63,7 +63,7 @@ def tae() -> dict[str, list[float]]:
     results = {}
     for model_name in completed_models(CALC_PATH, MODELS):
         model_path = CALC_PATH / model_name
-        
+
         struct_dir = OUT_PATH / model_name
         struct_dir.mkdir(parents=True, exist_ok=True)
 
@@ -85,7 +85,7 @@ def tae() -> dict[str, list[float]]:
                     stacklevel=2,
                 )
 
-        results[model_name] = {'pred': preds, 'ref': refs}
+        results[model_name] = {"pred": preds, "ref": refs}
 
     return results
 

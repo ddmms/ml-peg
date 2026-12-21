@@ -50,7 +50,7 @@ class OSOSTAEApp(BaseApp):
                 f"/assets/thermochemistry/OSOS/{model}/{struct_file.stem}.xyz"
                 for struct_file in sorted(structs_dir.glob("*.xyz"))
             ]
-            
+
             struct_from_scatter(
                 scatter_id=f"{BENCHMARK_NAME}-{model}-figure",
                 struct_id=f"{BENCHMARK_NAME}-struct-placeholder",

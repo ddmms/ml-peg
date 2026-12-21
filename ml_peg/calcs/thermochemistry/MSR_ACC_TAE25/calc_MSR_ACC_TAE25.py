@@ -164,7 +164,7 @@ def test_msr_acc_tae25(mlip: tuple[str, Any]) -> None:
         results[atoms.info["name"]] = pred
 
         write(write_dir / f"{atoms.info['name']}.xyz", atoms)
-    
+
     with open(write_dir / "e0s.json", "w") as f:
         json.dump(e0s, f, indent=2)
 
