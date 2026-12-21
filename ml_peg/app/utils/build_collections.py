@@ -728,6 +728,13 @@ def register_collection_callbacks(
         entry for entry in search_entries if entry["fields"]["kind"] == "benchmark"
     ]
 
+    # The native dialog lives outside the page that the router replaces.
+    clientside_callback(
+        ClientsideFunction(namespace="suite", function_name="closePicker"),
+        Input("app-location", "pathname"),
+        prevent_initial_call=True,
+    )
+
     clientside_callback(
         ClientsideFunction(namespace="suite", function_name="browse"),
         Output("collection-selection", "data", allow_duplicate=True),

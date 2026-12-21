@@ -537,3 +537,44 @@ def test_category_picker_search(ready_page: Page) -> None:
     expect(dialog.get_by_label(OXIDATION)).to_be_checked()
     dialog.get_by_text("Apply selection").click()
     expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+
+
+def test_category_picker_back_discards_draft(ready_page: Page) -> None:
+    """Back closes the picker without applying the draft to the saved suite."""
+    page = ready_page
+    open_collection(page)
+    add_oxidation(page)
+    page.locator("#collection-browse").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("searchbox").fill("ionpi")
+    dialog.get_by_label("IONPI19").check()
+    expect(dialog).to_contain_text("2 selected")
+    page.go_back()
+    expect(page.locator(".mlpeg-suite-dialog")).to_have_count(0)
+    open_collection(page)
+    expect(page.locator(".mlpeg-suite-chip")).to_have_count(1)
+    expect(page.locator("#collection-picker")).to_contain_text(OXIDATION)
+
+
+def test_collection_chip_keyboard_focus(ready_page: Page) -> None:
+    """Removing a chip focuses its successor, predecessor or the browse button."""
+    page = ready_page
+    open_collection(page)
+    page.locator("#collection-browse").click()
+    dialog = page.get_by_role("dialog")
+    for category in ("Bulk Crystals", "Physicality"):
+        dialog.get_by_role("button", name=f"{category},").click()
+        dialog.get_by_text("Select all in category").click()
+        dialog.get_by_text("← Categories").click()
+    dialog.get_by_text("Apply selection").click()
+    chips = page.locator(".mlpeg-suite-chip")
+    expect(chips).to_have_count(3, timeout=TIMEOUT)
+    chips.nth(1).press("Enter")
+    expect(chips).to_have_count(2)
+    expect(chips.last).to_be_focused()
+    chips.last.press("Space")
+    expect(chips).to_have_count(1)
+    expect(chips.first).to_be_focused()
+    chips.first.press("Enter")
+    expect(chips).to_have_count(0)
+    expect(page.locator("#collection-browse")).to_be_focused()

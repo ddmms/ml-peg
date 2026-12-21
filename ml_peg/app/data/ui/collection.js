@@ -1,6 +1,10 @@
 // Stage edits locally. Only Apply sends a new suite through the scoring callbacks.
 window.dash_clientside = window.dash_clientside || {};
 window.dash_clientside.suite = {
+  closePicker() {
+    document.querySelector(".mlpeg-suite-dialog[open]")?.close();
+  },
+
   browse(clicks, catalog, selection) {
     const unchanged = window.dash_clientside.no_update;
     if (!clicks) return unchanged;
@@ -172,3 +176,21 @@ window.dash_clientside.suite = {
     });
   },
 };
+
+// Dash replaces the chip list asynchronously. Only restore focus when the
+// activated chip was removed and the user hasn't focused another control.
+document.addEventListener("click", (event) => {
+  const chip = event.target.closest?.(".mlpeg-suite-chip");
+  if (!chip || document.activeElement !== chip) return;
+
+  const picker = chip.parentElement;
+  const position = Array.from(picker.children).indexOf(chip);
+  const observer = new MutationObserver(() => {
+    observer.disconnect();
+    if (chip.isConnected || !picker.isConnected) return;
+    if (document.activeElement !== document.body) return;
+    const next = picker.children[position] || picker.lastElementChild;
+    (next || document.getElementById("collection-browse"))?.focus();
+  });
+  observer.observe(picker, { childList: true });
+});
