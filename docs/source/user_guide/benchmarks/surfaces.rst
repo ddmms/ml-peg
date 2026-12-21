@@ -577,8 +577,10 @@ timestep, at the reference temperature (298 K) and friction (5 ps⁻¹), with th
 two metal layers held fixed. The reference AIMD did not deposit its hydrogen mass
 (POMASS) or timestep (POTIM), so the standard hydrogen mass (1.008 u) is assumed, and
 the 1 fs timestep is inferred from the trajectory length and the reported 40 ps of
-production. The first 10 ps are discarded as equilibration, and the following 40 ps are
-used for analysis, with frames stored every 10 fs.
+production. The first 50 ps are discarded as equilibration, and the following 300 ps
+are used for analysis, with frames stored every 10 fs. These lengths follow the copper
+water interface benchmark, as shorter runs may not converge the density profiles; the
+model runs are therefore longer than the 40 ps reference trajectories.
 
 The first two metrics are curve similarity scores, as for the copper water interface.
 For each curve ``f``, the model curve is interpolated onto the reference grid and the
@@ -678,5 +680,5 @@ Caveats
   while ML-PEG applies D3 to every atom with a 40 Bohr (about 21 Å) cutoff.
 * The cell and the bottom two metal layers are fixed at the reference geometry, so the
   in-plane lattice constant is imposed rather than chosen by the model.
-* The reference trajectories are 40 ps long, so the scores include the statistical
-  noise of both the reference and the model profiles.
+* The reference trajectories are 40 ps long, against 300 ps for the models, so the
+  scores include the statistical noise of the reference profiles.

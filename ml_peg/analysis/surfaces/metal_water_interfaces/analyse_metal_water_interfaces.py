@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
 import pickle
 import re
@@ -143,16 +144,25 @@ def production_steps(trajectory: Path) -> list[int]:
     Returns
     -------
     list[int]
-        Step of each frame, in file order, or empty if any frame is incomplete.
+        Step of each frame, in file order, or empty if any frame is incomplete or
+        has a position that is not a finite number.
     """
     data = trajectory.read_bytes()
     steps = [int(step) for step in re.findall(rb" step=(\d+)\s", data)]
+    lines = data.split(b"\n")
     try:
-        lines_per_frame = int(data.split(b"\n", 1)[0]) + 2
-    except ValueError:
+        lines_per_frame = int(lines[0]) + 2
+        # Every frame must be whole, so a truncated last frame cannot pass
+        if len(lines) - 1 != len(steps) * lines_per_frame:
+            return []
+        for start in range(0, len(lines) - 1, lines_per_frame):
+            for line in lines[start + 2 : start + lines_per_frame]:
+                xyz = [float(x) for x in line.split()[1:4]]
+                if len(xyz) != 3 or not all(map(math.isfinite, xyz)):
+                    return []
+    except (ValueError, IndexError):
         return []
-    # Every frame must be whole, so a truncated last frame cannot pass
-    return steps if data.count(b"\n") == len(steps) * lines_per_frame else []
+    return steps
 
 
 def run_statuses() -> dict[str, dict[str, str]]:

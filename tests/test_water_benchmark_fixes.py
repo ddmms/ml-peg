@@ -299,6 +299,7 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
         "ok": {"A": "completed", "B": "missing"},
         "dup": {"A": "completed", "B": "completed"},
         "trunc": {"A": "completed", "B": "completed"},
+        "corrupt": {"A": "completed", "B": "completed"},
         "boom": {"A": "completed", "B": "failed"},
         "nocalc": {"A": "completed", "B": "failed"},
         "running": {"A": "completed", "B": "incomplete"},
@@ -325,6 +326,9 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
     write("B", "trunc", [0, 10, 20])
     with (tmp_path / "B" / "trunc" / "md-traj.extxyz").open("rb+") as traj:
         traj.truncate(traj.seek(0, 2) - len(b"H 0 0 0\n"))
+    write("B", "corrupt", [0, 10, 20])
+    corrupt = tmp_path / "B" / "corrupt" / "md-traj.extxyz"
+    corrupt.write_text(corrupt.read_text().replace("H 0 0 0", "H 0 0- 0", 1))
     write("B", "boom", [0, 10], failed=True)
     write("B", "running", [0], failed=True)
     write("B", "legacy", [0], failed=True)
@@ -336,6 +340,7 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
         "ok": "stable",
         "dup": "unavailable",
         "trunc": "unavailable",
+        "corrupt": "unavailable",
         "boom": "unstable",
         "nocalc": "unavailable",
         "running": "unavailable",
@@ -347,6 +352,7 @@ def test_metal_water_run_statuses(tmp_path, monkeypatch):
         "ok": 100.0,
         "dup": None,
         "trunc": None,
+        "corrupt": None,
         "boom": 50.0,
         "nocalc": None,
         "running": None,
@@ -402,6 +408,33 @@ def test_metal_water_references_checked_before_loading(tmp_path, monkeypatch):
         (tmp_path / "Pt111" / "mock").mkdir(parents=True, exist_ok=True)
         (tmp_path / "Pt111" / "mock" / name).write_bytes(b"not the published file")
     with pytest.raises(ValueError, match="does not match the published reference"):
+        analysis.require_references("Pt111")
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    ["init.xyz", "init.pdb", "rdf_reference.pkl", "density_profile_reference.pkl"],
+)
+def test_metal_water_each_reference_hash_is_checked(tmp_path, monkeypatch, corrupt):
+    """Corrupting any one reference file, the others valid, is caught by name."""
+    import hashlib
+
+    from ml_peg.analysis.surfaces.metal_water_interfaces import (
+        analyse_metal_water_interfaces as analysis,
+    )
+
+    monkeypatch.setattr(analysis, "CALC_PATH", tmp_path)
+    monkeypatch.setattr(analysis, "case_states", lambda model: {"Pt111": "completed"})
+    mock = tmp_path / "Pt111" / "mock"
+    mock.mkdir(parents=True)
+    hashes = {}
+    for name in analysis.REFERENCE_FILES:
+        (mock / name).write_bytes(name.encode())
+        hashes[f"Pt111/{name}"] = hashlib.sha256(name.encode()).hexdigest()[:32]
+    monkeypatch.setattr(analysis, "REFERENCE_SHA256", hashes)
+    analysis.require_references("Pt111")
+    (mock / corrupt).write_bytes(b"changed")
+    with pytest.raises(ValueError, match=corrupt):
         analysis.require_references("Pt111")
 
 

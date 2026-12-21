@@ -22,12 +22,27 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 SYSTEMS = ("Ag111", "Au111", "Pd111", "Pt111", "Rh111")
 
-# Results are written per system, as OUT_PATH/[system]/[model]
-RESULT_PATHS = [OUT_PATH / system for system in SYSTEMS]
+
+def RESULT_PATHS(params: dict[str, Any]) -> list[Path]:  # noqa: N802
+    """
+    Get where one case writes its results, as OUT_PATH/[system]/[model].
+
+    Parameters
+    ----------
+    params
+        Parameters of the case other than the model.
+
+    Returns
+    -------
+    list[Path]
+        Results directory of the case's system, so resuming reruns only that system.
+    """
+    return [OUT_PATH / params["system"]]
+
 
 # Reference files the analysis reads, staged per system by the mock calculation
 REFERENCE_FILES = (
@@ -42,8 +57,9 @@ TEMPERATURE = 298  # Kelvin
 FRICTION = 0.005  # fs^-1 in janus-core, i.e. the reference 5 ps^-1
 TIMESTEP = 1  # fs, MD integration step
 TRAJ_EVERY = 10  # steps between stored frames (10 fs)
-EQUIL_STEPS = 10000  # 10 ps equilibration (not recorded)
-RUN_STEPS = 40000  # 40 ps production (recorded)
+# As for the copper water interface: shorter runs may not converge the density profiles
+EQUIL_STEPS = 50000  # 50 ps equilibration (not recorded)
+RUN_STEPS = 300000  # 300 ps production (recorded)
 
 
 @pytest.mark.very_slow
