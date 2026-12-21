@@ -161,3 +161,20 @@ def test_benchmark_columns_share_one_precision_when_normalized(
     assert columns_for(["norm"]) == {"M1": ".3f", "M2": ".3f", "Score": ".3f"}
     # Unitful values have no shared scale, so each column still picks its own.
     assert columns_for(None)["M1"] == ".0f"
+
+
+def test_large_metric_round_trip(benchmark_callback) -> None:
+    """A large float sent back as an integer must still render in Dash."""
+    large = 632574683216814000000
+    result = benchmark_callback(
+        None,
+        THRESHOLDS,
+        None,
+        None,
+        None,
+        [dict(RAW_ROWS[0], M1=large)],
+        None,
+        [dict(column) for column in COLUMNS],
+    )
+    assert isinstance(result[0][0]["M1"], float)
+    assert result[0][0]["M1"] == float(large)
