@@ -38,6 +38,56 @@ def test_signed_score_and_comparison_data():
     assert "figure" not in point["data"]
 
 
+def test_truncate_curves_keeps_lags_up_to_limit():
+    """Truncation keeps the limit itself and every curve, in order."""
+    lags = np.arange(0.0, 10.0, 2.0)
+    curves = {"O": (lags, lags + 1), "H": (list(lags), list(-lags))}
+    truncated = md.truncate_curves(curves, 4.0)
+    assert list(truncated) == ["O", "H"]
+    np.testing.assert_array_equal(truncated["O"][0], [0.0, 2.0, 4.0])
+    np.testing.assert_array_equal(truncated["O"][1], [1.0, 3.0, 5.0])
+    np.testing.assert_array_equal(truncated["H"][1], [0.0, -2.0, -4.0])
+
+
+def test_vacf_score_ignores_noise_beyond_max_lag():
+    """A model exact up to the maximum lag scores 100 despite a different tail."""
+    rng = np.random.default_rng(0)
+    signal_lags = np.arange(0.0, md.VACF_MAX_LAG + 1, 2.0)
+    signal = np.exp(-signal_lags / 100) * np.cos(signal_lags / 20)
+
+    def with_noise_tail(end: float) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+        """
+        Build a VACF whose tail beyond the maximum lag is independent noise.
+
+        Parameters
+        ----------
+        end
+            Last lag of the curve, in fs.
+
+        Returns
+        -------
+        dict[str, tuple[np.ndarray, np.ndarray]]
+            Curve for one species.
+        """
+        tail_lags = np.arange(signal_lags[-1] + 2, end + 1, 2.0)
+        noise = rng.normal(scale=0.01, size=tail_lags.size)
+        return {
+            "O": (
+                np.concatenate([signal_lags, tail_lags]),
+                np.concatenate([signal, noise]),
+            )
+        }
+
+    ref, pred = with_noise_tail(100_000.0), with_noise_tail(300_000.0)
+    full = aml.compute_all_errors_vacf(ref, pred)["O"][2]
+    windowed = aml.compute_all_errors_vacf(
+        md.truncate_curves(ref, md.VACF_MAX_LAG),
+        md.truncate_curves(pred, md.VACF_MAX_LAG),
+    )["O"][2]
+    assert aml.error_score_percentage(full) < 80
+    assert aml.error_score_percentage(windowed) == pytest.approx(100)
+
+
 def test_periodic_water_neighbours():
     """Neighbour lists recover O-H bonds across the periodic boundary."""
     atoms = Atoms(

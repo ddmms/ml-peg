@@ -29,6 +29,39 @@ ANG_TO_NM = 0.1
 # Marks a model whose MD raised, so it scores as NaN instead of being dropped.
 FAILED = "failed"
 
+# Longest VACF lag compared, in fs. This is the one-sided width of the window the
+# VDOS is computed from (`aml.compute_all_vdos`, 2000 fs in total), so both metrics
+# see the same part of the correlation function. Beyond it the VACF has decayed
+# into estimator noise, which grows with lag as fewer samples contribute, and
+# would otherwise dominate the score.
+VACF_MAX_LAG = 1000.0
+
+
+def truncate_curves(
+    curves: dict[str, tuple[np.ndarray, np.ndarray]], max_x: float
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """
+    Keep the part of each curve whose abscissa does not exceed a limit.
+
+    Parameters
+    ----------
+    curves
+        Curves keyed by name, each given as a tuple of abscissa and ordinate arrays.
+    max_x
+        Largest abscissa to keep, in the units of the curves.
+
+    Returns
+    -------
+    dict[str, tuple[np.ndarray, np.ndarray]]
+        Truncated curves, with the same names and order as the input.
+    """
+    truncated = {}
+    for name, (x, y) in curves.items():
+        x_values = np.asarray(x)
+        keep = x_values <= max_x
+        truncated[name] = (x_values[keep], np.asarray(y)[keep])
+    return truncated
+
 
 def require_reference_data(data_path: Path) -> None:
     """
@@ -343,6 +376,7 @@ def create_vacf(
     dt: float = 1,
     *,
     expected_frames: int,
+    max_lag: float = VACF_MAX_LAG,
 ) -> dict[str, dict]:
     """
     Create VACF for all models.
@@ -363,6 +397,9 @@ def create_vacf(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    max_lag
+        Longest lag kept, in fs, for both the reference and the model VACFs.
+        Default is `VACF_MAX_LAG`.
 
     Returns
     -------
@@ -374,7 +411,7 @@ def create_vacf(
 
     # Load reference VACF
     with open(f"{data_path}/vacf_reference.pkl", "rb") as f_in:
-        vacf["ref"] = pickle.load(f_in)
+        vacf["ref"] = truncate_curves(pickle.load(f_in), max_lag)
 
     # Load topology
     ref_topology = f"{data_path}/init.pdb"
@@ -412,9 +449,12 @@ def create_vacf(
 
             # Reference and model VACFs are compared by interpolation onto a common
             # time axis (see aml.compute_all_errors_vacf), so trajectory lengths need
-            # not match: the precomputed reference is used directly for every model.
+            # not match: the precomputed reference, cut at the same `max_lag`, is
+            # used directly for every model.
             vacf[f"ref_{model_name}"] = vacf["ref"]
-            vacf[model_name] = aml.compute_all_vacfs(test_vel, dt)
+            vacf[model_name] = truncate_curves(
+                aml.compute_all_vacfs(test_vel, dt), max_lag
+            )
         except Exception as exc:
             warn(f"Unable to analyse {model_name}: {exc}", stacklevel=2)
             vacf[model_name] = FAILED
