@@ -123,16 +123,26 @@ def test_al2o3_neb_stability_analysis_and_completeness(
     calc_root = tmp_path / "calc"
     app_dir = tmp_path / "app"
 
-    # Model A: 4 expected hops -> 1 OK, 1 uphill OK (barrier == dE == 8.0 -> hump 0),
-    # 1 high hump fail (barrier 7.0, dE 1.0 -> hump 6.0 > 5.0), 1 NaN crash -> 0.5
+    # Model A: 6 expected hops ->
+    #   Y_0_to_1: OK (hump 1.5, dE 0.5, fmax 0.1)
+    #   Y_0_to_2: uphill OK (barrier == dE == 8.0 -> hump 0, dE 8.0, fmax 0.2)
+    #   Y_0_to_3: high hump fail (barrier 7.0, dE 1.0 -> hump 6.0 > 5.0)
+    #   Y_0_to_4: NaN crash fail
+    #   Y_0_to_5: monotonic energy explosion (barrier == dE == 1e15 -> hump 0, fail!)
+    #   Y_0_to_6: force explosion (hump 1.5, dE 0.5, fmax 1e4 -> fail!)
+    #   -> 4/6 failed
     m_full = calc_root / "model-full"
     m_full.mkdir(parents=True)
-    _write_hop_output(m_full, "Y_0_to_1", barrier=2.0, delta_e=0.5)
-    _write_hop_output(m_full, "Y_0_to_2", barrier=8.0, delta_e=8.0)
-    _write_hop_output(m_full, "Y_0_to_3", barrier=7.0, delta_e=1.0)
-    _write_hop_output(m_full, "Y_0_to_4", barrier=np.nan, delta_e=np.nan)
+    _write_hop_output(m_full, "Y_0_to_1", barrier=2.0, delta_e=0.5, max_force=0.1)
+    _write_hop_output(m_full, "Y_0_to_2", barrier=8.0, delta_e=8.0, max_force=0.2)
+    _write_hop_output(m_full, "Y_0_to_3", barrier=7.0, delta_e=1.0, max_force=0.3)
+    _write_hop_output(
+        m_full, "Y_0_to_4", barrier=np.nan, delta_e=np.nan, max_force=np.nan
+    )
+    _write_hop_output(m_full, "Y_0_to_5", barrier=1e15, delta_e=1e15, max_force=1e8)
+    _write_hop_output(m_full, "Y_0_to_6", barrier=2.0, delta_e=0.5, max_force=1e4)
 
-    # Model B: missing one expected hop -> must be scored as NaN
+    # Model B: missing expected hops -> must be scored as NaN
     m_partial = calc_root / "model-partial"
     m_partial.mkdir(parents=True)
     _write_hop_output(m_partial, "Y_0_to_1", barrier=1.0, delta_e=0.0)
@@ -146,11 +156,11 @@ def test_al2o3_neb_stability_analysis_and_completeness(
     monkeypatch.setattr(
         stab_an,
         "EXPECTED_HOP_LABELS",
-        ("Y_0_to_1", "Y_0_to_2", "Y_0_to_3", "Y_0_to_4"),
+        ("Y_0_to_1", "Y_0_to_2", "Y_0_to_3", "Y_0_to_4", "Y_0_to_5", "Y_0_to_6"),
     )
 
     rates = unwrap(stab_an.failure_rate)()
-    assert rates["model-full"] == pytest.approx(0.5)
+    assert rates["model-full"] == pytest.approx(4 / 6)
     assert np.isnan(rates["model-partial"])
 
     fig_path = app_dir / "model-full" / "figure_hop_barriers.json"

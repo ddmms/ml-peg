@@ -8,6 +8,7 @@ import sys
 from typing import Any
 from warnings import warn
 
+from ase.atoms import Atoms
 from ase.io import write
 from janus_core.calculations.neb import NEB
 import numpy as np
@@ -31,6 +32,8 @@ CALC_VERSION = 1
 
 RELAX_STEPS = 10
 RELAX_FMAX = 0.1  # eV/Å, endpoint geometry relaxation tolerance
+MAX_OPT_STEP = 0.2  # Å, cap endpoint LBFGS displacement to avoid runaway steps
+MAX_INIT_FORCE = 1e4  # eV/Å, fail fast if unrelaxed endpoint forces explode
 NEB_STEPS = 10  # short stability probe: enough to expose blow-ups, not full convergence
 NEB_FMAX = 0.1  # eV/Å, NEB convergence tolerance
 N_IMAGES = 5
@@ -40,8 +43,41 @@ NEB_KWARGS: dict[str, Any] = {"method": "improvedtangent"}
 HOPS = enumerate_hops()
 
 
+def _check_endpoint_forces(start: Atoms, end: Atoms) -> None:
+    """
+    Validate that initial endpoint energies and forces are finite and bounded.
+
+    Prevents out-of-domain models with extreme forces from exploding coordinates
+    and stalling geometry relaxation or IDPP interpolation.
+
+    Parameters
+    ----------
+    start
+        Initial hop endpoint with calculator attached.
+    end
+        Final hop endpoint with calculator attached.
+
+    Raises
+    ------
+    ValueError
+        If either endpoint produces non-finite energies/forces or forces
+        exceeding ``MAX_INIT_FORCE``.
+    """
+    for name, atoms in (("start", start), ("end", end)):
+        energy = float(atoms.get_potential_energy())
+        forces = np.asarray(atoms.get_forces(), dtype=float)
+        if not np.isfinite(energy) or not np.isfinite(forces).all():
+            raise ValueError(f"Non-finite energy or forces on {name} endpoint.")
+        fmax = float(np.linalg.norm(forces, axis=1).max())
+        if fmax > MAX_INIT_FORCE:
+            raise ValueError(
+                f"Unphysical initial forces on {name} endpoint: "
+                f"{fmax:.2e} eV/Å > {MAX_INIT_FORCE:.0e} eV/Å."
+            )
+
+
 @pytest.mark.test_suite("mace-mp")
-@pytest.mark.slow
+@pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_al2o3_neb_stability(mlip: tuple[str, Any]) -> None:
     """
@@ -71,6 +107,7 @@ def test_al2o3_neb_stability(mlip: tuple[str, Any]) -> None:
         try:
             start.calc = calc
             end.calc = calc
+            _check_endpoint_forces(start, end)
             neb = NEB(
                 init_struct=start,
                 final_struct=end,
@@ -84,6 +121,7 @@ def test_al2o3_neb_stability(mlip: tuple[str, Any]) -> None:
                     "filter_class": None,
                     "fmax": RELAX_FMAX,
                     "steps": RELAX_STEPS,
+                    "opt_kwargs": {"maxstep": MAX_OPT_STEP},
                 },
                 write_band=True,
                 file_prefix=out_dir / label,

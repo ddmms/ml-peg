@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from ase.atoms import Atoms
@@ -30,14 +31,53 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
     METRICS_CONFIG_PATH
 )
 
-# A hop fails if its NEB crashed (NaN) or its hump above the higher endpoint exceeds
-# this sanity cap; measuring from the higher endpoint keeps uphill hops (barrier ~ dE,
-# e.g. Y moving into an O site) from counting as blow-ups.
+# A hop fails if its NEB crashed (NaN), its hump above the higher endpoint exceeds
+# BARRIER_LIMIT, |delta E| exceeds DELTA_E_LIMIT (catches monotonic uphill/downhill
+# energy explosions where hump == 0), or final max force exceeds FORCE_LIMIT.
 BARRIER_LIMIT = 5.0  # eV
+DELTA_E_LIMIT = 50.0  # eV
+FORCE_LIMIT = 50.0  # eV/Å
 
 EXPECTED_HOP_LABELS: tuple[str, ...] = tuple(
     sorted(hop_label(*hop) for hop in enumerate_hops())
 )
+
+
+@dataclass(frozen=True)
+class _HopResult:
+    """Summary values read from one hop's ``-neb-results.dat`` file."""
+
+    barrier: float
+    delta_e: float
+    max_force: float
+
+    @property
+    def hump(self) -> float:
+        """
+        Compute barrier height above the higher endpoint.
+
+        Returns
+        -------
+        float
+            ``barrier - max(delta_e, 0)`` in eV (NaN if either is non-finite).
+        """
+        return float(self.barrier - max(self.delta_e, 0.0))
+
+    @property
+    def failed(self) -> bool:
+        """
+        Determine whether this hop failed stability sanity bounds.
+
+        Returns
+        -------
+        bool
+            True if any value is non-finite or exceeds its sanity limit.
+        """
+        return (
+            not (self.hump <= BARRIER_LIMIT)
+            or not (abs(self.delta_e) <= DELTA_E_LIMIT)
+            or not (self.max_force <= FORCE_LIMIT)
+        )
 
 
 def _frame_energy(atoms: Atoms) -> float:
@@ -62,9 +102,9 @@ def _frame_energy(atoms: Atoms) -> float:
         return float("nan")
 
 
-def _hop_barriers(model_name: str) -> dict[str, float]:
+def _hop_results(model_name: str) -> dict[str, _HopResult]:
     """
-    Read the NEB hump above the higher endpoint for every dopant hop of a model.
+    Read NEB barrier, delta E, and max force for every dopant hop of a model.
 
     Parameters
     ----------
@@ -73,18 +113,22 @@ def _hop_barriers(model_name: str) -> dict[str, float]:
 
     Returns
     -------
-    dict[str, float]
-        ``barrier - max(dE, 0)`` (eV, NaN if the NEB failed) indexed by hop label.
+    dict[str, _HopResult]
+        Hop results indexed by hop label.
     """
-    barriers: dict[str, float] = {}
+    results: dict[str, _HopResult] = {}
     model_dir = CALC_PATH / model_name
     if not model_dir.is_dir():
-        return barriers
+        return results
     for path in sorted(model_dir.glob("*-neb-results.dat")):
-        barrier, delta_e, _ = np.loadtxt(path)
+        barrier, delta_e, max_force = np.loadtxt(path)
         label = path.name.removesuffix("-neb-results.dat")
-        barriers[label] = float(barrier - max(delta_e, 0.0))
-    return barriers
+        results[label] = _HopResult(
+            barrier=float(barrier),
+            delta_e=float(delta_e),
+            max_force=float(max_force),
+        )
+    return results
 
 
 def _write_hop_profiles_and_bands(model_name: str, labels: list[str]) -> None:
@@ -139,7 +183,7 @@ def _write_hop_profiles_and_bands(model_name: str, labels: list[str]) -> None:
         fig.write_json(profile_dir / f"{label}.json")
 
 
-def _plot_hop_barriers(model_name: str, barriers: dict[str, float]) -> None:
+def _plot_hop_barriers(model_name: str, results: dict[str, _HopResult]) -> None:
     """
     Plot the barrier above higher endpoint for every dopant hop of a model.
 
@@ -147,18 +191,27 @@ def _plot_hop_barriers(model_name: str, barriers: dict[str, float]) -> None:
     ----------
     model_name
         Name of the model.
-    barriers
-        Barrier indexed by hop label.
+    results
+        Hop results indexed by hop label.
     """
     model_out_dir = OUT_PATH / model_name
     model_out_dir.mkdir(parents=True, exist_ok=True)
+
+    labels = list(results)
+    humps = [r.hump for r in results.values()]
+    delta_es = [f"{r.delta_e:.3g} eV" for r in results.values()]
+    max_forces = [f"{r.max_force:.3g} eV/Å" for r in results.values()]
 
     @plot_scatter(
         filename=model_out_dir / "figure_hop_barriers.json",
         title=f"Dopant-hop NEB barriers ({model_name})",
         x_label="Hop index",
         y_label="Barrier above higher endpoint / eV",
-        hoverdata={"Hop": list(barriers)},
+        hoverdata={
+            "Delta E": delta_es,
+            "Max force": max_forces,
+            "Hop": labels,
+        },
         hovertemplate="<b>Barrier above higher endpoint: </b>%{y:.3f} eV<br>",
         horizontal_lines=[{"y": BARRIER_LIMIT, "name": "failure cap"}],
     )
@@ -171,7 +224,7 @@ def _plot_hop_barriers(model_name: str, barriers: dict[str, float]) -> None:
         dict[str, list[list]]
             Mapping of model name to x/y arrays.
         """
-        return {model_name: [list(range(len(barriers))), list(barriers.values())]}
+        return {model_name: [list(range(len(labels))), humps]}
 
     plot_barriers()
 
@@ -194,21 +247,20 @@ def failure_rate() -> dict[str, float]:
     rates: dict[str, float] = {}
 
     for model_name in completed_models(CALC_PATH, MODELS):
-        barriers = _hop_barriers(model_name)
-        if not barriers:
+        results = _hop_results(model_name)
+        if not results:
             continue
-        _plot_hop_barriers(model_name, barriers)
-        _write_hop_profiles_and_bands(model_name, list(barriers))
-        if expected and not expected.issubset(barriers):
+        _plot_hop_barriers(model_name, results)
+        _write_hop_profiles_and_bands(model_name, list(results))
+        if expected and not expected.issubset(results):
             rates[model_name] = float("nan")
             continue
         scored = (
-            [barriers[label] for label in EXPECTED_HOP_LABELS]
+            [results[label] for label in EXPECTED_HOP_LABELS]
             if expected
-            else list(barriers.values())
+            else list(results.values())
         )
-        failed = [not (b <= BARRIER_LIMIT) for b in scored]  # NaN fails
-        rates[model_name] = float(np.mean(failed))
+        rates[model_name] = float(np.mean([r.failed for r in scored]))
     return rates
 
 

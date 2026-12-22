@@ -74,6 +74,8 @@ benchmarks:
 
   nebs:
     O_diffusion_2D_TMDs: 1
+    al2o3_defects: 0.2
+    al2o3_neb_stability: 2.2
     li_diffusion: 1
     si_defects: 1
 

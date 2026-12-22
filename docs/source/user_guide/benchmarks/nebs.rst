@@ -307,7 +307,8 @@ Mean absolute error (MAE) of forward migration barrier heights
 Benchmark speed
 ---------------
 
-Fast: 152 single-point evaluations take about 2 minutes for ``mace-mp-0b3`` on a laptop CPU (Apple silicon, float64).
+Fast: 152 single-point evaluations take ~9 seconds for ``mace-mp-0a`` on an A100 GPU
+(and ~2 minutes for ``mace-mp-0b3`` on a laptop CPU, float64).
 
 Data availability
 -----------------
@@ -342,15 +343,17 @@ paths. Each model relaxes both endpoints (fixed cell, 10 steps) and runs a short
 
 1. NEB failure rate
 
-Fraction of dopant-hop NEBs that either crash (producing NaN) or exhibit a barrier
-above the higher endpoint (:math:`\text{barrier} - \max(\Delta E, 0)`) exceeding
-5.0 eV. Incomplete sweeps missing any expected hop are reported as NaN.
+Fraction of dopant-hop NEBs that fail stability sanity checks: crashing or producing
+non-finite/unphysical initial endpoint forces (:math:`> 10^4\ \text{eV/\AA{}}`),
+exhibiting a barrier above the higher endpoint
+(:math:`\text{barrier} - \max(\Delta E, 0)`) exceeding 5.0 eV, exceeding 50 eV in
+:math:`|\Delta E|`, or exceeding 50 eV/Å in final maximum force. Incomplete sweeps
+missing any expected hop are reported as NaN.
 
 Benchmark speed
 ---------------
 
-Slow: marked slow pending multi-model GPU profiling and potential expansion across
-additional dopants and NEB convergence steps.
+Fast: takes ~2.2 minutes for ``mace-mp-0a`` (33 Y hops, float64) on an A100 GPU.
 
 Data availability
 -----------------

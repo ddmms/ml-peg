@@ -3,5 +3,5 @@ metrics:
     good: 0.0
     bad: 1.0
     unit: null
-    tooltip: "Fraction of model-driven dopant-hop NEBs in alpha-Al2O3 that crash or rise over 5 eV above the higher endpoint."
+    tooltip: "Fraction of model-driven dopant-hop NEBs in alpha-Al2O3 that crash, exceed 5 eV above the higher endpoint, exceed 50 eV in |delta E|, or exceed 50 eV/Å in final max force."
     level_of_theory: Reference-free

@@ -3,5 +3,4 @@ description: Nudged Elastic Band comparisons
 weight: 1
 benchmark_weights:
   OC20NEB: 0
-  al2o3_neb_stability: 0
   grambow_organics: 0
