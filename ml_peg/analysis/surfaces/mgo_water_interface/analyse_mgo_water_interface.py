@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -21,6 +22,7 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 EV_TO_MEV = 1000.0
+EXPECTED_SUBSET_PAIRS = 24
 
 MODELS = get_model_names(current_models)
 D3_MODEL_NAMES = build_dispersion_name_map()
@@ -58,6 +60,9 @@ def abs_mean_bias(ref: list[float], prediction: list[float]) -> float:
     return float(np.abs(np.mean(pred_arr - ref_arr)))
 
 
+# Verify mock reference calculation is complete before reading structures
+reference_path(CALC_PATH)
+
 # Extract metadata across all 48 unified pairs from mock calculation
 SYSTEM_INFO = get_struct_info(
     calc_path=CALC_PATH,
@@ -74,6 +79,17 @@ SYSTEM_INFO = get_struct_info(
 
 L1L2_INDICES = [i for i, sub in enumerate(SYSTEM_INFO["subset"]) if sub == "l1l2"]
 DISSOC_INDICES = [i for i, sub in enumerate(SYSTEM_INFO["subset"]) if sub == "dissoc"]
+
+if (
+    len(L1L2_INDICES) != EXPECTED_SUBSET_PAIRS
+    or len(DISSOC_INDICES) != EXPECTED_SUBSET_PAIRS
+):
+    pytest.skip(
+        "Incomplete mock reference outputs for mgo_water_interface: "
+        f"found {len(L1L2_INDICES)} L1/L2 and {len(DISSOC_INDICES)} dissoc pairs "
+        f"(expected {EXPECTED_SUBSET_PAIRS} each). Please re-run mock calculation.",
+        allow_module_level=True,
+    )
 
 L1L2_FILENAMES = [SYSTEM_INFO["filenames"][i] for i in L1L2_INDICES]
 L1L2_SYSTEMS = [SYSTEM_INFO["system"][i] for i in L1L2_INDICES]
@@ -105,18 +121,18 @@ def _collect_subset_gaps(
     results: dict[str, list[float]] = {"ref": list(ref_values)} | {
         mlip: [] for mlip in MODELS
     }
-    for model_name in MODELS:
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
         for filename in filenames:
             xyz_file = model_dir / f"{filename}.xyz"
             if not xyz_file.exists():
                 results[model_name].append(float("nan"))
                 continue
-            structs = read(xyz_file, index=":")
-            if len(structs) < 2:
-                results[model_name].append(float("nan"))
-                continue
             try:
+                structs = read(xyz_file, index=":")
+                if len(structs) < 2:
+                    results[model_name].append(float("nan"))
+                    continue
                 e_0 = float(structs[0].get_potential_energy())
                 e_1 = float(structs[1].get_potential_energy())
             except Exception:

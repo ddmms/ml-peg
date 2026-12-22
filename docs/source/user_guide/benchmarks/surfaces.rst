@@ -693,7 +693,7 @@ Summary
 Performance in predicting vertical interfacial proton-transfer energy differences at
 the periodic MgO(100)/water interface across 48 charge-neutral configuration pairs
 on a two-layer MgO(100) slab (36 Mg and 36 O atoms; 18 surface Mg sites;
-:math:`12.66 \times 12.66 \times 30.0\ \text{\AA}^3` cell), split evenly into two
+12.66 × 12.66 × 30.0 Å³ cell), split evenly into two
 subsets where only a single proton is displaced per pair:
 
 1. **Hydroxide-layer subset** (24 pairs, 90 atoms): vertical proton-transfer energy
@@ -746,5 +746,5 @@ Reference data:
 * Hydroxide-layer subset: composite CP2K RI-RPA@PBE0/CBS energies under 2D (:math:`xy`)
   periodicity (RI-RPA@PBE0/TZ with TZ :math:`\to` QZ extrapolation from RPA@PBE and
   RPA@PBE0/QZ calibration checks).
-* Dissociation subset: CP2K revPBE0-D3(0)/ADMM energies (5 :math:`\text{\AA}` truncated
+* Dissociation subset: CP2K revPBE0-D3(0)/ADMM energies (5 Å truncated
   exchange, 3D periodicity).

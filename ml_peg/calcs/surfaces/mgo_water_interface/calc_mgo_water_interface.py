@@ -87,6 +87,7 @@ def test_mgo_water_interface(mlip: tuple[str, Any]) -> None:
                 f"Error calculating initial-state energy for {system}: {exc}",
                 stacklevel=2,
             )
+            state_0.calc = None
             state_0.info["energy"] = np.nan
 
         state_1.calc = copy(calc)
@@ -97,6 +98,7 @@ def test_mgo_water_interface(mlip: tuple[str, Any]) -> None:
                 f"Error calculating transferred-state energy for {system}: {exc}",
                 stacklevel=2,
             )
+            state_1.calc = None
             state_1.info["energy"] = np.nan
 
         write(write_dir / f"{system}.xyz", [state_0, state_1])

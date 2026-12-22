@@ -9,7 +9,7 @@ import sys
 
 from ase import Atoms
 from ase.calculators.calculator import Calculator, all_changes
-from ase.io import write
+from ase.io import read, write
 import numpy as np
 import pytest
 
@@ -26,6 +26,7 @@ import ml_peg.calcs as calcs_pkg
 from ml_peg.calcs.surfaces.mgo_water_interface import (
     calc_mgo_water_interface as calc_mod,
 )
+from ml_peg.calcs.utils.run_log import end_run, start_run
 import ml_peg.models as models_pkg
 from ml_peg.models import get_models as get_models_mod
 from ml_peg.utils.citations import load_benchmark_credits
@@ -65,15 +66,40 @@ class _SyntheticInterfaceCalculator(Calculator):
         self.results = {"energy": float(energy)}
 
 
+class _FailingAfterEnergyCalculator(Calculator):
+    """Calculator that sets results['energy'] before raising an error."""
+
+    implemented_properties = ["energy"]
+
+    def calculate(
+        self,
+        atoms: Atoms | None = None,
+        properties: list[str] | None = None,
+        system_changes: list[str] = all_changes,
+    ) -> None:
+        super().calculate(atoms, properties or ["energy"], system_changes)
+        self.results = {"energy": -1.0}
+        raise RuntimeError("synthetic calculator failure")
+
+
 class _FakeModel:
     """Minimal stand-in matching the ml_peg model adapter interface."""
 
-    def __init__(self, l1l2_bias_ev: float = 0.0, dissoc_bias_ev: float = 0.0) -> None:
+    def __init__(
+        self,
+        l1l2_bias_ev: float = 0.0,
+        dissoc_bias_ev: float = 0.0,
+        *,
+        failing: bool = False,
+    ) -> None:
         self.l1l2_bias_ev = l1l2_bias_ev
         self.dissoc_bias_ev = dissoc_bias_ev
+        self.failing = failing
         self.d3_called = False
 
     def get_calculator(self, precision: str = "high") -> Calculator:
+        if self.failing:
+            return _FailingAfterEnergyCalculator()
         return _SyntheticInterfaceCalculator(
             l1l2_bias_ev=self.l1l2_bias_ev,
             dissoc_bias_ev=self.dissoc_bias_ev,
@@ -122,24 +148,26 @@ def _unwrap_fixture(fixture_def):
     return fixture_def._get_wrapped_function()
 
 
-def _seed_synthetic_dataset(s3_root: Path) -> None:
-    """Write 4 L1/L2 and 4 dissociation synthetic pairs to a fake S3 directory."""
+def _seed_synthetic_dataset(
+    s3_root: Path, n_l1l2: int = 24, n_dissoc: int = 24
+) -> None:
+    """Write synthetic L1/L2 and dissociation pairs to a fake S3 directory."""
     data_sub = s3_root / "mgo_water_interface"
     data_sub.mkdir(parents=True)
 
     cfgs: list[str] = []
-    for i in range(4):
+    for i in range(n_l1l2):
         sys_id = f"l1l2_u{i:03d}"
         write(
             data_sub / f"{sys_id}.xyz",
-            _make_pair("l1l2", sys_id, 0.05 * (i + 1), ("A", "B")),
+            _make_pair("l1l2", sys_id, 0.02 * (i + 1), ("A", "B")),
         )
         cfgs.append(sys_id)
-    for i in range(4):
+    for i in range(n_dissoc):
         sys_id = f"dissoc_d{i:03d}"
         write(
             data_sub / f"{sys_id}.xyz",
-            _make_pair("dissoc", sys_id, -1.0 + 0.8 * i, ("M", "D")),
+            _make_pair("dissoc", sys_id, -1.0 + 0.1 * i, ("M", "D")),
         )
         cfgs.append(sys_id)
     (data_sub / "list").write_text("\n".join(cfgs) + "\n", encoding="utf-8")
@@ -158,17 +186,17 @@ def _load_analysis_module(
     monkeypatch.setattr(
         get_models_mod,
         "get_model_names",
-        lambda m=None: list(model_names if m is None else m),
+        lambda m=None, *_args, **_kwargs: list(model_names if m is None else m),
     )
     monkeypatch.setattr(
         ana_decorators,
         "get_model_names",
-        lambda m=None: list(model_names if m is None else m),
+        lambda m=None, *_args, **_kwargs: list(model_names if m is None else m),
     )
     monkeypatch.setattr(
         app_utils_mod,
         "get_model_names",
-        lambda m=None: list(model_names if m is None else m),
+        lambda m=None, *_args, **_kwargs: list(model_names if m is None else m),
     )
     sys.modules.pop(ANA_MODULE_NAME, None)
     return importlib.import_module(ANA_MODULE_NAME)
@@ -212,12 +240,54 @@ def test_metrics_and_citations_yaml() -> None:
     assert len(credits.citations) == 0
 
 
+def test_calc_detaches_calculator_on_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ensure failing calculators detach before writing NaN energies."""
+    s3_root = tmp_path / "s3_cache"
+    _seed_synthetic_dataset(s3_root, n_l1l2=1, n_dissoc=0)
+    calc_out = tmp_path / "calc_out"
+    monkeypatch.setattr(calc_mod, "OUT_PATH", calc_out)
+    monkeypatch.setattr(calc_mod, "download_s3_data", lambda **_kw: s3_root)
+
+    with pytest.warns(UserWarning, match="Error calculating"):
+        calc_mod.test_mgo_water_interface(("fail_model", _FakeModel(failing=True)))
+
+    out_xyz = calc_out / "fail_model" / "l1l2_u000.xyz"
+    assert out_xyz.exists()
+    frames = read(out_xyz, index=":")
+    assert len(frames) == 2
+    assert np.isnan(frames[0].get_potential_energy())
+    assert np.isnan(frames[1].get_potential_energy())
+
+
+def test_incomplete_mock_reference_skips_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skip analysis if mock outputs do not cover all 24 pairs per subset."""
+    s3_root = tmp_path / "s3_cache"
+    _seed_synthetic_dataset(s3_root, n_l1l2=10, n_dissoc=16)
+
+    fake_calcs_root = tmp_path / "calcs"
+    fake_app_root = tmp_path / "app"
+    calc_out = fake_calcs_root / "surfaces" / "mgo_water_interface" / "outputs"
+    monkeypatch.setattr(calc_mod, "OUT_PATH", calc_out)
+    monkeypatch.setattr(calc_mod, "download_s3_data", lambda **_kw: s3_root)
+
+    calc_mod.test_mgo_water_interface(("mock", _FakeModel()))
+    try:
+        with pytest.raises(pytest.skip.Exception, match="Incomplete mock reference"):
+            _load_analysis_module(monkeypatch, fake_calcs_root, fake_app_root, ["mock"])
+    finally:
+        sys.modules.pop(ANA_MODULE_NAME, None)
+
+
 def test_end_to_end_calc_analysis_and_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Run calc -> analysis -> 4-metric table & dual parity plots -> Dash app."""
     s3_root = tmp_path / "s3_cache"
-    _seed_synthetic_dataset(s3_root)
+    _seed_synthetic_dataset(s3_root, n_l1l2=24, n_dissoc=24)
 
     fake_calcs_root = tmp_path / "calcs"
     fake_app_root = tmp_path / "app"
@@ -232,12 +302,26 @@ def test_end_to_end_calc_analysis_and_app(
         "exact_model": _FakeModel(l1l2_bias_ev=0.0, dissoc_bias_ev=0.0),
         "mixed_model": _FakeModel(l1l2_bias_ev=-0.035, dissoc_bias_ev=0.175),
         "bad_model": _FakeModel(l1l2_bias_ev=-0.100, dissoc_bias_ev=0.450),
+        "corrupt_model": _FakeModel(l1l2_bias_ev=0.0, dissoc_bias_ev=0.0),
+        "failed_model": _FakeModel(l1l2_bias_ev=0.0, dissoc_bias_ev=0.0),
     }
     for mname, mobj in models.items():
         calc_mod.test_mgo_water_interface((mname, mobj))
         assert mobj.d3_called is True
 
-    eval_models = ["exact_model", "mixed_model", "bad_model"]
+    # Simulate a truncated XYZ in corrupt_model and a failed run log in failed_model
+    (calc_out / "corrupt_model" / "l1l2_u000.xyz").write_text(
+        "5\nLattice=broken\nMg 0 0\n", encoding="utf-8"
+    )
+    end_run(*start_run(calc_out, "failed_model"), "failed")
+
+    eval_models = [
+        "exact_model",
+        "mixed_model",
+        "bad_model",
+        "corrupt_model",
+        "failed_model",
+    ]
     ana_mod = _load_analysis_module(
         monkeypatch, fake_calcs_root, fake_app_root, eval_models
     )
@@ -261,9 +345,11 @@ def test_end_to_end_calc_analysis_and_app(
         sys.modules.pop(ANA_MODULE_NAME, None)
 
     table_json = ana_out / "mgo_water_interface_metrics_table.json"
+    l1l2_fig_json = ana_out / "figure_l1l2_vertical_gaps.json"
+    dissoc_fig_json = ana_out / "figure_dissoc_vertical_gaps.json"
     assert table_json.exists()
-    assert (ana_out / "figure_l1l2_vertical_gaps.json").exists()
-    assert (ana_out / "figure_dissoc_vertical_gaps.json").exists()
+    assert l1l2_fig_json.exists()
+    assert dissoc_fig_json.exists()
     assert (ana_out / "info.json").exists()
 
     payload = json.loads(table_json.read_text(encoding="utf-8"))
@@ -284,7 +370,15 @@ def test_end_to_end_calc_analysis_and_app(
     # bad_model: >60 and >300 meV -> score 0.0
     assert np.isclose(by_model["bad_model"]["Score"], 0.0, atol=1e-4)
 
-    # Verify Dash app loads table/info and binds all four columns to callbacks
+    # corrupt_model: truncated L1/L2 file yields NaN on L1/L2 without crashing
+    assert np.isnan(by_model["corrupt_model"]["L1/L2 MAE"])
+    assert np.isclose(by_model["corrupt_model"]["Dissoc MAE"], 0.0, atol=1e-6)
+
+    # failed_model: excluded by completed_models -> NaN on both subsets
+    assert np.isnan(by_model["failed_model"]["L1/L2 MAE"])
+    assert np.isnan(by_model["failed_model"]["Dissoc MAE"])
+
+    # Verify Dash app loads table/info and binds ordered structure lists to callbacks
     recorded_table_callbacks: list[dict] = []
     recorded_scatter_callbacks: list[dict] = []
     monkeypatch.setattr(app_mod, "DATA_PATH", ana_out)
@@ -311,5 +405,21 @@ def test_end_to_end_calc_analysis_and_app(
         "Dissoc Abs Mean Bias",
     }
     assert len(recorded_scatter_callbacks) == 2
-    assert len(recorded_scatter_callbacks[0]["structs"]) == 4
-    assert len(recorded_scatter_callbacks[1]["structs"]) == 4
+
+    l1l2_structs = recorded_scatter_callbacks[0]["structs"]
+    dissoc_structs = recorded_scatter_callbacks[1]["structs"]
+    assert l1l2_structs == [
+        f"/assets/surfaces/mgo_water_interface/mock/l1l2_u{i:03d}.xyz"
+        for i in range(24)
+    ]
+    assert dissoc_structs == [
+        f"/assets/surfaces/mgo_water_interface/mock/dissoc_d{i:03d}.xyz"
+        for i in range(24)
+    ]
+
+    # Verify parity plot hoverdata ordering matches the structure list order
+    l1l2_fig = json.loads(l1l2_fig_json.read_text(encoding="utf-8"))
+    exact_trace = next(t for t in l1l2_fig["data"] if t.get("name") == "exact_model")
+    assert [row[0] for row in exact_trace["customdata"]] == [
+        f"l1l2_u{i:03d}" for i in range(24)
+    ]
