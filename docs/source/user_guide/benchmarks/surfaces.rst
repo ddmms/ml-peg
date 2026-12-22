@@ -682,3 +682,69 @@ Caveats
   in-plane lattice constant is imposed rather than chosen by the model.
 * The reference trajectories are 40 ps long, against 300 ps for the models, so the
   scores include the statistical noise of the reference profiles.
+
+
+MgO(100)/Water Interface
+========================
+
+Summary
+-------
+
+Performance in predicting vertical interfacial proton-transfer energy differences at
+the periodic MgO(100)/water interface across 48 charge-neutral configuration pairs
+on a two-layer MgO(100) slab (36 Mg and 36 O atoms; 18 surface Mg sites;
+:math:`12.66 \times 12.66 \times 30.0\ \text{\AA}^3` cell), split evenly into two
+subsets where only a single proton is displaced per pair:
+
+1. **Hydroxide-layer subset** (24 pairs, 90 atoms): vertical proton-transfer energy
+   differences :math:`\Delta E_{\mathrm{L1/L2}} = E(\mathrm{B}) - E(\mathrm{A})`
+   between State A (:math:`\mathrm{L2\text{-}OH}^- + \mathrm{L1\text{-}H}_2\mathrm{O}`)
+   and State B (:math:`\mathrm{L2\text{-}H}_2\mathrm{O} + \mathrm{L1\text{-}OH}^-`).
+2. **Dissociation subset** (24 pairs, 117--135 atoms, 15--21 water molecules /
+   0.83--1.17 monolayers): vertical proton-transfer energy differences
+   :math:`\Delta E_{\mathrm{diss}} = E(\mathrm{D}) - E(\mathrm{M})` along an
+   :math:`\mathrm{O}_w\text{--}\mathrm{O}_s` hydrogen bond between molecular State M
+   and dissociated State D.
+
+Metrics
+-------
+
+1. L1/L2 MAE
+
+Mean absolute error of :math:`\Delta E_{\mathrm{L1/L2}}` across the 24 hydroxide-layer
+pairs relative to composite CP2K RPA@PBE0/CBS references (good = 10 meV, bad = 60 meV,
+weight = 1.0).
+
+2. Dissoc MAE
+
+Mean absolute error of :math:`\Delta E_{\mathrm{diss}}` across the 24 dissociation
+pairs relative to CP2K revPBE0-D3(0)/ADMM references (good = 50 meV, bad = 300 meV,
+weight = 1.0).
+
+3. L1/L2 Abs Mean Bias and Dissoc Abs Mean Bias
+
+Magnitudes of the mean signed errors :math:`|\langle \Delta E_{\mathrm{pred}} - \Delta E_{\mathrm{ref}} \rangle|`
+on each subset, reported alongside as unscored diagnostics (weight = 0.0).
+
+Benchmark speed
+---------------
+
+Fast: 96 single-point energy evaluations total, taking less than a minute on GPU or
+a few minutes on CPU.
+
+Data availability
+-----------------
+
+Input data:
+
+* 48 paired MgO(100)/water interface configurations (two-frame extxyz files) sampled
+  from finite-temperature interfacial molecular dynamics trajectories, archived in
+  ``mgo_water_interface.zip`` on STFC S3.
+
+Reference data:
+
+* Hydroxide-layer subset: composite CP2K RI-RPA@PBE0/CBS energies under 2D (:math:`xy`)
+  periodicity (RI-RPA@PBE0/TZ with TZ :math:`\to` QZ extrapolation from RPA@PBE and
+  RPA@PBE0/QZ calibration checks).
+* Dissociation subset: CP2K revPBE0-D3(0)/ADMM energies (5 :math:`\text{\AA}` truncated
+  exchange, 3D periodicity).

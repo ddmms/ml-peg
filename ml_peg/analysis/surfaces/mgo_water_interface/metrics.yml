@@ -1,0 +1,39 @@
+metrics:
+  L1/L2 MAE:
+    good: 10.0
+    bad: 60.0
+    unit: meV
+    weight: 1.0
+    tooltip: >-
+      Mean absolute error of vertical proton-transfer energy differences
+      dE = E(B) - E(A) across 24 MgO(100)/water L1/L2 hydroxide pairs vs
+      composite RPA@PBE0/CBS.
+    level_of_theory: RPA@PBE0/CBS
+  L1/L2 Abs Mean Bias:
+    good: 10.0
+    bad: 60.0
+    unit: meV
+    weight: 0.0
+    tooltip: >-
+      Magnitude of the mean signed error |<dE_pred - dE_ref>| across 24
+      L1/L2 hydroxide pairs (reported for reference, not scored).
+    level_of_theory: RPA@PBE0/CBS
+  Dissoc MAE:
+    good: 50.0
+    bad: 300.0
+    unit: meV
+    weight: 1.0
+    tooltip: >-
+      Mean absolute error of vertical proton-transfer energy differences
+      dE = E(D) - E(M) across 24 MgO(100)/water dissociation pairs vs
+      CP2K revPBE0-D3(0)/ADMM.
+    level_of_theory: revPBE0+D3
+  Dissoc Abs Mean Bias:
+    good: 50.0
+    bad: 300.0
+    unit: meV
+    weight: 0.0
+    tooltip: >-
+      Magnitude of the mean signed error |<dE_pred - dE_ref>| across 24
+      dissociation pairs (reported for reference, not scored).
+    level_of_theory: revPBE0+D3
