@@ -16,8 +16,10 @@ Metrics
 -------
 
 Each model is used to run Langevin NVT molecular dynamics at 330 K with a 0.5 fs
-timestep. The first 25 ps are discarded as equilibration, and the following 300 ps are
-used for analysis, with frames stored every 2 fs.
+timestep and a friction coefficient of 5 ps\ :sup:`-1`. The thermostat damps the
+velocity correlations that the VDOS and VACF scores compare, so it is kept weak. The
+first 25 ps are discarded as equilibration, and the following 300 ps are used for
+analysis, with frames stored every 2 fs.
 
 All three metrics are curve similarity scores. For each curve ``f`` (e.g. one element
 pair's RDF), the model curve is interpolated onto the reference grid and the score is
@@ -36,8 +38,11 @@ velocity autocorrelation function.
 
 3. VACF score
 
-Velocity autocorrelation function for O and H, normalised to one at zero time. As VACFs
-can be negative, absolute values are used in the denominator of the score.
+Velocity autocorrelation function for O and H, normalised to one at zero time, and
+compared up to a lag of 1 ps, the half-width of the window from which the VDOS is
+computed. Beyond this the VACF has decayed into statistical noise, which would otherwise
+dominate the score. As VACFs can be negative, absolute values are used in the
+denominator of the score.
 
 Benchmark speed
 ---------------
@@ -83,8 +88,9 @@ Metrics
 -------
 
 Each model is used to run Langevin NVT molecular dynamics at 250 K with a 0.5 fs
-timestep. The first 25 ps are discarded as equilibration, and the following 300 ps are
-used for analysis, with frames stored every 2 fs.
+timestep and a friction coefficient of 5 ps\ :sup:`-1`, as for bulk water. The first
+25 ps are discarded as equilibration, and the following 300 ps are used for analysis,
+with frames stored every 2 fs.
 
 The metrics are the same curve similarity scores as for `Bulk water`_:
 
@@ -99,7 +105,8 @@ Vibrational density of states for O and H.
 
 3. VACF score
 
-Velocity autocorrelation function for O and H, normalised to one at zero time.
+Velocity autocorrelation function for O and H, normalised to one at zero time, and
+compared up to a lag of 1 ps, as for bulk water.
 
 Benchmark speed
 ---------------

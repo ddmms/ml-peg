@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from itertools import count
 from mmap import ACCESS_READ, mmap
 import os
 from pathlib import Path
@@ -15,6 +16,8 @@ from ase.io import read
 from ase.io.extxyz import XYZError
 import numpy as np
 
+from ml_peg.calcs.utils.run_log import UNLOGGED_VERSION
+
 # Reference files the analyses read, staged into the calculation outputs.
 REFERENCE_FILES = (
     "init.xyz",
@@ -23,6 +26,10 @@ REFERENCE_FILES = (
     "vdos_reference.pkl",
     "vacf_reference.pkl",
 )
+
+# Records the protocol version that produced the MD files beside it. The run log
+# cannot, as it is overwritten when a rerun starts.
+VERSION_FILE = "md-calc-version"
 
 
 def stage_reference_data(
@@ -92,8 +99,69 @@ def _trajectory_end(path: Path, step: int, atom_count: int) -> int:
     raise ValueError(f"Missing frame at step {step} in {path}")
 
 
+def md_calc_version(directory: Path) -> int:
+    """
+    Get the protocol version that produced a model's MD outputs.
+
+    Parameters
+    ----------
+    directory
+        Model output directory.
+
+    Returns
+    -------
+    int
+        Recorded version, or `UNLOGGED_VERSION` for outputs from before it was
+        recorded.
+    """
+    path = directory / VERSION_FILE
+    return int(path.read_text()) if path.is_file() else UNLOGGED_VERSION
+
+
+def _set_aside_outdated(directory: Path, calc_version: int) -> None:
+    """
+    Move MD outputs of another protocol version out of the way of a new run.
+
+    They are kept in a subdirectory rather than deleted, as they are expensive to
+    reproduce.
+
+    Parameters
+    ----------
+    directory
+        Model output directory containing files with the Janus prefix `md`.
+    calc_version
+        Protocol version of the run about to start.
+    """
+    found = md_calc_version(directory)
+    if found != calc_version:
+        outputs = [
+            path
+            for path in sorted(directory.glob("md-*"))
+            if path.is_file() and path.name not in ("md-failed", VERSION_FILE)
+        ]
+        if outputs:
+            candidates = (directory / f"outdated-v{found}-{n}" for n in count(1))
+            archive = next(path for path in candidates if not path.exists())
+            archive.mkdir()
+            for path in outputs:
+                path.rename(archive / path.name)
+            warn(
+                f"Moved MD outputs of protocol v{found} to {archive}; starting "
+                f"protocol v{calc_version} from the beginning.",
+                stacklevel=3,
+            )
+    # Written last, so an interrupted move is completed by the next attempt
+    partial = directory / f".{VERSION_FILE}"
+    partial.write_text(f"{calc_version}\n")
+    partial.replace(directory / VERSION_FILE)
+
+
 def water_md_restart(
-    initial: Atoms, directory: Path, equil_steps: int, total_steps: int
+    initial: Atoms,
+    directory: Path,
+    equil_steps: int,
+    total_steps: int,
+    calc_version: int | None = None,
 ) -> dict:
     """
     Prepare Janus restart arguments and align existing outputs to the checkpoint.
@@ -108,12 +176,19 @@ def water_md_restart(
         Global step at which production recording starts.
     total_steps
         Target number of equilibration and production steps combined.
+    calc_version
+        Protocol version of the run. Outputs of any other version are set aside, so
+        that one trajectory never mixes protocols. Default is `None`, which resumes
+        from existing checkpoints without checking their version.
 
     Returns
     -------
     dict
         Structure, restart flags and local trajectory start for the NVT run.
     """
+    if calc_version is not None:
+        _set_aside_outdated(directory, calc_version)
+
     checkpoints = {
         int(path.stem.split("-")[-1]): path
         for path in directory.glob("md-res-*.extxyz")

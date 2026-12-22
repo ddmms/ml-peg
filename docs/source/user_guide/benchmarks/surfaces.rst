@@ -409,9 +409,11 @@ Metrics
 -------
 
 Each model is used to run Langevin NVT molecular dynamics at 330 K with a 1 fs
-timestep. Hydrogen atoms are given the mass of deuterium and the bottom two Cu layers
-are held fixed. The first 50 ps are discarded as equilibration, and the following
-300 ps are used for analysis, with frames stored every 2 fs.
+timestep and a friction coefficient of 5 ps\ :sup:`-1`. The thermostat damps the
+velocity correlations that the VDOS and VACF scores compare, so it is kept weak.
+Hydrogen atoms are given the mass of deuterium and the bottom two Cu layers are held
+fixed. The first 50 ps are discarded as equilibration, and the following 300 ps are used
+for analysis, with frames stored every 2 fs.
 
 The cell and the bottom two Cu layers are fixed at the reference geometry, so the
 in-plane Cu lattice constant is imposed rather than chosen by the model. The top two
@@ -437,8 +439,9 @@ transform of the velocity autocorrelation function.
 3. VACF score
 
 Velocity autocorrelation function for each element (Cu, O and H), normalised to one at
-zero time. As VACFs can be negative, absolute values are used in the denominator of the
-score.
+zero time, and compared up to a lag of 1 ps, the half-width of the window from which the
+VDOS is computed. Longer lags are increasingly dominated by statistical noise. As VACFs
+can be negative, absolute values are used in the denominator of the score.
 
 4. Density score
 

@@ -38,6 +38,56 @@ def test_signed_score_and_comparison_data():
     assert "figure" not in point["data"]
 
 
+def test_truncate_curves_keeps_lags_up_to_limit():
+    """Truncation keeps the limit itself and every curve, in order."""
+    lags = np.arange(0.0, 10.0, 2.0)
+    curves = {"O": (lags, lags + 1), "H": (list(lags), list(-lags))}
+    truncated = md.truncate_curves(curves, 4.0)
+    assert list(truncated) == ["O", "H"]
+    np.testing.assert_array_equal(truncated["O"][0], [0.0, 2.0, 4.0])
+    np.testing.assert_array_equal(truncated["O"][1], [1.0, 3.0, 5.0])
+    np.testing.assert_array_equal(truncated["H"][1], [0.0, -2.0, -4.0])
+
+
+def test_vacf_score_ignores_noise_beyond_max_lag():
+    """A model exact up to the maximum lag scores 100 despite a different tail."""
+    rng = np.random.default_rng(0)
+    signal_lags = np.arange(0.0, md.VACF_MAX_LAG + 1, 2.0)
+    signal = np.exp(-signal_lags / 100) * np.cos(signal_lags / 20)
+
+    def with_noise_tail(end: float) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+        """
+        Build a VACF whose tail beyond the maximum lag is independent noise.
+
+        Parameters
+        ----------
+        end
+            Last lag of the curve, in fs.
+
+        Returns
+        -------
+        dict[str, tuple[np.ndarray, np.ndarray]]
+            Curve for one species.
+        """
+        tail_lags = np.arange(signal_lags[-1] + 2, end + 1, 2.0)
+        noise = rng.normal(scale=0.01, size=tail_lags.size)
+        return {
+            "O": (
+                np.concatenate([signal_lags, tail_lags]),
+                np.concatenate([signal, noise]),
+            )
+        }
+
+    ref, pred = with_noise_tail(100_000.0), with_noise_tail(300_000.0)
+    full = aml.compute_all_errors_vacf(ref, pred)["O"][2]
+    windowed = aml.compute_all_errors_vacf(
+        md.truncate_curves(ref, md.VACF_MAX_LAG),
+        md.truncate_curves(pred, md.VACF_MAX_LAG),
+    )["O"][2]
+    assert aml.error_score_percentage(full) < 80
+    assert aml.error_score_percentage(windowed) == pytest.approx(100)
+
+
 def test_periodic_water_neighbours():
     """Neighbour lists recover O-H bonds across the periodic boundary."""
     atoms = Atoms(
@@ -630,6 +680,8 @@ def test_dipole_extraction_failure_is_per_model(tmp_path):
 
     from ase.io import write
 
+    from ml_peg.calcs.utils.water_md import VERSION_FILE
+
     # Reference data as the calc stages it, rather than downloaded by the analysis.
     data = tmp_path / "references"
     data.mkdir()
@@ -646,6 +698,7 @@ def test_dipole_extraction_failure_is_per_model(tmp_path):
     for model, atoms in (("bad", slab), ("good", good)):
         (tmp_path / model).mkdir()
         write(tmp_path / model / "md-traj.extxyz", atoms)
+        (tmp_path / model / VERSION_FILE).write_text(str(module["CALC_VERSION"]))
 
     stdev = module["stdev_dipole_z_deviation"].__wrapped__
     profile = module["created_dipole_profile"].__wrapped__
@@ -669,3 +722,107 @@ def test_dipole_extraction_failure_is_per_model(tmp_path):
     z, integrated = profiles["good"]["dipole"]
     assert len(z) == len(integrated) > 0
     assert np.isfinite(integrated).all()
+
+
+def _interrupted_md(directory):
+    """Write the MD files an interrupted run leaves behind."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in ("md-res-12.extxyz", "md-stats.dat", "md-traj.extxyz", "md-failed"):
+        (directory / name).write_text(name)
+
+
+@pytest.mark.parametrize("recorded", [None, 1])
+def test_restart_sets_aside_other_protocol(tmp_path, recorded):
+    """A run never resumes another version's checkpoint, and keeps its files."""
+    from ml_peg.calcs.utils.water_md import VERSION_FILE, water_md_restart
+
+    _interrupted_md(tmp_path)
+    if recorded is not None:
+        (tmp_path / VERSION_FILE).write_text(str(recorded))
+    with pytest.warns(UserWarning, match="Moved MD outputs of protocol v1"):
+        arguments = water_md_restart(Atoms("Cu"), tmp_path, 8, 20, calc_version=2)
+
+    assert "restart" not in arguments
+    assert arguments["traj_start"] == 8
+    # The marker of the attempt in progress stays where the calculation put it
+    assert {path.name for path in tmp_path.glob("md-*")} == {"md-failed", VERSION_FILE}
+    assert (tmp_path / VERSION_FILE).read_text().strip() == "2"
+    archived = tmp_path / "outdated-v1-1"
+    assert (archived / "md-traj.extxyz").read_text() == "md-traj.extxyz"
+    assert (archived / "md-res-12.extxyz").is_file()
+
+
+def test_restart_resumes_same_protocol(tmp_path):
+    """An interrupted run of the same version still resumes from its checkpoint."""
+    from ase.calculators.emt import EMT
+    from janus_core.calculations.md import NVT
+
+    from ml_peg.calcs.utils.water_md import water_md_restart
+
+    def dynamics(target):
+        atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10] * 3)
+        atoms.calc = EMT()
+        return NVT(
+            **water_md_restart(atoms, tmp_path, 8, target, calc_version=2),
+            steps=target,
+            temp=330,
+            timestep=0.5,
+            stats_every=1,
+            traj_every=2,
+            restart_every=4,
+            file_prefix=tmp_path / "md",
+            track_carbon=False,
+        )
+
+    dynamics(14).run()
+    assert dynamics(20).offset == 12
+    assert not list(tmp_path.glob("outdated-*"))
+
+
+@pytest.mark.parametrize("recorded", [None, 1, 2])
+def test_outdated_trajectory_is_not_scored(tmp_path, monkeypatch, recorded):
+    """Only trajectories of the current protocol version reach the curves."""
+    import pickle
+
+    from ml_peg.analysis.surfaces.copper_water_interface import density_profile
+    from ml_peg.calcs.utils.water_md import VERSION_FILE
+
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    (model_dir / "md-traj.extxyz").touch()
+    if recorded is not None:
+        (model_dir / VERSION_FILE).write_text(str(recorded))
+    for name in ("rdf", "vdos", "vacf"):
+        (tmp_path / f"{name}_reference.pkl").write_bytes(pickle.dumps({}))
+
+    monkeypatch.setattr(md, "require_reference_data", lambda path: None)
+    monkeypatch.setattr(md, "_load_positions", lambda *args: [0])
+    monkeypatch.setattr(md, "_load_velocities", lambda *args: [0])
+    curves = {"O-O": (np.arange(2.0), np.ones(2))}
+    for name in ("rdfs", "vdos", "vacfs"):
+        monkeypatch.setattr(aml, f"compute_all_{name}", lambda *args: dict(curves))
+    monkeypatch.setattr(density_profile, "read", lambda *args: [Atoms("O")])
+
+    def analyse():
+        results = [
+            create(
+                ["model"],
+                tmp_path,
+                tmp_path,
+                tmp_path / "curves",
+                expected_frames=1,
+                calc_version=2,
+            )["model"]
+            for create in (md.create_rdfs, md.create_vdos, md.create_vacf)
+        ]
+        return results, density_profile.read_production_frames(model_dir, 1, 2)
+
+    if recorded == 2:
+        results, frames = analyse()
+        assert all(list(result) == ["O-O"] for result in results)
+        assert len(frames) == 1
+    else:
+        with pytest.warns(UserWarning, match="model must be rerun: .* v1, not v2"):
+            results, frames = analyse()
+        assert results == [md.FAILED] * 3
+        assert frames == []
