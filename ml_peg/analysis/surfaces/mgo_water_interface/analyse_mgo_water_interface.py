@@ -64,18 +64,27 @@ def abs_mean_bias(ref: list[float], prediction: list[float]) -> float:
 reference_path(CALC_PATH)
 
 # Extract metadata across all 48 unified pairs from mock calculation
-SYSTEM_INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    include_filenames=True,
-    per_file_info={
-        "system": lambda structs: str(structs[0].info["system"]),
-        "subset": lambda structs: str(structs[0].info["subset"]),
-        "ref_meV": lambda structs: float(structs[0].info["ref"]) * EV_TO_MEV,
-    },
-    write_info=True,
-    write_structs=True,
-    out_path=OUT_PATH,
-)
+try:
+    SYSTEM_INFO = get_struct_info(
+        calc_path=CALC_PATH,
+        include_filenames=True,
+        per_file_info={
+            "system": lambda structs: str(structs[0].info["system"]),
+            "subset": lambda structs: str(structs[0].info["subset"]),
+            "ref_meV": lambda structs: float(structs[0].info["ref"]) * EV_TO_MEV,
+        },
+        write_info=True,
+        write_structs=True,
+        out_path=OUT_PATH,
+    )
+except pytest.skip.Exception:
+    raise
+except Exception as exc:
+    pytest.skip(
+        "Failed to read mock reference outputs for mgo_water_interface "
+        f"({type(exc).__name__}: {exc}). Please re-run mock calculation.",
+        allow_module_level=True,
+    )
 
 L1L2_INDICES = [i for i, sub in enumerate(SYSTEM_INFO["subset"]) if sub == "l1l2"]
 DISSOC_INDICES = [i for i, sub in enumerate(SYSTEM_INFO["subset"]) if sub == "dissoc"]
@@ -98,6 +107,13 @@ L1L2_REF_MEV = [SYSTEM_INFO["ref_meV"][i] for i in L1L2_INDICES]
 DISSOC_FILENAMES = [SYSTEM_INFO["filenames"][i] for i in DISSOC_INDICES]
 DISSOC_SYSTEMS = [SYSTEM_INFO["system"][i] for i in DISSOC_INDICES]
 DISSOC_REF_MEV = [SYSTEM_INFO["ref_meV"][i] for i in DISSOC_INDICES]
+
+if not (np.isfinite(L1L2_REF_MEV).all() and np.isfinite(DISSOC_REF_MEV).all()):
+    pytest.skip(
+        "Non-finite reference energies in mock outputs for mgo_water_interface. "
+        "Please re-run mock calculation.",
+        allow_module_level=True,
+    )
 
 
 def _collect_subset_gaps(

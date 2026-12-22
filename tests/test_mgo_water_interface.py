@@ -282,6 +282,43 @@ def test_incomplete_mock_reference_skips_analysis(
         sys.modules.pop(ANA_MODULE_NAME, None)
 
 
+@pytest.mark.parametrize("corruption", ["truncated", "missing_ref", "nan_ref"])
+def test_invalid_mock_reference_skips_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, corruption: str
+) -> None:
+    """Skip analysis when mock outputs are unreadable, missing keys, or non-finite."""
+    s3_root = tmp_path / "s3_cache"
+    _seed_synthetic_dataset(s3_root, n_l1l2=24, n_dissoc=24)
+
+    fake_calcs_root = tmp_path / "calcs"
+    fake_app_root = tmp_path / "app"
+    calc_out = fake_calcs_root / "surfaces" / "mgo_water_interface" / "outputs"
+    monkeypatch.setattr(calc_mod, "OUT_PATH", calc_out)
+    monkeypatch.setattr(calc_mod, "download_s3_data", lambda **_kw: s3_root)
+
+    calc_mod.test_mgo_water_interface(("mock", _FakeModel()))
+    target_xyz = calc_out / "mock" / "l1l2_u000.xyz"
+    if corruption == "truncated":
+        target_xyz.write_text("5\nLattice=broken\nMg 0 0\n", encoding="utf-8")
+        expected_msg = "Failed to read mock reference"
+    elif corruption == "missing_ref":
+        frames = read(target_xyz, index=":")
+        del frames[0].info["ref"]
+        write(target_xyz, frames)
+        expected_msg = "Failed to read mock reference"
+    else:
+        frames = read(target_xyz, index=":")
+        frames[0].info["ref"] = float("nan")
+        write(target_xyz, frames)
+        expected_msg = "Non-finite reference energies"
+
+    try:
+        with pytest.raises(pytest.skip.Exception, match=expected_msg):
+            _load_analysis_module(monkeypatch, fake_calcs_root, fake_app_root, ["mock"])
+    finally:
+        sys.modules.pop(ANA_MODULE_NAME, None)
+
+
 def test_end_to_end_calc_analysis_and_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -408,16 +445,29 @@ def test_end_to_end_calc_analysis_and_app(
 
     l1l2_structs = recorded_scatter_callbacks[0]["structs"]
     dissoc_structs = recorded_scatter_callbacks[1]["structs"]
-    assert l1l2_structs == [
-        f"/assets/surfaces/mgo_water_interface/mock/l1l2_u{i:03d}.xyz"
+    assert l1l2_structs == {
+        f"l1l2_u{i:03d}": f"/assets/surfaces/mgo_water_interface/mock/l1l2_u{i:03d}.xyz"
         for i in range(24)
-    ]
-    assert dissoc_structs == [
-        f"/assets/surfaces/mgo_water_interface/mock/dissoc_d{i:03d}.xyz"
+    }
+    assert dissoc_structs == {
+        f"dissoc_d{i:03d}": (
+            f"/assets/surfaces/mgo_water_interface/mock/dissoc_d{i:03d}.xyz"
+        )
         for i in range(24)
-    ]
+    }
 
-    # Verify parity plot hoverdata ordering matches the structure list order
+    # Removing a middle asset preserves ID-to-asset mapping without index shift
+    (ana_out / "mock" / "l1l2_u001.xyz").unlink()
+    recorded_scatter_callbacks.clear()
+    app_instance.register_callbacks()
+    sparse_l1l2 = recorded_scatter_callbacks[0]["structs"]
+    assert "l1l2_u001" not in sparse_l1l2
+    assert (
+        sparse_l1l2["l1l2_u002"]
+        == "/assets/surfaces/mgo_water_interface/mock/l1l2_u002.xyz"
+    )
+
+    # Verify parity plot hoverdata ordering matches the structure map keys
     l1l2_fig = json.loads(l1l2_fig_json.read_text(encoding="utf-8"))
     exact_trace = next(t for t in l1l2_fig["data"] if t.get("name") == "exact_model")
     assert [row[0] for row in exact_trace["customdata"]] == [

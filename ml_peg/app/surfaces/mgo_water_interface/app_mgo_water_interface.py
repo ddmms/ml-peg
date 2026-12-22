@@ -36,14 +36,18 @@ class MgOWaterInterfaceApp(BaseApp):
         )
 
         structs_dir = DATA_PATH / "mock"
-        l1l2_structs = [
-            f"/assets/surfaces/mgo_water_interface/mock/{struct_file.stem}.xyz"
+        l1l2_structs = {
+            struct_file.stem: (
+                f"/assets/surfaces/mgo_water_interface/mock/{struct_file.stem}.xyz"
+            )
             for struct_file in sorted(structs_dir.glob("l1l2_*.xyz"))
-        ]
-        dissoc_structs = [
-            f"/assets/surfaces/mgo_water_interface/mock/{struct_file.stem}.xyz"
+        }
+        dissoc_structs = {
+            struct_file.stem: (
+                f"/assets/surfaces/mgo_water_interface/mock/{struct_file.stem}.xyz"
+            )
             for struct_file in sorted(structs_dir.glob("dissoc_*.xyz"))
-        ]
+        }
 
         plot_from_table_column(
             table_id=self.table_id,
