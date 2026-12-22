@@ -156,8 +156,10 @@ Absolute error in the Ca-O coordination number compared to the CCSD(T) MLIP refe
 Each model runs Langevin NVT molecular dynamics at 298 K. The
 first 100 ps are discarded, and the following 500 ps are analysed. Oxygen atoms are
 counted within the first minimum of the Ca-O g(r) of each model and reference,
-smoothed with a Savitzky-Golay filter. 95 % confidence intervals, from sampling noise
-and accounting for correlation between frames, are shown in the table cell tooltips.
+smoothed with a Savitzky-Golay filter. The first minimum is the lowest point after the
+first peak before g(r) rises again by more than 0.1, or the lowest point within 1.5 Å of
+the peak if it does not. 95 % confidence intervals, from sampling noise and accounting
+for correlation between frames, are shown in the table cell tooltips.
 
 2. RDF score (CCSD(T) MLIP)
 
@@ -183,15 +185,6 @@ Same as (1), but compared to the r2SCAN MLIP reference. Not scored by default.
 
 Same as (2), but compared to the r2SCAN MLIP reference. Not scored by default.
 
-.. note::
-
-    The CCSD(T) MLIP reference was run with 197 water molecules in an 18.22 Å box
-    at 300 K, rather than the 125 water molecules in a 15.577 Å box at 298 K used for
-    the models and the other references. Smaller boxes favour lower Ca-O
-    coordination numbers [3]_, so the CCSD(T) metrics, which are scored by default,
-    include a finite-size difference as well as the model error. Its RDFs are compared up to 7.79 Å, half
-    the edge of the models' box.
-
 Benchmark speed
 ---------------
 
@@ -203,8 +196,8 @@ Data availability
 
 Input structures:
 
-* One Ca\ :sup:`2+` ion and 125 water molecules, the starting structure of the
-  PBE-D3 and r2SCAN reference trajectories.
+* One Ca\ :sup:`2+` ion and 125 water molecules, the starting structure of all
+  the reference trajectories.
 
 Reference data:
 
@@ -212,14 +205,13 @@ Reference data:
   unpublished r2SCAN MACE model (2482 ps). The PBE-D3 model was trained on PBE-D3
   energies and forces recomputed for the structures of the training set of O'Neill
   et al. [3]_.
-* An NVT MD trajectory (1430 ps) at 300 K of one Ca\ :sup:`2+` ion and 197 water
-  molecules, run in LAMMPS with the MP2 + Δ-CCSD(T) MACE model of O'Neill et al.
-  [3]_.
+* An NVT MD trajectory (9139 ps) at 300 K, run in LAMMPS with the MP2 + Δ-CCSD(T)
+  MACE model of O'Neill et al. [3]_.
 * Each reference trajectory is the whole run after 100 ps of equilibration, with
   frames 1 ps apart. The references are longer than the models' 500 ps, so that
   they add little sampling noise to the comparison. They are analysed once, in the
   same way as the model trajectories, giving coordination numbers of 6.00 (PBE-D3),
-  6.83 (r2SCAN) and 7.65 (CCSD(T)).
+  6.83 (r2SCAN) and 7.56 (CCSD(T)).
 * The benchmark data contain the results of that analysis for each reference (the
   Ca-O and Ca-H RDFs, the Ca-O running coordination number, its first minimum,
   and the mean coordination number with its uncertainty), not the trajectories.

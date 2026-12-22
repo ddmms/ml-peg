@@ -105,5 +105,6 @@ def test_ca_water(mlip: tuple[str, Any]) -> None:
         md.run()
     except Exception as exc:
         warn(f"Error running MD for {model_name}: {exc}", stacklevel=2)
-    else:
-        failed_marker.unlink()
+        # Raised so the run is logged as failed, and rerun with --skip-completed
+        raise
+    failed_marker.unlink()

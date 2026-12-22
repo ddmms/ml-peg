@@ -63,12 +63,10 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 
 # Reference data, by the label used in metric names and plot legends. Each is
 # computed with analyse_frames from MD with an MLIP (MACE) trained at that level of
-# theory, not ab initio MD: the whole production part of its run (785 ps, 2482 ps
-# and 1430 ps), after 100 ps of equilibration, with frames 1 ps apart. The
+# theory, not ab initio MD: the whole production part of its run (9139 ps, 785 ps
+# and 2482 ps), after 100 ps of equilibration, with frames 1 ps apart. The
 # references are longer than the models' 500 ps, so that they add little noise to
 # the comparison.
-# The CCSD(T) run, scored by default, has 197 water molecules in an 18.22 Å box at
-# 300 K, unlike the models' 125 in a 15.577 Å box at 298 K.
 REFERENCE_DATA = {
     "CCSD(T) MLIP": REFERENCE_FILES[3],
     "PBE-D3 MLIP": REFERENCE_FILES[1],
@@ -77,9 +75,8 @@ REFERENCE_DATA = {
 
 ANG_TO_NM = 0.1
 
-# RDF grid, as in the bulk water benchmark, up to half the edge of the models'
-# 15.577 Å box, so that a reference run in a larger box is compared on the same
-# range
+# RDF grid, as in the bulk water benchmark, up to half the edge of the 15.577 Å box
+# used for the models and references
 RDF_BINS = 150
 RDF_R_MAX = 15.577 / 2  # Å
 
@@ -91,6 +88,7 @@ CN_BIN_WIDTH = 0.02  # Å
 SMOOTH_WINDOW = 11  # bins
 SMOOTH_ORDER = 2
 MIN_SEARCH_RANGE = 1.5  # Å past the first peak searched for the first minimum
+MIN_RISE = 0.1  # rise in g(r) that ends the first minimum; smaller rises are noise
 
 # Hover text for plotted curves
 CURVE_HOVER = "r = %{x:.2f} Å<br>%{y:.3f}<br>"
@@ -203,6 +201,11 @@ def first_minimum(r: np.ndarray, g_r: np.ndarray) -> float:
     """
     Find the first minimum of a g(r), after its first (highest) peak.
 
+    This is the lowest point before g(r) rises again by more than ``MIN_RISE``, having
+    fallen below half the peak height. If it does not rise again within
+    ``MIN_SEARCH_RANGE`` of the peak, as for a tightly bound shell followed by
+    g(r) = 0, this is the lowest point in that range.
+
     Parameters
     ----------
     r
@@ -220,6 +223,12 @@ def first_minimum(r: np.ndarray, g_r: np.ndarray) -> float:
     smoothed = savgol_filter(g_r, SMOOTH_WINDOW, SMOOTH_ORDER)
     peak = int(np.argmax(g_r))
     window = smoothed[peak : peak + int(round(MIN_SEARCH_RANGE / (r[1] - r[0])))]
+    # Stop where g(r) rises again, so that a deeper, later minimum is not selected.
+    # Dips above half the peak height are noise at the top of the peak.
+    lowest = np.minimum.accumulate(window)
+    risen = (lowest < g_r[peak] / 2) & (window > lowest + MIN_RISE)
+    if risen.any():
+        window = window[: int(np.argmax(risen))]
     return float(r[peak + int(np.argmin(window))])
 
 
@@ -387,6 +396,9 @@ def references() -> dict[str, dict]:
     """
     Load the reference data staged by the calculation.
 
+    Skips the analysis if any reference file is missing or incomplete, such as after
+    an interrupted copy.
+
     Returns
     -------
     dict[str, dict]
@@ -395,8 +407,16 @@ def references() -> dict[str, dict]:
     require_reference_data(DATA_PATH)
     references = {}
     for label, filename in REFERENCE_DATA.items():
-        with open(DATA_PATH / filename, encoding="utf8") as file:
-            references[label] = reference_from_json(json.load(file))
+        path = DATA_PATH / filename
+        try:
+            with open(path, encoding="utf8") as file:
+                references[label] = reference_from_json(json.load(file))
+        # Missing or unreadable, truncated, or without the expected contents
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            pytest.skip(
+                f"Unable to read reference data {path} ({type(exc).__name__}: {exc}). "
+                "Rerun the calculation to stage it again."
+            )
     return references
 
 
