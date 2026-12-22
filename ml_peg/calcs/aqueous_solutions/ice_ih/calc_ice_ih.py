@@ -81,7 +81,11 @@ def test_ice_ih(mlip: tuple[str, Any]) -> None:
 
     md = NVT(
         **water_md_restart(
-            start_config, write_dir, EQUIL_STEPS, EQUIL_STEPS + RUN_STEPS
+            start_config,
+            write_dir,
+            EQUIL_STEPS,
+            EQUIL_STEPS + RUN_STEPS,
+            calc_version=CALC_VERSION,
         ),
         temp=TEMPERATURE,
         steps=EQUIL_STEPS + RUN_STEPS,

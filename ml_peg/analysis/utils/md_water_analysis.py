@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils import aml_md_analysis as aml
+from ml_peg.calcs.utils.water_md import md_calc_version
 
 # ASE writes/reads positions and velocities in Å; mdtraj stores them in nm.
 ANG_TO_NM = 0.1
@@ -61,6 +62,38 @@ def truncate_curves(
         keep = x_values <= max_x
         truncated[name] = (x_values[keep], np.asarray(y)[keep])
     return truncated
+
+
+def is_outdated(model_dir: Path, calc_version: int | None) -> bool:
+    """
+    Check whether a model's trajectory comes from another protocol version.
+
+    Scoring it would compare models run under different protocols, so the model is
+    reported as needing a rerun instead.
+
+    Parameters
+    ----------
+    model_dir
+        Directory containing the model's MD output.
+    calc_version
+        Protocol version the analysis expects, or `None` to accept any.
+
+    Returns
+    -------
+    bool
+        Whether the trajectory must not be scored.
+    """
+    if calc_version is None or not (model_dir / "md-traj.extxyz").is_file():
+        return False
+    found = md_calc_version(model_dir)
+    if found == calc_version:
+        return False
+    warn(
+        f"{model_dir.name} must be rerun: its MD used protocol v{found}, not "
+        f"v{calc_version}",
+        stacklevel=2,
+    )
+    return True
 
 
 def require_reference_data(data_path: Path) -> None:
@@ -194,6 +227,7 @@ def create_rdfs(
     curve_path: Path,
     *,
     expected_frames: int,
+    calc_version: int | None = None,
 ) -> dict[str, dict]:
     """
     Create RDFs for all models.
@@ -211,6 +245,9 @@ def create_rdfs(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
 
     Returns
     -------
@@ -246,7 +283,7 @@ def create_rdfs(
         traj_file = model_dir / "md-traj.extxyz"
         # "md-failed" is written by the calc when MD raised. Flag the model so it
         # scores NaN, rather than dropping out of the table as if never run.
-        if (model_dir / "md-failed").exists():
+        if (model_dir / "md-failed").exists() or is_outdated(model_dir, calc_version):
             rdfs[model_name] = FAILED
             continue
         if not traj_file.is_file():
@@ -288,6 +325,7 @@ def create_vdos(
     dt: float = 1,
     *,
     expected_frames: int,
+    calc_version: int | None = None,
 ) -> dict[str, dict]:
     """
     Create VDOS for all models.
@@ -308,6 +346,9 @@ def create_vdos(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
 
     Returns
     -------
@@ -343,7 +384,7 @@ def create_vdos(
         traj_file = model_dir / "md-traj.extxyz"
         # "md-failed" is written by the calc when MD raised. Flag the model so it
         # scores NaN, rather than dropping out of the table as if never run.
-        if (model_dir / "md-failed").exists():
+        if (model_dir / "md-failed").exists() or is_outdated(model_dir, calc_version):
             vdos[model_name] = FAILED
             continue
         if not traj_file.is_file():
@@ -376,6 +417,7 @@ def create_vacf(
     dt: float = 1,
     *,
     expected_frames: int,
+    calc_version: int | None = None,
     max_lag: float = VACF_MAX_LAG,
 ) -> dict[str, dict]:
     """
@@ -397,6 +439,9 @@ def create_vacf(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
     max_lag
         Longest lag kept, in fs, for both the reference and the model VACFs.
         Default is `VACF_MAX_LAG`.
@@ -435,7 +480,7 @@ def create_vacf(
         traj_file = model_dir / "md-traj.extxyz"
         # "md-failed" is written by the calc when MD raised. Flag the model so it
         # scores NaN, rather than dropping out of the table as if never run.
-        if (model_dir / "md-failed").exists():
+        if (model_dir / "md-failed").exists() or is_outdated(model_dir, calc_version):
             vacf[model_name] = FAILED
             continue
         if not traj_file.is_file():

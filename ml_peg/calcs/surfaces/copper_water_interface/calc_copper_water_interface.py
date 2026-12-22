@@ -27,11 +27,15 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 # MD settings
 TEMPERATURE = 330  # Kelvin
-FRICTION = 0.05  # Langevin friction coefficient
+# janus-core takes the Langevin friction in fs^-1, so this is 5 ps^-1. It restores
+# the damping of the original ASE implementation, whose friction of 0.05 was in
+# ASE time units (about 4.9 ps^-1); a stronger thermostat damps the velocity
+# correlations that the VDOS and VACF metrics compare against the AIMD reference.
+FRICTION = 0.005  # fs^-1
 TIMESTEP = 1  # fs, MD integration step
 # Frames are written every TRAJ_EVERY steps, so the stored spacing is
 # TIMESTEP * TRAJ_EVERY fs -- this must match the reference's spacing.
@@ -107,7 +111,11 @@ def test_copper_water_interface(mlip: tuple[str, Any]) -> None:
 
     md = NVT(
         **water_md_restart(
-            start_config, write_dir, EQUIL_STEPS, EQUIL_STEPS + RUN_STEPS
+            start_config,
+            write_dir,
+            EQUIL_STEPS,
+            EQUIL_STEPS + RUN_STEPS,
+            calc_version=CALC_VERSION,
         ),
         temp=TEMPERATURE,
         steps=EQUIL_STEPS + RUN_STEPS,
