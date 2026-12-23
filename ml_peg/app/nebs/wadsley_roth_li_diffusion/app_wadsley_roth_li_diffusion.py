@@ -104,6 +104,13 @@ class WadsleyRothLiDiffusionApp(BaseApp):
                     stacklevel=2,
                 )
                 return None
+        if len({frozenset(model_values) for model_values in values.values()}) > 1:
+            warnings.warn(
+                f"Files in {DATA_PATH} cover different models, so results cannot be "
+                "filtered. Rerun the analysis for all models.",
+                stacklevel=2,
+            )
+            return None
         return values
 
     def recompute_metrics(

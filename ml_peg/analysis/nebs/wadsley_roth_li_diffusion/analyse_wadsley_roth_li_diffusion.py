@@ -227,8 +227,19 @@ def hops() -> dict[str, Any]:
         quantity then model name, and the points to plot for each model. Values are NaN
         for failed hops.
     """
-    names = get_info()["filenames"]
     models = completed_models(CALC_PATH, MODELS)
+    # Hops are taken from the DFT bands, so any missing would otherwise be left out
+    calculated = {
+        path.stem for model in models for path in (CALC_PATH / model).glob("*.xyz")
+    }
+    missing = calculated - {path.stem for path in (CALC_PATH / "DFT").glob("*.xyz")}
+    if missing:
+        pytest.skip(
+            f"DFT bands missing for {', '.join(sorted(missing))}. Rerun the "
+            "calculation for any model to restore them."
+        )
+
+    names = get_info()["filenames"]
     values = {quantity: {"ref": []} for quantity in HOP_VALUES}
     points = {}
 
