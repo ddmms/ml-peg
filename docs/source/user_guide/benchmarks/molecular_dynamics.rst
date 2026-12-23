@@ -127,6 +127,56 @@ Reference data:
 * Experimental
 
 
+NaCl water density
+==================
+
+Summary
+-------
+
+Density of aqueous NaCl at 298 K and 1 atm, using 270 waters and 4, 8, 12,
+16 and 20 NaCl pairs. The five molalities are 0.822347, 1.644694, 2.467042,
+3.289389 and 4.111736 mol/kg water.
+
+Metrics
+-------
+
+1. Mean absolute density error, in g/cm^3.
+
+For each concentration, density is averaged after the first 500 ps of a 1 ns NPT
+dynamics and compared with experiment.
+
+Benchmark speed
+---------------
+
+With the `Symmetrix backend <https://github.com/ddmms/ml-peg/pull/1078>`_,
+each 1 ns simulation took about 7 hours on a single NVIDIA A100-SXM4-80GB GPU.
+Running all five concentrations took 34–37 GPU-hours per model for
+``mace-mh-1-omol``, ``mace-mp-0a`` + D3 and ``nequip-oam-m-0p2`` + D3.
+
+Data availability
+-----------------
+
+Input structures:
+
+* Pre-equilibrated CP2K configurations from the MP2-based C-NNP concentration
+  series in `O'Neill et al. (2024) <https://doi.org/10.1021/acs.jpclett.4c01030>`_
+  (`Supporting Information, p. S10 <https://doi.org/10.1021/acs.jpclett.4c01030.s001>`_).
+
+Reference data:
+
+* `Liu et al. (2009), NIST ThermoML dataset 2
+  <https://trc.nist.gov/ThermoML/10.1021/je8004062.html>`_: binary NaCl + H2O
+  experimental densities, DOI 10.1021/je8004062.
+
+Densities are linearly interpolated in molality and between 293.15 and
+298.15 K to obtain 298.00 K references.
+
+Tool and computational resource disclosure
+------------------------------------------
+
+Codex assisted with the implementation, tests and documentation. The implementer manually inspected and verified the code and the tests and takes responsibility for them.
+
+
 Polymer densities
 =================
 
