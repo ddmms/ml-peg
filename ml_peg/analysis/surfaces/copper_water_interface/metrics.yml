@@ -1,33 +1,33 @@
-# Score cutoffs are provisional: 100 is exact agreement, 80 is 20% normalised
-# curve error. Application-based validation of the bad cutoffs is still needed.
+# Provisional cutoffs; their basis is in the "Thresholds" section of the
+# Copper water interface docs (docs/source/user_guide/benchmarks/surfaces.rst).
 metrics:
   rdf_score:
     good: 100.0
-    bad: 80.0
+    bad: 70.0
     unit: null
-    tooltip: "RDF similarity to AIMD (100 = identical curves, 80 = 20% normalised curve error)"
+    tooltip: "RDF similarity to AIMD (100 = identical curves, 70 = 30% normalised curve error)"
     level_of_theory: PBE-D3
   vdos_score:
     good: 100.0
-    bad: 80.0
+    bad: 70.0
     unit: null
     tooltip: "Vibrational density of states similarity to AIMD (100 = identical curves)"
     level_of_theory: PBE-D3
   vacf_score:
     good: 100.0
-    bad: 80.0
+    bad: 70.0
     unit: null
     tooltip: "Velocity autocorrelation similarity to AIMD up to a 1 ps lag (100 = identical curves)"
     level_of_theory: PBE-D3
   density_score:
     good: 100.0
-    bad: 80.0
+    bad: 70.0
     unit: null
     tooltip: "Density profile similarity to AIMD (100 = identical curves)"
     level_of_theory: PBE-D3
   dipole_profile_score:
     good: 100.0
-    bad: 80.0
+    bad: 70.0
     unit: null
     tooltip: "Signed integrated dipole profile similarity to AIMD (100 = identical curves)"
     level_of_theory: PBE-D3

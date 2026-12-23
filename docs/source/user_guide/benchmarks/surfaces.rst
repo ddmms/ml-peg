@@ -470,6 +470,19 @@ The fraction of frames whose total z-dipole per unit area lies outside the windo
 to close the band gap of the interfacial water, which signals the unphysical dipolar
 alignment (false metallisation) seen in short-ranged models.
 
+Thresholds
+----------
+
+The thresholds are provisional:
+
+* Curve similarity scores. ``good`` is 100 and ``bad`` is 70, as for
+  :ref:`bulk water <water-curve-score-thresholds>`. Unlike there, the ranking does depend
+  on ``bad``, as many models have similar overall scores.
+* Dipole standard deviation error. ``good`` is 0 and ``bad`` is 0.003 e/Å. For
+  comparison, the standard deviation of the reference is 0.0044 e/Å.
+* Fraction of breakdown candidates. ``good`` is 0 (no such frames) and ``bad`` is 1 (all
+  frames).
+
 Benchmark speed
 ---------------
 
@@ -625,8 +638,8 @@ The thresholds are provisional:
 
 * Density and RDF scores. ``good`` is 100 (identical curves). The sampling noise of the
   40 ps reference trajectories has not been measured yet, so ``good`` does not yet allow
-  for it. ``bad`` is 80, a 20% normalised curve error, as for the copper water
-  interface: at that level, peak positions or layer populations are visibly wrong.
+  for it. ``bad`` is 80, a 20% normalised curve error: at that level, peak positions or
+  layer populations are visibly wrong.
 * Stable runs. ``good`` is 100. ``bad`` is 60: a model that fails on two of the five
   surfaces cannot be relied on for MD of metal/water interfaces.
 

@@ -184,6 +184,17 @@ mace-matpes-r2scan:
   dispersion_kwargs:
     xc: r2scan
 
+mace-mh-1-oc20:
+  module: mace.calculators
+  class_name: mace_mp
+  datasets: [OMAT, OMol25, OC20, MatPES-r2SCAN]
+  device: "auto"
+  trained_on_dispersion: false
+  level_of_theory: PBE
+  kwargs:
+    model: "mh-1"
+    head: oc20_usemppbe
+
 mace-mh-1-omat:
   module: mace.calculators
   class_name: mace_mp
