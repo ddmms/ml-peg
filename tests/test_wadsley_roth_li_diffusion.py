@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
+import pytest
 
 from ml_peg.analysis.nebs.wadsley_roth_li_diffusion import (
     analyse_wadsley_roth_li_diffusion as analysis,
@@ -47,3 +50,17 @@ def test_clicked_point_selects_image() -> None:
 def test_no_hop_selected() -> None:
     """No structures are shown before a hop is selected."""
     assert app.get_geometry({"pointNumber": 4}, None) is None
+
+
+@pytest.mark.parametrize("content", ["{}", '{"models": {}}', '{"models": {'])
+def test_unreadable_plot_data(
+    content: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Incomplete or invalid plot data gives a warning, rather than stopping the app."""
+    path = tmp_path / "interactive.json"
+    path.write_text(content, encoding="utf8")
+    monkeypatch.setattr(app, "SCATTER_PATH", path)
+
+    # The app itself is not needed, as registration stops before using it
+    with pytest.warns(UserWarning, match="Skipping unreadable"):
+        app.WadsleyRothLiDiffusionApp.register_callbacks(None)

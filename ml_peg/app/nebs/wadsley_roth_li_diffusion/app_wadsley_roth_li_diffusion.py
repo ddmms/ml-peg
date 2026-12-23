@@ -143,8 +143,9 @@ class WadsleyRothLiDiffusionApp(BaseApp):
         try:
             with SCATTER_PATH.open(encoding="utf8") as file:
                 data = json.load(file)
-        except json.JSONDecodeError as exc:
-            warnings.warn(f"Skipping unreadable {SCATTER_PATH}: {exc}", stacklevel=2)
+            models_data, label_map = data["models"], data["metrics"]
+        except (json.JSONDecodeError, KeyError) as exc:
+            warnings.warn(f"Skipping unreadable {SCATTER_PATH}: {exc!r}", stacklevel=2)
             return
 
         scatter_and_assets_from_table(
@@ -156,8 +157,8 @@ class WadsleyRothLiDiffusionApp(BaseApp):
             column_handlers={},
             default_handler=partial(
                 build_serialized_scatter_content,
-                models_data=data["models"],
-                label_map=data["metrics"],
+                models_data=models_data,
+                label_map=label_map,
                 scatter_id=SCATTER_ID,
                 instructions=SCATTER_MESSAGE,
             ),
@@ -166,7 +167,7 @@ class WadsleyRothLiDiffusionApp(BaseApp):
 
         get_selection = partial(
             resolve_scatter_selection,
-            models_data=data["models"],
+            models_data=models_data,
             system_lookup=lookup_system_entry,
         )
         model_asset_from_scatter(

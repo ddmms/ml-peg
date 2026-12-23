@@ -118,6 +118,41 @@ def read_band(path: Path) -> tuple[list[Atoms], np.ndarray, bool] | None:
     return band, energies, bool(band[0].info["converged"])
 
 
+def read_references(models: list[str]) -> dict[str, list[Atoms]]:
+    """
+    Read the DFT bands, skipping the analysis if any are missing or incomplete.
+
+    Parameters
+    ----------
+    models
+        Models with completed calculations, whose hops all need a DFT band.
+
+    Returns
+    -------
+    dict[str, list[Atoms]]
+        Images of each DFT band, keyed by hop name.
+    """
+    restore = "Rerun the calculation for any model to restore the DFT bands."
+    paths = {path.stem: path for path in sorted((CALC_PATH / "DFT").glob("*.xyz"))}
+    # Hops are taken from the DFT bands, so any missing would otherwise be left out
+    calculated = {
+        path.stem for model in models for path in (CALC_PATH / model).glob("*.xyz")
+    }
+    if missing := sorted(calculated - set(paths)):
+        pytest.skip(f"DFT bands missing for {', '.join(missing)}. {restore}")
+
+    bands = {}
+    for name, path in paths.items():
+        try:
+            bands[name] = read(path, index=":")
+        except Exception as exc:
+            pytest.skip(f"Unable to read {path}: {exc}. {restore}")
+        # A barrier needs at least one image between the end points
+        if len(bands[name]) < 3:
+            pytest.skip(f"Too few images in {path}. {restore}")
+    return bands
+
+
 def select_images(energies: np.ndarray, n_images: int) -> np.ndarray:
     """
     Select the images of an MLIP band for the app to show.
@@ -228,24 +263,14 @@ def hops() -> dict[str, Any]:
         for failed hops.
     """
     models = completed_models(CALC_PATH, MODELS)
-    # Hops are taken from the DFT bands, so any missing would otherwise be left out
-    calculated = {
-        path.stem for model in models for path in (CALC_PATH / model).glob("*.xyz")
-    }
-    missing = calculated - {path.stem for path in (CALC_PATH / "DFT").glob("*.xyz")}
-    if missing:
-        pytest.skip(
-            f"DFT bands missing for {', '.join(sorted(missing))}. Rerun the "
-            "calculation for any model to restore them."
-        )
-
+    ref_bands = read_references(models)
     names = get_info()["filenames"]
     values = {quantity: {"ref": []} for quantity in HOP_VALUES}
     points = {}
 
     ref_energies = {}
     for name in names:
-        ref_band = read(CALC_PATH / "DFT" / f"{name}.xyz", index=":")
+        ref_band = ref_bands[name]
         ref_energies[name] = np.array([img.get_potential_energy() for img in ref_band])
         write_images(OUT_PATH / "DFT" / f"{name}.xyz", ref_band)
         for quantity, value in get_quantities(ref_energies[name]).items():
