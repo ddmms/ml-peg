@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from ase import Atoms
@@ -98,6 +99,37 @@ def test_analyse_trajectory_rejects_incomplete(
     write(traj, shell_frames(5))
     with pytest.raises(ValueError, match="Incomplete trajectory"):
         analysis.analyse_trajectory(traj, label="test")
+
+
+def test_outdated_reference_is_rejected():
+    """Reference JSON is read back only if it has the current version."""
+    with pytest.warns(RuntimeWarning):  # too few frames for a reliable uncertainty
+        result = analysis.analyse_frames(shell_frames(10), label="test")
+    data = json.loads(json.dumps(analysis.reference_to_json(result)))
+    assert analysis.reference_from_json(data)["cn"] == result["cn"]
+
+    data["version"] = analysis.REFERENCE_VERSION - 1
+    with pytest.raises(ValueError, match="reference version"):
+        analysis.reference_from_json(data)
+    del data["version"]  # as written before versions were added
+    with pytest.raises(ValueError, match="reference version None"):
+        analysis.reference_from_json(data)
+
+
+@pytest.mark.parametrize(
+    "data", [[], {"version": analysis.REFERENCE_VERSION, "rdfs": []}]
+)
+def test_malformed_reference_skips(
+    data: list | dict,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Valid JSON without the expected objects skips the analysis."""
+    monkeypatch.setattr(analysis, "DATA_PATH", tmp_path)
+    monkeypatch.setattr(analysis, "REFERENCE_DATA", {"test": "reference.json"})
+    (tmp_path / "reference.json").write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(pytest.skip.Exception, match="AttributeError"):
+        analysis.references.__wrapped__()
 
 
 def test_cn_error_and_confidence_interval():

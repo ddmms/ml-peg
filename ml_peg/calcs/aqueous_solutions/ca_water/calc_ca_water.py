@@ -23,6 +23,12 @@ OUT_PATH = Path(__file__).parent / "outputs"
 # Bumped when a change here would change the results produced
 CALC_VERSION = 1
 
+# Version of the reference data, stored in each reference JSON file and in the name
+# of the archive, so that cached or staged copies of older references are not used.
+# Separate from CALC_VERSION, as new references do not change the MD: existing
+# trajectories stay valid.
+REFERENCE_VERSION = 2
+
 # Files the analysis reads, staged into the calculation outputs: the starting
 # structure and the RDFs and coordination number of each reference trajectory
 REFERENCE_FILES = (
@@ -68,11 +74,13 @@ def test_ca_water(mlip: tuple[str, Any]) -> None:
     calc = model.get_calculator(precision="low")
     calc = model.add_d3_calculator(calc)
 
-    # ca_water.zip must be uploaded to S3 by a maintainer under this key.
+    # This archive must be uploaded to S3 by a maintainer under this key.
     data_dir = (
         download_s3_data(
-            filename="ca_water.zip",
-            key="inputs/aqueous_solutions/ca_water/ca_water.zip",
+            filename=f"ca_water_v{REFERENCE_VERSION}.zip",
+            key=(
+                f"inputs/aqueous_solutions/ca_water/ca_water_v{REFERENCE_VERSION}.zip"
+            ),
         )
         / "ca_water"
     )

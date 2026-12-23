@@ -155,11 +155,20 @@ Absolute error in the Ca-O coordination number compared to the CCSD(T) MLIP refe
 
 Each model runs Langevin NVT molecular dynamics at 298 K. The
 first 100 ps are discarded, and the following 500 ps are analysed. Oxygen atoms are
-counted within the first minimum of the Ca-O g(r) of each model and reference,
-smoothed with a Savitzky-Golay filter. The first minimum is the lowest point after the
-first peak before g(r) rises again by more than 0.1, or the lowest point within 1.5 Å of
-the peak if it does not. 95 % confidence intervals, from sampling noise and accounting
-for correlation between frames, are shown in the table cell tooltips.
+counted within the first minimum of the Ca-O g(r) of each model and reference. 95 %
+confidence intervals, from sampling noise and accounting for correlation between frames,
+are shown in the table cell tooltips.
+
+The first minimum is found as follows:
+
+* The peak is the highest point of the unsmoothed g(r).
+* g(r) is smoothed with a Savitzky-Golay filter, and searched from the peak to 1.5 Å
+  beyond it, keeping track of the lowest value so far.
+* The search stops once the lowest value so far is below half the height of the
+  unsmoothed peak, and the smoothed g(r) is more than 0.1 above that lowest value. Rises
+  before g(r) has fallen below half the peak height are treated as noise and ignored.
+* The first minimum is the lowest point of the smoothed g(r) before the search stopped,
+  or in the whole 1.5 Å range if it did not stop.
 
 2. RDF score (CCSD(T) MLIP)
 

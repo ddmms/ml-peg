@@ -42,6 +42,7 @@ from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.aqueous_solutions.ca_water.calc_ca_water import (
     REFERENCE_FILES,
+    REFERENCE_VERSION,
     RUN_STEPS,
     TRAJ_EVERY,
 )
@@ -308,9 +309,10 @@ def reference_to_json(result: dict) -> dict:
     Returns
     -------
     dict
-        The same data, with arrays as lists.
+        The same data, with arrays as lists, and the reference data version.
     """
     return {
+        "version": REFERENCE_VERSION,
         "rdfs": {
             pair: {"r": r.tolist(), "g": g_r.tolist()}
             for pair, (r, g_r) in result["rdfs"].items()
@@ -334,7 +336,16 @@ def reference_from_json(data: dict) -> dict:
     -------
     dict
         Reference curves and values, in the form returned by ``analyse_frames``.
+
+    Raises
+    ------
+    ValueError
+        If the data are not of the current ``REFERENCE_VERSION``.
     """
+    # Files written before versions were added have none
+    version = data.get("version")
+    if version != REFERENCE_VERSION:
+        raise ValueError(f"reference version {version}, expected {REFERENCE_VERSION}")
     return {
         "rdfs": {
             pair: (np.array(curve["r"]), np.array(curve["g"]))
@@ -396,8 +407,8 @@ def references() -> dict[str, dict]:
     """
     Load the reference data staged by the calculation.
 
-    Skips the analysis if any reference file is missing or incomplete, such as after
-    an interrupted copy.
+    Skips the analysis if any reference file is missing, outdated or incomplete, such
+    as after an interrupted copy.
 
     Returns
     -------
@@ -411,11 +422,12 @@ def references() -> dict[str, dict]:
         try:
             with open(path, encoding="utf8") as file:
                 references[label] = reference_from_json(json.load(file))
-        # Missing or unreadable, truncated, or without the expected contents
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        # Missing or unreadable, truncated, outdated, or without the expected contents
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             pytest.skip(
                 f"Unable to read reference data {path} ({type(exc).__name__}: {exc}). "
-                "Rerun the calculation to stage it again."
+                "Rerun the calculation without --skip-completed to stage it again; "
+                "completed trajectories are reused."
             )
     return references
 
