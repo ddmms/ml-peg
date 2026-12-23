@@ -262,18 +262,20 @@ def test_wadsley_roth_li_diffusion(model_name: str, material: str) -> None:
     dft_dir = OUT_PATH / "DFT"
     dft_dir.mkdir(parents=True, exist_ok=True)
     for dft_file in data_path.glob("*.xyz"):
-        if not (dft_dir / dft_file.name).exists():
-            shutil.copyfile(dft_file, dft_dir / dft_file.name)
+        shutil.copyfile(dft_file, dft_dir / dft_file.name)
 
     out_dir = OUT_PATH / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    for dft_file in sorted(data_path.glob(f"{material}__*.xyz")):
+    dft_files = sorted(data_path.glob(f"{material}__*.xyz"))
+    n_failed = 0
+    for dft_file in dft_files:
         print(f"{dft_file.stem} {model_name}")
         dft_band = read(dft_file, index=":")
         try:
             band = calculate_band(dft_band, calc)
         except Exception as exc:
+            n_failed += 1
             warn(
                 f"Error running NEB for {dft_file.stem} with {model_name}: {exc}",
                 stacklevel=2,
@@ -283,3 +285,7 @@ def test_wadsley_roth_li_diffusion(model_name: str, material: str) -> None:
             for struct in band:
                 struct.info["converged"] = False
         write(out_dir / dft_file.name, band, format="extxyz")
+
+    # Logs the case as failed, so that it is not skipped when resuming
+    if n_failed == len(dft_files):
+        raise RuntimeError(f"All hops failed for {material} with {model_name}")

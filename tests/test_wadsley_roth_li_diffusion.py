@@ -36,14 +36,14 @@ def test_barriers_and_reaction_energy() -> None:
 
 
 def test_clicked_point_selects_image() -> None:
-    """The position clicked along the hop gives the matching image number."""
+    """The point's number along the hop gives the matching image number."""
     hop = {"n_images": 9}
 
-    assert app.get_geometry({"x": 0.0}, hop)["image_index"] == 0
-    assert app.get_geometry({"x": 0.5}, hop)["image_index"] == 4
-    assert app.get_geometry({"x": 1.0}, hop)["image_index"] == 8
+    assert app.get_geometry({"pointNumber": 0}, hop)["image_index"] == 0
+    assert app.get_geometry({"pointNumber": 4}, hop)["image_index"] == 4
+    assert app.get_geometry({"pointNumber": 8}, hop)["image_index"] == 8
 
 
 def test_no_hop_selected() -> None:
     """No structures are shown before a hop is selected."""
-    assert app.get_geometry({"x": 0.5}, None) is None
+    assert app.get_geometry({"pointNumber": 4}, None) is None

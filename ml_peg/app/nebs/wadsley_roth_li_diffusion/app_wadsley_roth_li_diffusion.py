@@ -7,8 +7,7 @@ import json
 from typing import Any
 import warnings
 
-from dash import Input, Output, State, callback, dcc, html
-from dash.exceptions import PreventUpdate
+from dash import Input, Output, callback, ctx, dcc, html
 
 from ml_peg.analysis.nebs.wadsley_roth_li_diffusion import (
     analyse_wadsley_roth_li_diffusion as analysis,
@@ -65,7 +64,7 @@ def get_geometry(point: dict[str, Any], hop: dict[str, Any] | None) -> dict | No
     point
         Point clicked in the energy profile.
     hop
-        Structure paths, label, and number of images of the hop plotted.
+        Structure paths and label of the hop plotted.
 
     Returns
     -------
@@ -74,8 +73,8 @@ def get_geometry(point: dict[str, Any], hop: dict[str, Any] | None) -> dict | No
     """
     if not hop:
         return None
-    # The two bands differ in length, but the same number of images is saved for each
-    return hop | {"image_index": round(point["x"] * (hop["n_images"] - 1))}
+    # The images plotted are those saved, with the same number for each band
+    return hop | {"image_index": point["pointNumber"]}
 
 
 class WadsleyRothLiDiffusionApp(BaseApp):
@@ -134,8 +133,12 @@ class WadsleyRothLiDiffusionApp(BaseApp):
 
     def register_callbacks(self) -> None:
         """Register callbacks to app."""
-        with SCATTER_PATH.open(encoding="utf8") as file:
-            data = json.load(file)
+        try:
+            with SCATTER_PATH.open(encoding="utf8") as file:
+                data = json.load(file)
+        except json.JSONDecodeError as exc:
+            warnings.warn(f"Skipping unreadable {SCATTER_PATH}: {exc}", stacklevel=2)
+            return
 
         scatter_and_assets_from_table(
             table_id=self.table_id,
@@ -172,10 +175,10 @@ class WadsleyRothLiDiffusionApp(BaseApp):
         @callback(
             Output(PROFILE_STORE_ID, "data"),
             Input(SCATTER_ID, "clickData"),
-            State(SCATTER_STORE_ID, "data"),
+            Input(SCATTER_STORE_ID, "data"),
             prevent_initial_call=True,
         )
-        def store_hop(click_data: dict | None, metadata: dict | None) -> dict:
+        def store_hop(click_data: dict | None, metadata: dict | None) -> dict | None:
             """
             Store the hop plotted, for its structures to be looked up.
 
@@ -188,20 +191,23 @@ class WadsleyRothLiDiffusionApp(BaseApp):
 
             Returns
             -------
-            dict
-                Structure paths, label, and number of images.
+            dict | None
+                Structure paths and label. `None` if no hop is selected in the current
+                scatter plot.
             """
+            # The last click belongs to the previous scatter plot if this has changed
+            if SCATTER_STORE_ID in ctx.triggered_prop_ids.values():
+                return None
             if not click_data or not click_data.get("points") or not metadata:
-                raise PreventUpdate
+                return None
             context = get_selection(click_data["points"][0], metadata)
             if not context:
-                raise PreventUpdate
+                return None
             hop = context["selection"]
             return {
                 "ref_profile": hop["data_paths"]["ref"],
                 "pred_profile": hop["data_paths"]["pred"],
                 "system_label": hop["reaction"],
-                "n_images": hop["n_images"],
             }
 
         model_asset_from_scatter(

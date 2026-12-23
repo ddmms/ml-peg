@@ -6,6 +6,7 @@ from functools import cache
 import json
 from pathlib import Path
 from typing import Any
+from warnings import warn
 
 from ase import Atoms
 from ase.io import read, write
@@ -99,13 +100,17 @@ def read_band(path: Path) -> tuple[list[Atoms], np.ndarray, bool] | None:
     -------
     tuple[list[Atoms], np.ndarray, bool] | None
         Images, their energies, and whether the NEB converged, or `None` if the NEB is
-        missing or failed.
+        missing, unreadable, or failed.
     """
     if not path.exists():
         return None
-    band = read(path, index=":")
+    try:
+        band = read(path, index=":")
+    except Exception as exc:
+        warn(f"Unable to read {path}: {exc}", stacklevel=2)
+        return None
     # Failed calculations are written without energies
-    if any(image.calc is None for image in band):
+    if not band or any(image.calc is None for image in band):
         return None
     energies = np.array([image.get_potential_energy() for image in band])
     if not np.isfinite(energies).all():
@@ -113,8 +118,37 @@ def read_band(path: Path) -> tuple[list[Atoms], np.ndarray, bool] | None:
     return band, energies, bool(band[0].info["converged"])
 
 
+def select_images(energies: np.ndarray, n_images: int) -> np.ndarray:
+    """
+    Select the images of an MLIP band for the app to show.
+
+    Parameters
+    ----------
+    energies
+        Energy of each image.
+    n_images
+        Number of images to select. Matching the number of DFT images lets the app
+        show both at the same point along the hop.
+
+    Returns
+    -------
+    np.ndarray
+        Indices of evenly spaced images, with the closest replaced by the highest image
+        if it is not already selected, as this defines the barriers.
+    """
+    indices = np.linspace(0, len(energies) - 1, n_images).round().astype(int)
+    highest = energies.argmax()
+    if highest not in indices:
+        # The end points are always kept
+        indices[1 + np.abs(indices[1:-1] - highest).argmin()] = highest
+    return indices
+
+
 def build_profile(
-    ref_energies: np.ndarray, pred_energies: np.ndarray, model_name: str
+    ref_energies: np.ndarray,
+    pred_energies: np.ndarray,
+    pred_positions: np.ndarray,
+    model_name: str,
 ) -> dict[str, Any]:
     """
     Build a figure comparing the DFT and MLIP energies along a hop.
@@ -124,7 +158,9 @@ def build_profile(
     ref_energies
         Energy of each DFT image.
     pred_energies
-        Energy of each MLIP image.
+        Energy of each MLIP image shown.
+    pred_positions
+        Position of each MLIP image shown, as a fraction of the band.
     model_name
         Name of MLIP.
 
@@ -135,13 +171,13 @@ def build_profile(
         against the fraction of the band.
     """
     fig = go.Figure()
-    for name, energies, dash in (
-        ("PBE(+U)", ref_energies, "solid"),
-        (model_name, pred_energies, "dash"),
+    for name, positions, energies, dash in (
+        ("PBE(+U)", np.linspace(0, 1, len(ref_energies)), ref_energies, "solid"),
+        (model_name, pred_positions, pred_energies, "dash"),
     ):
         fig.add_trace(
             go.Scatter(
-                x=np.linspace(0, 1, len(energies)).round(4).tolist(),
+                x=positions.round(4).tolist(),
                 y=(energies - energies[0]).round(5).tolist(),
                 mode="lines+markers",
                 name=name,
@@ -155,30 +191,26 @@ def build_profile(
     return json.loads(fig.to_json())
 
 
-def write_images(path: Path, band: list[Atoms], n_images: int) -> None:
+def write_images(path: Path, band: list[Atoms]) -> None:
     """
-    Write evenly spaced images of a band for the app to visualise.
+    Write images of a band for the app to visualise.
 
     Parameters
     ----------
     path
         Path to write images to.
     band
-        Images to select from.
-    n_images
-        Number of images to write. Matching the number of DFT images lets the app
-        show both at the same point along the hop.
+        Images to write.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    indices = np.linspace(0, len(band) - 1, n_images).round().astype(int)
     images = [
         Atoms(
-            numbers=band[index].numbers,
-            positions=band[index].positions,
-            cell=band[index].cell,
+            numbers=image.numbers,
+            positions=image.positions,
+            cell=image.cell,
             pbc=True,
         )
-        for index in indices
+        for image in band
     ]
     write(path, images, format="extxyz")
 
@@ -204,7 +236,7 @@ def hops() -> dict[str, Any]:
     for name in names:
         ref_band = read(CALC_PATH / "DFT" / f"{name}.xyz", index=":")
         ref_energies[name] = np.array([img.get_potential_energy() for img in ref_band])
-        write_images(OUT_PATH / "DFT" / f"{name}.xyz", ref_band, len(ref_band))
+        write_images(OUT_PATH / "DFT" / f"{name}.xyz", ref_band)
         for quantity, value in get_quantities(ref_energies[name]).items():
             values[quantity]["ref"].append(value)
         values["converged"]["ref"].append(1.0)
@@ -224,10 +256,15 @@ def hops() -> dict[str, Any]:
             band, energies, converged = result
             values["converged"][model_name].append(float(converged))
             status = "" if converged else ", unconverged"
+            # Only images with structures saved are plotted, so all can be clicked
+            shown = select_images(energies, len(ref_energies[name]))
+            positions = shown / (len(band) - 1)
             write_images(
-                OUT_PATH / model_name / f"{name}.xyz", band, len(ref_energies[name])
+                OUT_PATH / model_name / f"{name}.xyz", [band[index] for index in shown]
             )
-            profile = build_profile(ref_energies[name], energies, model_name)
+            profile = build_profile(
+                ref_energies[name], energies[shown], positions, model_name
+            )
             ref_quantities = get_quantities(ref_energies[name])
             for quantity, value in get_quantities(energies).items():
                 values[quantity][model_name].append(value)
@@ -237,7 +274,6 @@ def hops() -> dict[str, Any]:
                         "reaction": name,
                         "ref": ref_quantities[quantity],
                         "pred": value,
-                        "n_images": len(ref_energies[name]),
                         "data_paths": {
                             "ref": f"{ASSETS_PATH}/DFT/{name}.xyz",
                             "pred": f"{ASSETS_PATH}/{model_name}/{name}.xyz",
