@@ -288,19 +288,23 @@ used for the MLIPs, as the band is finely spaced.
 1. Barrier MAE
 
 Mean absolute error of the forward and reverse barriers, calculated as the highest
-image energy minus the energy of the first and last images, respectively. Only hops
-with converged NEBs are included.
+image energy minus the energy of the first and last images, respectively. Hops with
+unconverged NEBs are included, using the energies of the final band. A band that breaks
+down during optimisation can therefore dominate this error.
 
 2. Reaction Energy MAE
 
-Mean absolute error of the energy of the last image minus the energy of the first. Only
-hops with converged NEBs are included.
+Mean absolute error of the energy of the last image minus the energy of the first.
+Hops with unconverged NEBs are included.
 
 3. Unconverged Percentage
 
 Percentage of hops for which the NEB failed, or did not converge within 800 FIRE steps
-followed by 1000 LBFGS steps. This should be considered alongside the errors, which
-leave out these hops.
+followed by 1000 LBFGS steps. This is a diagnostic to help interpret the errors, and has
+no weight in the score by default.
+
+If the calculation fails for any hop, leaving no energies, both errors are undefined for
+that model.
 
 If both end points relax to the same minimum, the model does not predict a hop. The
 barrier is then approximately zero, and is included in the errors.

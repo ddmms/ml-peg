@@ -51,7 +51,7 @@ PROFILE_STORE_ID = f"{BENCHMARK_NAME}-profile-meta"
 SCATTER_ID = f"{BENCHMARK_NAME}-scatter"
 PROFILE_ID = f"{BENCHMARK_NAME}-profile"
 
-TABLE_MESSAGE = "Click on an MAE to view a scatter plot of all converged hops."
+TABLE_MESSAGE = "Click on an MAE to view a scatter plot of all hops."
 SCATTER_MESSAGE = "Click on a scatter point to view the energy along the hop."
 PROFILE_MESSAGE = "Click on a point along the hop to view the structures."
 
@@ -84,7 +84,7 @@ class WadsleyRothLiDiffusionApp(BaseApp):
     @cached_property
     def hop_values(self) -> dict[str, dict[str, list[float]]] | None:
         """
-        Barriers and reaction energies of each hop, as written by the analysis.
+        Get barriers, reaction energies, and convergence, as written by the analysis.
 
         Returns
         -------
@@ -92,7 +92,7 @@ class WadsleyRothLiDiffusionApp(BaseApp):
             Values keyed by quantity then model name. `None` if they cannot be read.
         """
         values = {}
-        for quantity in analysis.QUANTITIES:
+        for quantity in analysis.HOP_VALUES:
             path = DATA_PATH / f"{quantity}.json"
             if not path.exists():
                 warnings.warn(f"{path} not found", stacklevel=2)

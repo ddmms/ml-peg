@@ -278,7 +278,7 @@ def test_wadsley_roth_li_diffusion(model_name: str, material: str) -> None:
                 f"Error running NEB for {dft_file.stem} with {model_name}: {exc}",
                 stacklevel=2,
             )
-            # Without energies, the analysis counts this hop as unconverged
+            # Without energies, the analysis treats this hop as failed
             band = [dft_band[0].copy(), dft_band[-1].copy()]
             for struct in band:
                 struct.info["converged"] = False

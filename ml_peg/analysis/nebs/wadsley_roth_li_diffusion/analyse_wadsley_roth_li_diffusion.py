@@ -39,6 +39,8 @@ QUANTITIES = {
     "reaction_energy": "Reaction Energy MAE",
 }
 UNCONVERGED = "Unconverged Percentage"
+# Values written for each hop, for the app to recompute metrics from
+HOP_VALUES = (*QUANTITIES, "converged")
 
 
 @cache
@@ -84,9 +86,9 @@ def get_quantities(energies: np.ndarray) -> dict[str, float]:
     }
 
 
-def read_band(path: Path) -> tuple[list[Atoms], np.ndarray] | None:
+def read_band(path: Path) -> tuple[list[Atoms], np.ndarray, bool] | None:
     """
-    Read a band, if its NEB converged.
+    Read a band, whether or not its NEB converged.
 
     Parameters
     ----------
@@ -95,17 +97,20 @@ def read_band(path: Path) -> tuple[list[Atoms], np.ndarray] | None:
 
     Returns
     -------
-    tuple[list[Atoms], np.ndarray] | None
-        Images and their energies, or `None` if the NEB is missing, failed, or did not
-        converge.
+    tuple[list[Atoms], np.ndarray, bool] | None
+        Images, their energies, and whether the NEB converged, or `None` if the NEB is
+        missing or failed.
     """
     if not path.exists():
         return None
     band = read(path, index=":")
-    if not band[0].info["converged"]:
+    # Failed calculations are written without energies
+    if any(image.calc is None for image in band):
         return None
     energies = np.array([image.get_potential_energy() for image in band])
-    return (band, energies) if np.isfinite(energies).all() else None
+    if not np.isfinite(energies).all():
+        return None
+    return band, energies, bool(band[0].info["converged"])
 
 
 def build_profile(
@@ -186,12 +191,13 @@ def hops() -> dict[str, Any]:
     Returns
     -------
     dict[str, Any]
-        Values of each quantity for each hop, keyed by quantity then model name, and
-        the points to plot for each model. Values are NaN for unconverged hops.
+        Values of each quantity for each hop, and whether its NEB converged, keyed by
+        quantity then model name, and the points to plot for each model. Values are NaN
+        for failed hops.
     """
     names = get_info()["filenames"]
     models = completed_models(CALC_PATH, MODELS)
-    values = {quantity: {"ref": []} for quantity in QUANTITIES}
+    values = {quantity: {"ref": []} for quantity in HOP_VALUES}
     points = {}
 
     ref_energies = {}
@@ -201,20 +207,23 @@ def hops() -> dict[str, Any]:
         write_images(OUT_PATH / "DFT" / f"{name}.xyz", ref_band, len(ref_band))
         for quantity, value in get_quantities(ref_energies[name]).items():
             values[quantity]["ref"].append(value)
+        values["converged"]["ref"].append(1.0)
 
     for model_name in models:
-        for quantity in QUANTITIES:
+        for quantity in HOP_VALUES:
             values[quantity][model_name] = []
         points[model_name] = {metric: [] for metric in QUANTITIES.values()}
 
         for name in names:
             result = read_band(CALC_PATH / model_name / f"{name}.xyz")
             if result is None:
-                for quantity in QUANTITIES:
+                for quantity in HOP_VALUES:
                     values[quantity][model_name].append(float("nan"))
                 continue
 
-            band, energies = result
+            band, energies, converged = result
+            values["converged"][model_name].append(float(converged))
+            status = "" if converged else ", unconverged"
             write_images(
                 OUT_PATH / model_name / f"{name}.xyz", band, len(ref_energies[name])
             )
@@ -224,7 +233,7 @@ def hops() -> dict[str, Any]:
                 values[quantity][model_name].append(value)
                 points[model_name][QUANTITIES[quantity]].append(
                     {
-                        "id": f"{name} ({quantity.replace('_', ' ')})",
+                        "id": f"{name} ({quantity.replace('_', ' ')}{status})",
                         "reaction": name,
                         "ref": ref_quantities[quantity],
                         "pred": value,
@@ -237,7 +246,7 @@ def hops() -> dict[str, Any]:
                     }
                 )
 
-    for quantity in QUANTITIES:
+    for quantity in HOP_VALUES:
         write_values(OUT_PATH / f"{quantity}.json", names, values[quantity])
 
     return {"values": values, "points": points}
@@ -252,13 +261,15 @@ def get_metrics(
     Parameters
     ----------
     values
-        Values for each hop, keyed by quantity then model name, plus a "ref" entry
-        for each quantity. Values are NaN for unconverged hops.
+        Values for each hop, and whether its NEB converged, keyed by quantity then
+        model name, plus a "ref" entry for each quantity. Values are NaN for failed
+        hops.
 
     Returns
     -------
     dict[str, dict[str, float | None]]
-        Metric names and values for all models. `None` if there are no hops.
+        Metric names and values for all models. `None` if there are no hops. Errors
+        include unconverged hops, and are NaN if any hop failed.
     """
     metrics = {metric: {} for metric in (*QUANTITIES.values(), UNCONVERGED)}
     n_hops = len(values["forward"]["ref"])
@@ -278,13 +289,10 @@ def get_metrics(
             pred = np.array(values[quantity][model_name], dtype=float)
             errors[metric].append(np.abs(pred - np.array(values[quantity]["ref"])))
         for metric, metric_errors in errors.items():
-            finite = np.concatenate(metric_errors)
-            finite = finite[np.isfinite(finite)]
-            metrics[metric][model_name] = (
-                float(finite.mean()) if len(finite) else float("nan")
-            )
+            metrics[metric][model_name] = float(np.mean(metric_errors))
 
-        converged = np.isfinite(np.array(values["forward"][model_name], dtype=float))
+        # Failed hops are NaN, so also count as unconverged
+        converged = np.array(values["converged"][model_name], dtype=float) == 1
         metrics[UNCONVERGED][model_name] = float(100 * (1 - converged.mean()))
 
     return metrics
@@ -295,6 +303,7 @@ def get_metrics(
     filename=OUT_PATH / "wadsley_roth_li_diffusion_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
+    weights=DEFAULT_WEIGHTS,
 )
 def metrics(hops: dict[str, Any]) -> dict[str, dict]:
     """
