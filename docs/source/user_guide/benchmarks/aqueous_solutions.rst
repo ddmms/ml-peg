@@ -44,6 +44,20 @@ computed. Beyond this the VACF has decayed into statistical noise, which would o
 dominate the score. As VACFs can be negative, absolute values are used in the
 denominator of the score.
 
+.. _water-curve-score-thresholds:
+
+Thresholds
+----------
+
+The thresholds are provisional. For all three scores, ``good`` is 100 (identical curves)
+and ``bad`` is 70, a 30% normalised curve error. ``bad`` is well above zero because
+comparing entire curves includes regions where all models agree, which compresses the
+scores towards high values.
+
+The choice of ``bad`` has little effect on the ranking of the models: in the bulk water
+and ice Ih results, any two values from 50 to 80 rank them almost identically
+(Spearman correlation above 0.99).
+
 Benchmark speed
 ---------------
 
@@ -107,6 +121,11 @@ Vibrational density of states for O and H.
 
 Velocity autocorrelation function for O and H, normalised to one at zero time, and
 compared up to a lag of 1 ps, as for bulk water.
+
+Thresholds
+----------
+
+The thresholds are the same as for `Bulk water`_.
 
 Benchmark speed
 ---------------

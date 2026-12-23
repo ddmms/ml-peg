@@ -397,6 +397,23 @@ models:
             :start-after: % begin mace %
             :end-before: % end mace %
 
+  mace-mh-1-oc20:
+    docs_url: https://huggingface.co/mace-foundations/mace-mh-1
+    source_url: https://github.com/ACEsuit/mace
+    download_url: https://github.com/ACEsuit/mace-foundations/releases/tag/mace_mh_1
+    download_notes: >-
+      ``mace-mh-1.model``
+    notes: |
+      - **Citation:** Batatia et al. (2025).
+        `Cross Learning between Electronic Structure Theories for Unifying Molecular, Surface, and Inorganic Crystal Foundation Force Fields <https://arxiv.org/abs/2510.25380>`__.
+
+      .. details:: BibTeX
+
+         .. literalinclude:: model_references.bib
+            :language: bibtex
+            :start-after: % begin mace-mh %
+            :end-before: % end mace-mh %
+
   mace-mh-1-omat:
     docs_url: https://huggingface.co/mace-foundations/mace-mh-1
     source_url: https://github.com/ACEsuit/mace
