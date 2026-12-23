@@ -1,0 +1,49 @@
+"""Tests for the Wadsley-Roth Li diffusion benchmark."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from ml_peg.analysis.nebs.wadsley_roth_li_diffusion import (
+    analyse_wadsley_roth_li_diffusion as analysis,
+)
+from ml_peg.app.nebs.wadsley_roth_li_diffusion import (
+    app_wadsley_roth_li_diffusion as app,
+)
+
+
+def test_barriers_and_reaction_energy() -> None:
+    """Barriers are measured from each end of the band to its highest image."""
+    # Start = -1854.281, highest = -1853.454, end = -1854.281
+    energies = np.array(
+        [
+            -1854.281,
+            -1854.100,
+            -1853.692,
+            -1853.454,
+            -1853.591,
+            -1853.894,
+            -1854.190,
+            -1854.281,
+        ]
+    )
+
+    result = analysis.get_quantities(energies)
+
+    assert np.isclose(result["forward"], 0.827)
+    assert np.isclose(result["reverse"], 0.827)
+    assert np.isclose(result["reaction_energy"], 0)
+
+
+def test_clicked_point_selects_image() -> None:
+    """The position clicked along the hop gives the matching image number."""
+    hop = {"n_images": 9}
+
+    assert app.get_geometry({"x": 0.0}, hop)["image_index"] == 0
+    assert app.get_geometry({"x": 0.5}, hop)["image_index"] == 4
+    assert app.get_geometry({"x": 1.0}, hop)["image_index"] == 8
+
+
+def test_no_hop_selected() -> None:
+    """No structures are shown before a hop is selected."""
+    assert app.get_geometry({"x": 0.5}, None) is None
