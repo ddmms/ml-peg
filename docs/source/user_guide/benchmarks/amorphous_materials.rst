@@ -104,7 +104,9 @@ model using all 934 configurations. The correction depends on each configuration
 elemental composition, with every configuration weighted equally. We apply the
 fitted correction to these same configurations when calculating energy errors;
 it does not change the predicted forces. The correction may absorb genuine model
-errors as well as systematic differences in energy references.
+errors as well as systematic differences in energy references. We choose the
+elemental offsets by least squares, minimising the sum of squared differences
+between the corrected model energies and the DFT energies across the full dataset.
 
 For configuration :math:`i`, the aligned energy per atom is the raw model energy
 per atom minus the fitted offsets, weighted by the atomic fractions of the
@@ -126,8 +128,7 @@ standard deviation of the DFT energies:
    R_{E,s} = 100\,\frac{\mathrm{RMSE}(e^{\mathrm{aligned}},e^{\mathrm{DFT}})_s}
    {\mathrm{std}_{\mathrm{pop}}(e^{\mathrm{DFT}}_s)}.
 
-Structures have equal weight in each system's energy RMSE. The joint alignment
-fit requires finite model energy predictions for all 934 configurations.
+Structures have equal weight in each system's energy RMSE. All 934 finite predictions are required for the joint alignment fit.
 
 Forces are compared by pooling every Cartesian component within each material
 system before calculating the RMSE. Each component has equal weight, so larger
@@ -214,7 +215,7 @@ AM26 references
 
 .. [#am26-paper] Natascia L. Fragapane and Volker L. Deringer (2026),
    *Amorphous materials as a frontier challenge for universal interatomic potentials*.
-   arXiv:2607.11384, under peer review. https://arxiv.org/abs/2607.11384
+   arXiv:2607.11384. https://arxiv.org/abs/2607.11384
 
 .. [#am26-si] Louise A. M. Rosset, David A. Drabold and Volker L. Deringer (2025),
    *Signatures of paracrystallinity in amorphous silicon from machine-learning-driven
