@@ -1,0 +1,363 @@
+"""Analyse Wadsley-Roth Li diffusion benchmark."""
+
+from __future__ import annotations
+
+from functools import cache
+import json
+from pathlib import Path
+from typing import Any
+
+from ase import Atoms
+from ase.io import read, write
+import numpy as np
+import plotly.graph_objects as go
+import pytest
+
+from ml_peg.analysis.utils.decorators import build_table, cell_to_scatter
+from ml_peg.analysis.utils.run_log import completed_models
+from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
+from ml_peg.app import APP_ROOT
+from ml_peg.app.utils.filtering import write_values
+from ml_peg.calcs import CALCS_ROOT
+from ml_peg.models import current_models
+from ml_peg.models.get_models import get_model_names
+
+MODELS = get_model_names(current_models)
+CALC_PATH = CALCS_ROOT / "nebs" / "wadsley_roth_li_diffusion" / "outputs"
+OUT_PATH = APP_ROOT / "data" / "nebs" / "wadsley_roth_li_diffusion"
+ASSETS_PATH = "/assets/nebs/wadsley_roth_li_diffusion"
+
+METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
+DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
+    METRICS_CONFIG_PATH
+)
+
+# Quantities compared to DFT, and the metric each contributes to
+QUANTITIES = {
+    "forward": "Barrier MAE",
+    "reverse": "Barrier MAE",
+    "reaction_energy": "Reaction Energy MAE",
+}
+UNCONVERGED = "Unconverged Percentage"
+
+
+@cache
+def get_info() -> dict[str, list]:
+    """
+    Get and write out metadata for each hop, from the DFT reference bands.
+
+    Returns
+    -------
+    dict[str, list]
+        Elements and name of each hop.
+    """
+    return get_struct_info(
+        calc_path=CALC_PATH,
+        model_name="DFT",
+        glob_pattern="*.xyz",
+        index="0",
+        include_filenames=True,
+        write_info=True,
+        write_structs=False,
+        out_path=OUT_PATH,
+    )
+
+
+def get_quantities(energies: np.ndarray) -> dict[str, float]:
+    """
+    Get barriers and the reaction energy from the energies along a band.
+
+    Parameters
+    ----------
+    energies
+        Energy of each image.
+
+    Returns
+    -------
+    dict[str, float]
+        Forward barrier, reverse barrier, and reaction energy.
+    """
+    return {
+        "forward": float(energies.max() - energies[0]),
+        "reverse": float(energies.max() - energies[-1]),
+        "reaction_energy": float(energies[-1] - energies[0]),
+    }
+
+
+def read_band(path: Path) -> tuple[list[Atoms], np.ndarray] | None:
+    """
+    Read a band, if its NEB converged.
+
+    Parameters
+    ----------
+    path
+        Path to the band.
+
+    Returns
+    -------
+    tuple[list[Atoms], np.ndarray] | None
+        Images and their energies, or `None` if the NEB is missing, failed, or did not
+        converge.
+    """
+    if not path.exists():
+        return None
+    band = read(path, index=":")
+    if not band[0].info["converged"]:
+        return None
+    energies = np.array([image.get_potential_energy() for image in band])
+    return (band, energies) if np.isfinite(energies).all() else None
+
+
+def build_profile(
+    ref_energies: np.ndarray, pred_energies: np.ndarray, model_name: str
+) -> dict[str, Any]:
+    """
+    Build a figure comparing the DFT and MLIP energies along a hop.
+
+    Parameters
+    ----------
+    ref_energies
+        Energy of each DFT image.
+    pred_energies
+        Energy of each MLIP image.
+    model_name
+        Name of MLIP.
+
+    Returns
+    -------
+    dict[str, Any]
+        Serialised figure. Bands have different numbers of images, so are plotted
+        against the fraction of the band.
+    """
+    fig = go.Figure()
+    for name, energies, dash in (
+        ("PBE(+U)", ref_energies, "solid"),
+        (model_name, pred_energies, "dash"),
+    ):
+        fig.add_trace(
+            go.Scatter(
+                x=np.linspace(0, 1, len(energies)).round(4).tolist(),
+                y=(energies - energies[0]).round(5).tolist(),
+                mode="lines+markers",
+                name=name,
+                line={"dash": dash},
+            )
+        )
+    fig.update_layout(
+        xaxis={"title": {"text": "Fraction of band"}},
+        yaxis={"title": {"text": "Relative energy / eV"}},
+    )
+    return json.loads(fig.to_json())
+
+
+def write_images(path: Path, band: list[Atoms], n_images: int) -> None:
+    """
+    Write evenly spaced images of a band for the app to visualise.
+
+    Parameters
+    ----------
+    path
+        Path to write images to.
+    band
+        Images to select from.
+    n_images
+        Number of images to write. Matching the number of DFT images lets the app
+        show both at the same point along the hop.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    indices = np.linspace(0, len(band) - 1, n_images).round().astype(int)
+    images = [
+        Atoms(
+            numbers=band[index].numbers,
+            positions=band[index].positions,
+            cell=band[index].cell,
+            pbc=True,
+        )
+        for index in indices
+    ]
+    write(path, images, format="extxyz")
+
+
+@pytest.fixture
+def hops() -> dict[str, Any]:
+    """
+    Get barriers and reaction energies for all hops.
+
+    Returns
+    -------
+    dict[str, Any]
+        Values of each quantity for each hop, keyed by quantity then model name, and
+        the points to plot for each model. Values are NaN for unconverged hops.
+    """
+    names = get_info()["filenames"]
+    models = completed_models(CALC_PATH, MODELS)
+    values = {quantity: {"ref": []} for quantity in QUANTITIES}
+    points = {}
+
+    ref_energies = {}
+    for name in names:
+        ref_band = read(CALC_PATH / "DFT" / f"{name}.xyz", index=":")
+        ref_energies[name] = np.array([img.get_potential_energy() for img in ref_band])
+        write_images(OUT_PATH / "DFT" / f"{name}.xyz", ref_band, len(ref_band))
+        for quantity, value in get_quantities(ref_energies[name]).items():
+            values[quantity]["ref"].append(value)
+
+    for model_name in models:
+        for quantity in QUANTITIES:
+            values[quantity][model_name] = []
+        points[model_name] = {metric: [] for metric in QUANTITIES.values()}
+
+        for name in names:
+            result = read_band(CALC_PATH / model_name / f"{name}.xyz")
+            if result is None:
+                for quantity in QUANTITIES:
+                    values[quantity][model_name].append(float("nan"))
+                continue
+
+            band, energies = result
+            write_images(
+                OUT_PATH / model_name / f"{name}.xyz", band, len(ref_energies[name])
+            )
+            profile = build_profile(ref_energies[name], energies, model_name)
+            ref_quantities = get_quantities(ref_energies[name])
+            for quantity, value in get_quantities(energies).items():
+                values[quantity][model_name].append(value)
+                points[model_name][QUANTITIES[quantity]].append(
+                    {
+                        "id": f"{name} ({quantity.replace('_', ' ')})",
+                        "reaction": name,
+                        "ref": ref_quantities[quantity],
+                        "pred": value,
+                        "n_images": len(ref_energies[name]),
+                        "data_paths": {
+                            "ref": f"{ASSETS_PATH}/DFT/{name}.xyz",
+                            "pred": f"{ASSETS_PATH}/{model_name}/{name}.xyz",
+                        },
+                        "profile_figure": profile,
+                    }
+                )
+
+    for quantity in QUANTITIES:
+        write_values(OUT_PATH / f"{quantity}.json", names, values[quantity])
+
+    return {"values": values, "points": points}
+
+
+def get_metrics(
+    values: dict[str, dict[str, list[float]]],
+) -> dict[str, dict[str, float | None]]:
+    """
+    Get all metrics.
+
+    Parameters
+    ----------
+    values
+        Values for each hop, keyed by quantity then model name, plus a "ref" entry
+        for each quantity. Values are NaN for unconverged hops.
+
+    Returns
+    -------
+    dict[str, dict[str, float | None]]
+        Metric names and values for all models. `None` if there are no hops.
+    """
+    metrics = {metric: {} for metric in (*QUANTITIES.values(), UNCONVERGED)}
+    n_hops = len(values["forward"]["ref"])
+
+    for model_name in MODELS:
+        if n_hops == 0:
+            for metric in metrics.values():
+                metric[model_name] = None
+            continue
+        if model_name not in values["forward"]:
+            for metric in metrics.values():
+                metric[model_name] = float("nan")
+            continue
+
+        errors = {metric: [] for metric in QUANTITIES.values()}
+        for quantity, metric in QUANTITIES.items():
+            pred = np.array(values[quantity][model_name], dtype=float)
+            errors[metric].append(np.abs(pred - np.array(values[quantity]["ref"])))
+        for metric, metric_errors in errors.items():
+            finite = np.concatenate(metric_errors)
+            finite = finite[np.isfinite(finite)]
+            metrics[metric][model_name] = (
+                float(finite.mean()) if len(finite) else float("nan")
+            )
+
+        converged = np.isfinite(np.array(values["forward"][model_name], dtype=float))
+        metrics[UNCONVERGED][model_name] = float(100 * (1 - converged.mean()))
+
+    return metrics
+
+
+@pytest.fixture
+@build_table(
+    filename=OUT_PATH / "wadsley_roth_li_diffusion_metrics_table.json",
+    metric_tooltips=DEFAULT_TOOLTIPS,
+    thresholds=DEFAULT_THRESHOLDS,
+)
+def metrics(hops: dict[str, Any]) -> dict[str, dict]:
+    """
+    Get all Wadsley-Roth Li diffusion metrics.
+
+    Parameters
+    ----------
+    hops
+        Values and points for all hops.
+
+    Returns
+    -------
+    dict[str, dict]
+        Metric names and values for all models.
+    """
+    return get_metrics(hops["values"])
+
+
+@pytest.fixture
+@cell_to_scatter(
+    filename=OUT_PATH / "interactive.json",
+    x_label="DFT / eV",
+    y_label="MLIP / eV",
+)
+def interactive_dataset(hops: dict[str, Any]) -> dict[str, Any]:
+    """
+    Get points for the scatter plot shown for each table cell.
+
+    Parameters
+    ----------
+    hops
+        Values and points for all hops.
+
+    Returns
+    -------
+    dict[str, Any]
+        Metric labels, and points for each model and metric.
+    """
+    return {
+        "metrics": {metric: metric for metric in QUANTITIES.values()},
+        "models": {
+            model_name: {
+                "metrics": {
+                    metric: {"points": metric_points}
+                    for metric, metric_points in model_points.items()
+                }
+            }
+            for model_name, model_points in hops["points"].items()
+        },
+    }
+
+
+def test_wadsley_roth_li_diffusion(
+    metrics: dict[str, dict], interactive_dataset: dict[str, Any]
+) -> None:
+    """
+    Run Wadsley-Roth Li diffusion test.
+
+    Parameters
+    ----------
+    metrics
+        All Wadsley-Roth Li diffusion metrics.
+    interactive_dataset
+        Points for the scatter plots.
+    """
+    return

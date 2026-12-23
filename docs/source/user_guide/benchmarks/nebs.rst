@@ -263,3 +263,65 @@ The input geometries come from calculations at the
 :math:`\omega B97X-D3/def2-TZVP` level of theory. The barrier metric compares
 against energies at this level of theory. The benchmark protocol is adapted from
 MLIP Audit, which is credited through the test suite citation.
+
+
+Wadsley-Roth Li diffusion
+=========================
+
+Summary
+-------
+
+Performance in predicting energy barriers for Li diffusion in Wadsley-Roth oxides, a
+family of fast-charging battery anode materials. The benchmark contains 127 Li hops
+in 14 structures containing Nb, O, and optionally Fe, Mo, P, Ti, V, or W, with 93 to
+211 atoms each.
+
+Metrics
+-------
+
+The first and last images of each DFT band are relaxed with a fixed cell, to a maximum
+force of 0.01 eV/Å. A band with four times as many images as the DFT band is then
+interpolated between them using the image dependent pair potential, and optimised using
+the improved tangent NEB method to a maximum force of 0.1 eV/Å. A climbing image is not
+used for the MLIPs, as the band is finely spaced.
+
+1. Barrier MAE
+
+Mean absolute error of the forward and reverse barriers, calculated as the highest
+image energy minus the energy of the first and last images, respectively. Only hops
+with converged NEBs are included.
+
+2. Reaction Energy MAE
+
+Mean absolute error of the energy of the last image minus the energy of the first. Only
+hops with converged NEBs are included.
+
+3. Unconverged Percentage
+
+Percentage of hops for which the NEB failed, or did not converge within 800 FIRE steps
+followed by 1000 LBFGS steps. This should be considered alongside the errors, which
+leave out these hops.
+
+If both end points relax to the same minimum, the model does not predict a hop. The
+barrier is then approximately zero, and is included in the errors.
+
+Benchmark speed
+---------------
+
+Very slow: the 127 hops require bands of 24 to 36 images. Each material is run as a
+separate case, so interrupted calculations can be resumed using ``--skip-completed``.
+
+Data availability
+-----------------
+
+Input structures and reference data:
+
+* Climbing image NEB calculations performed for this dataset, using PBE, with Hubbard U
+  corrections where applicable. Six hops with both forward and reverse barriers
+  below 20 meV are excluded.
+
+Related work that inspired this benchmark:
+
+* C. Sturgill, M. Kumar, N. Karimitari, et al., 'Role of Wadsley Defects and Cation
+  Disorder to Enhance MoNb12O33 Diffusion', Advanced Energy Materials 16, e06454 (2026).
+  DOI: 10.1002/aenm.202506454

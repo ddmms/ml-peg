@@ -4,3 +4,4 @@ weight: 1
 benchmark_weights:
   OC20NEB: 0
   grambow_organics: 0
+  wadsley_roth_li_diffusion: 0
