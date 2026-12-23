@@ -1,0 +1,11 @@
+implementers:
+  - name: "Nima Karimitari"
+    github: "nimakt7192"
+
+contributors:
+  - name: "Christopher Sutton"
+    github: "csutton7"
+
+citations:
+  - bibtex_key: sturgill-2026-wadsley-defects
+    role: inspired_by

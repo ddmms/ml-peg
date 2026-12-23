@@ -1,0 +1,20 @@
+metrics:
+  Barrier MAE:
+    good: 0.02
+    bad: 0.1
+    unit: eV
+    tooltip: "Mean absolute error of forward and reverse barriers, including unconverged hops"
+    level_of_theory: PBE(+U)
+  Reaction Energy MAE:
+    good: 0.02
+    bad: 0.1
+    unit: eV
+    tooltip: "Mean absolute error of the energy difference between end sites, including unconverged hops"
+    level_of_theory: PBE(+U)
+  Unconverged Percentage:
+    good: 0
+    bad: 20
+    unit: "%"
+    tooltip: "Percentage of hops whose NEB failed or did not converge. Diagnostic only, so does not affect the score"
+    weight: 0
+    level_of_theory: Reference-free
