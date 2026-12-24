@@ -17999,11 +17999,11 @@ name = "jax"
 version = "0.10.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "jaxlib", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
-    { name = "ml-dtypes", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
-    { name = "numpy", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
-    { name = "opt-einsum", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
-    { name = "scipy", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
+    { name = "jaxlib" },
+    { name = "ml-dtypes" },
+    { name = "numpy" },
+    { name = "opt-einsum" },
+    { name = "scipy" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d2/73/eb91d98fcadfa2cbcfdd4e417ab116e47eb20882acc5ee678e47c35d6b57/jax-0.10.2.tar.gz", hash = "sha256:bf77428a8c2e6904c4f46d5ab12aa5cfc6cad2179f07f7e4c0fc75ac86ef0639", size = 2775110, upload-time = "2026-06-17T23:44:57.818Z" }
 wheels = [
@@ -19322,9 +19322,9 @@ name = "jaxlib"
 version = "0.10.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ml-dtypes", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
-    { name = "numpy", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
-    { name = "scipy", marker = "python_full_version >= '3.12' and extra == 'group-6-ml-peg-so3lr' or extra == 'extra-6-ml-peg-mlipaudit' or extra == 'extra-6-ml-peg-aceff' and (extra == 'extra-6-ml-peg-dpa' or extra == 'extra-6-ml-peg-uma') or extra == 'extra-6-ml-peg-dpa' and (extra == 'extra-6-ml-peg-mace' or extra == 'extra-6-ml-peg-mace-cueq' or extra == 'extra-6-ml-peg-tace' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet') or extra == 'extra-6-ml-peg-mace' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-mace-cueq' and (extra == 'extra-6-ml-peg-mattersim' or extra == 'extra-6-ml-peg-nequip' or extra == 'extra-6-ml-peg-sevenn' or extra == 'extra-6-ml-peg-uma' or extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-vivace') or extra == 'extra-6-ml-peg-tace' and extra == 'extra-6-ml-peg-upet' or extra == 'extra-6-ml-peg-uma' and (extra == 'extra-6-ml-peg-upet' or extra == 'group-6-ml-peg-aimnet') or extra == 'extra-6-ml-peg-upet' and extra == 'group-6-ml-peg-aimnet'" },
+    { name = "ml-dtypes" },
+    { name = "numpy" },
+    { name = "scipy" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b2/2c/7038fc73154307389631b5b2dbe5ac529e1918eecc19a27e6644ad114bbf/jaxlib-0.10.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:5a98873fc867623b81f2bee15d554b8edd6588a183d01fa50d21b1e3db96ff2b", size = 61429039, upload-time = "2026-06-17T23:43:44.858Z" },
@@ -24566,6 +24566,10 @@ thermal-conductivity = [
     { name = "phono3py" },
     { name = "phono3py-wte" },
 ]
+topsearch = [
+    { name = "sella" },
+    { name = "topsearch" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -24659,6 +24663,10 @@ so3lr = [{ name = "so3lr", marker = "python_full_version >= '3.12'", git = "http
 thermal-conductivity = [
     { name = "phono3py", specifier = ">=4.8.2,<5" },
     { name = "phono3py-wte", git = "https://github.com/MSimoncelli/phono3py-wte.git?rev=6463b233a350a842c5238a2efeade80428c99ecf" },
+]
+topsearch = [
+    { name = "sella", specifier = "==2.6.0" },
+    { name = "topsearch", git = "https://github.com/VladCarare/topography-searcher?rev=v0.1.8" },
 ]
 
 [[package]]
@@ -43907,6 +43915,22 @@ wheels = [
 ]
 
 [[package]]
+name = "sella"
+version = "2.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ase" },
+    { name = "jax" },
+    { name = "jaxlib" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d5/e8/4ee9960010ca9156ed794efe249ba071d161411c59e61aa7378ebe11d292/sella-2.6.0.tar.gz", hash = "sha256:7effc2a10f6d43c0bbdff11acb1fe36e16424cd9f01746660e87985662713384", size = 182652, upload-time = "2026-09-02T23:09:22.216Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/86/f06e254ea018baf0bf584369c0f25b5e3693f0b57242ed44bb3cbc39bada/sella-2.6.0-py3-none-any.whl", hash = "sha256:cce6594830cd6afb5d0f4c934a6dd8111ad422882477fdc9cfd04ce65ee544f9", size = 127109, upload-time = "2026-09-02T23:09:20.997Z" },
+]
+
+[[package]]
 name = "semver"
 version = "3.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -47356,6 +47380,22 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
+]
+
+[[package]]
+name = "topsearch"
+version = "0.1.0"
+source = { git = "https://github.com/VladCarare/topography-searcher?rev=v0.1.8#53f3f5497d458f63efce29d09dbeae8bd136abb7" }
+dependencies = [
+    { name = "ase" },
+    { name = "matplotlib" },
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "numpy" },
+    { name = "rdkit" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
+    { name = "tqdm" },
 ]
 
 [[package]]
