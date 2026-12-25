@@ -346,8 +346,8 @@ paths. Each model relaxes both endpoints (fixed cell, 10 steps) and runs a short
 Fraction of dopant-hop NEBs that fail stability sanity checks: crashing or producing
 non-finite/unphysical initial endpoint forces (:math:`> 10^4\ \text{eV/\AA{}}`),
 exhibiting a barrier above the higher endpoint
-(:math:`\text{barrier} - \max(\Delta E, 0)`) exceeding 5.0 eV, exceeding 50 eV in
-:math:`|\Delta E|`, or exceeding 50 eV/Å in final maximum force. Incomplete sweeps
+(:math:`\text{barrier} - \max(\Delta E, 0)`) exceeding 5.0 eV, exceeding 20 eV in
+:math:`|\Delta E|`, or exceeding 10 eV/Å in final maximum force. Incomplete sweeps
 missing any expected hop are reported as NaN.
 
 Benchmark speed

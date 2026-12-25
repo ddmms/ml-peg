@@ -21,7 +21,7 @@ the MACE-MP-0 paper ("Alumina defects and bulk diffusion").
   (including `neb.converged`).
 - **Metric**: `NEB failure rate` — fraction of hops in `[0, 1]` that crash (`NaN`),
   rise over `5.0 eV` above the higher endpoint (`barrier - max(dE, 0) > 5.0 eV`),
-  exceed `50 eV` in `|dE|`, or exceed `50 eV/Å` in final max force.
+  exceed `20 eV` in `|dE|`, or exceed `10 eV/Å` in final max force.
 
 The companion fast frozen-image PES fidelity benchmark lives in
 `ml_peg/calcs/nebs/al2o3_defects/`.

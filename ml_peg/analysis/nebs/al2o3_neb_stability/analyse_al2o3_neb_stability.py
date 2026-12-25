@@ -35,8 +35,8 @@ DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
 # BARRIER_LIMIT, |delta E| exceeds DELTA_E_LIMIT (catches monotonic uphill/downhill
 # energy explosions where hump == 0), or final max force exceeds FORCE_LIMIT.
 BARRIER_LIMIT = 5.0  # eV
-DELTA_E_LIMIT = 50.0  # eV
-FORCE_LIMIT = 50.0  # eV/Å
+DELTA_E_LIMIT = 20.0  # eV
+FORCE_LIMIT = 10.0  # eV/Å
 
 EXPECTED_HOP_LABELS: tuple[str, ...] = tuple(
     sorted(hop_label(*hop) for hop in enumerate_hops())

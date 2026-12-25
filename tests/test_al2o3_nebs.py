@@ -128,8 +128,8 @@ def test_al2o3_neb_stability_analysis_and_completeness(
     #   Y_0_to_2: uphill OK (barrier == dE == 8.0 -> hump 0, dE 8.0, fmax 0.2)
     #   Y_0_to_3: high hump fail (barrier 7.0, dE 1.0 -> hump 6.0 > 5.0)
     #   Y_0_to_4: NaN crash fail
-    #   Y_0_to_5: monotonic energy explosion (barrier == dE == 1e15 -> hump 0, fail!)
-    #   Y_0_to_6: force explosion (hump 1.5, dE 0.5, fmax 1e4 -> fail!)
+    #   Y_0_to_5: high |delta E| fail (barrier == dE == 25.0 -> hump 0, |dE| > 20.0)
+    #   Y_0_to_6: high force fail (hump 1.5, dE 0.5, fmax 12.0 > 10.0)
     #   -> 4/6 failed
     m_full = calc_root / "model-full"
     m_full.mkdir(parents=True)
@@ -139,8 +139,8 @@ def test_al2o3_neb_stability_analysis_and_completeness(
     _write_hop_output(
         m_full, "Y_0_to_4", barrier=np.nan, delta_e=np.nan, max_force=np.nan
     )
-    _write_hop_output(m_full, "Y_0_to_5", barrier=1e15, delta_e=1e15, max_force=1e8)
-    _write_hop_output(m_full, "Y_0_to_6", barrier=2.0, delta_e=0.5, max_force=1e4)
+    _write_hop_output(m_full, "Y_0_to_5", barrier=25.0, delta_e=25.0, max_force=0.5)
+    _write_hop_output(m_full, "Y_0_to_6", barrier=2.0, delta_e=0.5, max_force=12.0)
 
     # Model B: missing expected hops -> must be scored as NaN
     m_partial = calc_root / "model-partial"
