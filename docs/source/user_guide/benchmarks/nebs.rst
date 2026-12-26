@@ -263,3 +263,103 @@ The input geometries come from calculations at the
 :math:`\omega B97X-D3/def2-TZVP` level of theory. The barrier metric compares
 against energies at this level of theory. The benchmark protocol is adapted from
 MLIP Audit, which is credited through the test suite citation.
+
+
+Al2O3 defects
+=============
+
+Summary
+-------
+
+Performance in predicting DFT singlepoint energies, migration barriers, and forces
+along fixed nudged-elastic-band (NEB) images for substitutional dopant migration in
+:math:`\alpha\text{-Al}_2\text{O}_3`.
+
+Metrics
+-------
+
+MLIPs are evaluated on the 152 CASTEP PBE single points reported in the MACE-MP paper:
+22 dopant migration paths (Si, S, Ti, V, Cr, Fe, Co, Ni, Cu, Y, Ag, Pt) in a 120-atom
+:math:`2\times 2\times 1` :math:`\alpha\text{-Al}_2\text{O}_3` supercell (one dopant atom
+plus one neighbouring vacancy, 119 atoms per frame). The paths are fixed 51-image NEBs
+obtained with MACE-MP-0b3; images 0, 10, ..., 50 and the highest-energy image of each path
+were evaluated with DFT. As in the silicon interstitial benchmark, this tests only the
+sampled MACE-MP-0b3 paths, not whether each model recovers the DFT minimum-energy path.
+
+1. Force MAE
+
+Component-wise mean absolute error (MAE) of forces across all atoms and images
+along the dopant NEB paths. The corresponding root-mean-square error (Force RMSE) is
+also reported, unscored, for comparison with the MACE-MP paper (0.35 eV/Å for
+MACE-MP-0b3).
+
+2. Relative Energy MAE
+
+Mean absolute error (MAE) of relative single-point energies along each dopant NEB
+path, shifting image 0 to 0 eV for both reference and prediction and evaluating over
+images :math:`i > 0`.
+
+3. Barrier MAE
+
+Mean absolute error (MAE) of forward migration barrier heights
+(:math:`\max_i(E_i - E_0)`) across all dopant NEB paths.
+
+Benchmark speed
+---------------
+
+Fast: 152 single-point evaluations take ~9 seconds for ``mace-mp-0a`` on an A100 GPU
+(and ~2 minutes for ``mace-mp-0b3`` on a laptop CPU, float64).
+
+Data availability
+-----------------
+
+Input/reference data:
+
+* Reference frames (CASTEP PBE energies and forces, in CASTEP atom ordering, labelled
+  by ``NEB_label`` and ``NEB_index``) are distributed as a zip archive downloaded on-demand
+  from the ML-PEG S3 store (``inputs/nebs/al2o3_defects/al2o3_defects.zip``), built with
+  ``ml_peg/calcs/nebs/al2o3_defects/data_generation/build_reference.py``.
+* Reference DFT single-point calculations come from the MACE-MP study
+  (Batatia et al., 2025) using spin-polarised CASTEP PBE with EDFT, 520 eV plane-wave
+  cutoff, 0.05 :math:`\text{\AA}^{-1}` k-point spacing and 0.05 eV smearing.
+
+
+Al2O3 NEB stability
+===================
+
+Summary
+-------
+
+Path-finding stability of MLIPs on live, model-driven dopant migration NEBs in a
+120-atom :math:`2\times 2\times 1` :math:`\alpha\text{-Al}_2\text{O}_3` supercell.
+
+Metrics
+-------
+
+For each dopant and substitution site (default: Y at Al site 0 and O site 12), all
+in-cell nearest neighbours within a 2.0 Å dopant cutoff define candidate vacancy-hop
+paths. Each model relaxes both endpoints (fixed cell, 10 steps) and runs a short
+5-image, 10-step ASE-interpolated NEB via ``janus-core``.
+
+1. NEB failure rate
+
+Fraction of dopant-hop NEBs that fail stability sanity checks: crashing or producing
+non-finite/unphysical initial endpoint forces (:math:`> 10^4\ \text{eV/\AA{}}`),
+exhibiting a barrier above the higher endpoint
+(:math:`\text{barrier} - \max(\Delta E, 0)`) exceeding 5.0 eV, exceeding 20 eV in
+:math:`|\Delta E|`, or exceeding 10 eV/Å in final maximum force. Incomplete sweeps
+missing any expected hop are reported as NaN.
+
+Benchmark speed
+---------------
+
+Fast: takes ~2.2 minutes for ``mace-mp-0a`` (33 Y hops, float64) on an A100 GPU.
+
+Data availability
+-----------------
+
+Input structure:
+
+* :math:`\alpha\text{-Al}_2\text{O}_3` conventional cell from Materials Project
+  (``mp-1143``), bundled in ``ml_peg/calcs/nebs/al2o3_neb_stability/data/al2o3_mp-1143.xyz``.
+* Adapted from the alumina dopant NEB protocol in Batatia et al. (2025).
