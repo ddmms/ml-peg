@@ -1,0 +1,33 @@
+implementers:
+  - name: "Sofiia Chorna"
+    github: "sofiia-chorna"
+
+citations:
+  - bibtex_key: malosso-2026-mad2
+    role: reference_method
+    detail: MAD-2 r2SCAN
+  - bibtex_key: blum-2009-fhi-aims
+    role: reference_method
+    detail: MAD-2 r2SCAN
+  - bibtex_key: kaplan2025foundationalpotentialenergysurface
+    role: reference_method
+    detail: MatPES PBE and r2SCAN
+  - bibtex_key: barroso-luque-2024-omat24
+    role: reference_method
+    detail: OMat24 PBE(+U)
+  - bibtex_key: schmidt-2023-alexandria
+    role: reference_method
+    detail: sAlex PBE(+U)
+  - bibtex_key: deng-2023-chgnet
+    role: reference_method
+    detail: MPtrj PBE(+U)
+  - bibtex_key: eastman-2023-spice
+    role: reference_data
+  - bibtex_key: moore-2024-mace-off23-data
+    role: reference_data
+  - bibtex_key: huddleston-2023-comp6v2
+    role: reference_data
+  - bibtex_key: blum-2009-gdb13
+    role: reference_data
+  - bibtex_key: chanussot2021open
+    role: reference_data
