@@ -20,13 +20,27 @@ being given a page of its own.
 
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TypedDict
 
-from dash import ALL, Input, Output, Patch, State, callback, ctx, no_update
+from dash import (
+    ALL,
+    ClientsideFunction,
+    Input,
+    Output,
+    Patch,
+    State,
+    callback,
+    clientside_callback,
+    ctx,
+    get_asset_url,
+    no_update,
+)
 from dash.dash_table import DataTable
-from dash.dcc import Dropdown, Store
 from dash.dcc import Input as TextInput
+from dash.dcc import Store
 from dash.html import H1, H3, Br, Button, Div, Label, Span
 
 from ml_peg.analysis.utils.utils import update_score_style
@@ -35,6 +49,7 @@ from ml_peg.app.utils.build_components import (
     build_collapse_controls,
     build_download_controls,
     build_loading_summary_table,
+    build_suite_heading,
     build_summary_table,
     build_weight_components,
     table_wrapper_style,
@@ -89,6 +104,7 @@ class BenchmarkEntry(TypedDict):
 
     name: str
     category: str
+    category_key: str
     layout: Div
     table: DataTable
 
@@ -119,7 +135,9 @@ def build_benchmark_index(
         make a collection's membership ambiguous.
     """
     tables_by_name: dict[str, DataTable] = {}
-    for tables in all_tables.values():
+    category_keys = {}
+    for key, tables in all_tables.items():
+        category_keys.update(dict.fromkeys(tables, key))
         tables_by_name.update(tables)
 
     index: dict[str, BenchmarkEntry] = {}
@@ -136,6 +154,7 @@ def build_benchmark_index(
             index[name] = {
                 "name": name,
                 "category": category_title,
+                "category_key": category_keys[name],
                 "layout": test["layout"],
                 "table": tables_by_name[name],
             }
@@ -288,7 +307,7 @@ def resolve_query(entries: list[dict[str, object]], query: str) -> list[str]:
 
 def build_collection_controls(index: dict[str, BenchmarkEntry]) -> Div:
     """
-    Build the live search that fills the collection, and the full picker.
+    Build the search, category browser and selected benchmark controls.
 
     Parameters
     ----------
@@ -300,10 +319,21 @@ def build_collection_controls(index: dict[str, BenchmarkEntry]) -> Div:
     Div
         Collection builder controls.
     """
-    options = [
-        {"label": f"{name} · {entry['category']}", "value": name}
-        for name, entry in index.items()
-    ]
+    groups: dict[str, list[str]] = {}
+    for name, entry in index.items():
+        groups.setdefault(entry["category"], []).append(name)
+
+    catalog = []
+    for title, names in groups.items():
+        icon = f"ui/categories/{index[names[0]]['category_key']}.webp"
+        available = (Path(__file__).parents[1] / "data" / icon).is_file()
+        catalog.append(
+            {
+                "title": title,
+                "names": names,
+                "icon": get_asset_url(icon) if available else None,
+            }
+        )
 
     return Div(
         [
@@ -342,30 +372,28 @@ def build_collection_controls(index: dict[str, BenchmarkEntry]) -> Div:
                 ],
                 className="mlpeg-collection-field",
             ),
+            Store(id="collection-catalog", data=catalog),
+            Store(id="collection-selection"),
             Div(
                 [
-                    Label("In this suite", htmlFor="collection-picker"),
+                    Button(
+                        "Browse by category",
+                        id="collection-browse",
+                        n_clicks=0,
+                        className="mlpeg-collection-btn",
+                        **{"aria-haspopup": "dialog"},
+                    ),
                     Div(
-                        [
-                            Dropdown(
-                                id="collection-picker",
-                                options=options,
-                                value=[],
-                                multi=True,
-                                closeOnSelect=False,
-                                placeholder="Or pick from the full list",
-                            ),
-                            Button(
-                                "Clear",
-                                id="collection-clear",
-                                n_clicks=0,
-                                className="mlpeg-collection-btn",
-                            ),
-                        ],
-                        className="mlpeg-collection-row",
+                        id="collection-picker", **{"aria-label": "Selected benchmarks"}
+                    ),
+                    Button(
+                        "Clear",
+                        id="collection-clear",
+                        n_clicks=0,
+                        className="mlpeg-collection-btn",
                     ),
                 ],
-                className="mlpeg-collection-field",
+                className="mlpeg-collection-row mlpeg-suite-members",
             ),
         ],
         className="mlpeg-collection-controls",
@@ -438,7 +466,7 @@ def _empty_state() -> list[Div | H3 | Span]:
     return [
         H3("No benchmarks picked yet", className="mlpeg-collection-empty-title"),
         Span(
-            "Search above and click a benchmark to add it.",
+            "Browse by category or search above to add benchmarks.",
             className="mlpeg-collection-hint",
         ),
     ]
@@ -470,6 +498,14 @@ def build_collection_page_layout(
     Div
         Collection page layout.
     """
+    # Keep all scores in the computed store, but never mount the entire
+    # benchmark matrix while waiting for the session selection to arrive.
+    initial = copy(table)
+    initial.columns = [c for c in table.columns if c["id"] in RESERVED_TABLE_COLUMNS]
+    initial.data = []
+    initial.tooltip_data = []
+    initial.style_data_conditional = []
+
     return Div(
         [
             H1(COLLECTION_TITLE),
@@ -478,16 +514,14 @@ def build_collection_page_layout(
                     "Build your own test suite from benchmarks in any category. "
                     "The score is weighted across the benchmarks you pick and "
                     "is kept out of the overall summary. Weights set here are "
-                    "the suite's own; thresholds and model filters are shared "
+                    "the suite's own. Thresholds and model filters are shared "
                     "with every other page. A model missing any picked "
                     "benchmark has no suite score, as on category pages."
                 ),
                 className="mlpeg-chip",
             ),
             build_collection_controls(index),
-            # Filled on arrival once membership is restored, so a returning
-            # visit neither flashes the empty-state prompt nor a bare table.
-            Div(id="collection-empty"),
+            Div(_empty_state(), id="collection-empty"),
             # Names of the benchmark cards on the page, so membership changes
             # add and remove cards instead of rebuilding (and collapsing) them.
             Store(id="collection-rendered", storage_type="memory", data=[]),
@@ -497,7 +531,7 @@ def build_collection_page_layout(
                     Div(
                         [
                             build_download_controls(table.id, row=True),
-                            build_loading_summary_table(table),
+                            build_loading_summary_table(initial),
                             Br(),
                             Div(weight_components, className="mlpeg-controls-panel"),
                         ],
@@ -694,12 +728,28 @@ def register_collection_callbacks(
         entry for entry in search_entries if entry["fields"]["kind"] == "benchmark"
     ]
 
+    # The native dialog lives outside the page that the router replaces.
+    clientside_callback(
+        ClientsideFunction(namespace="suite", function_name="closePicker"),
+        Input("app-location", "pathname"),
+        prevent_initial_call=True,
+    )
+
+    clientside_callback(
+        ClientsideFunction(namespace="suite", function_name="browse"),
+        Output("collection-selection", "data", allow_duplicate=True),
+        Input("collection-browse", "n_clicks"),
+        State("collection-catalog", "data"),
+        State("collection-selection", "data"),
+        prevent_initial_call=True,
+    )
+
     @callback(
         Output("collection-query-results", "children"),
         Output("collection-add", "children"),
         Output("collection-add", "disabled"),
         Input("collection-query", "value"),
-        Input("collection-picker", "value"),
+        Input("collection-selection", "data"),
     )
     def show_matches(
         query: str | None, selected: list[str] | None
@@ -733,19 +783,21 @@ def register_collection_callbacks(
         )
 
     @callback(
-        Output("collection-picker", "value"),
+        Output("collection-selection", "data"),
         Input("collection-add", "n_clicks"),
         Input("collection-clear", "n_clicks"),
         Input({"type": "collection-result", "index": ALL}, "n_clicks"),
+        Input({"type": "collection-chip", "index": ALL}, "n_clicks"),
         Input({"type": "collection-remove", "index": ALL}, "n_clicks"),
         State("collection-query", "value"),
-        State("collection-picker", "value"),
+        State("collection-selection", "data"),
         prevent_initial_call=True,
     )
     def change_members(
         _add: int,
         _clear: int,
         _results: list[int],
+        _chips: list[int],
         _removes: list[int],
         query: str | None,
         selected: list[str] | None,
@@ -761,6 +813,8 @@ def register_collection_callbacks(
             Clicks on the clear button, used only as a trigger.
         _results
             Clicks on the result toggles, used only as a trigger.
+        _chips
+            Clicks on the selected benchmark chips.
         _removes
             Clicks on the cards' remove buttons, used only as a trigger.
         query
@@ -793,7 +847,7 @@ def register_collection_callbacks(
 
     @callback(
         Output(COLLECTION_STORE_ID, "data"),
-        Input("collection-picker", "value"),
+        Input("collection-selection", "data"),
         prevent_initial_call=True,
     )
     def store_members(selected: list[str] | None) -> list[str]:
@@ -815,8 +869,8 @@ def register_collection_callbacks(
         return [name for name in index if name in picked]
 
     @callback(
-        Output("collection-picker", "value", allow_duplicate=True),
-        Input("collection-picker", "options"),
+        Output("collection-selection", "data", allow_duplicate=True),
+        Input("collection-catalog", "data"),
         State(COLLECTION_STORE_ID, "data"),
         prevent_initial_call="initial_duplicate",
     )
@@ -827,7 +881,7 @@ def register_collection_callbacks(
         Parameters
         ----------
         _options
-            Picker options, used only as a mount trigger.
+            Category catalog, used only as a mount trigger.
         members
             Benchmarks stored from an earlier visit.
 
@@ -837,6 +891,28 @@ def register_collection_callbacks(
             Stored benchmarks, filtered to those the app still has.
         """
         return [name for name in (members or []) if name in index]
+
+    def suite_items(names: list[str]) -> list[tuple[str, str | None]]:
+        """
+        Interleave category headings with the ordered cards.
+
+        Parameters
+        ----------
+        names
+            Benchmark names in category order.
+
+        Returns
+        -------
+        list[tuple[str, str | None]]
+            Category and benchmark pairs, with a missing name for headings.
+        """
+        items = []
+        for name in names:
+            category = index[name]["category"]
+            if not items or items[-1][0] != category:
+                items.append((category, None))
+            items.append((category, name))
+        return items
 
     def card(name: str, open_default: bool) -> Div:
         """
@@ -875,6 +951,7 @@ def register_collection_callbacks(
         Output(f"{table.id}-computed-store", "data", allow_duplicate=True),
         Output("collection-benchmarks", "children"),
         Output("collection-rendered", "data"),
+        Output("collection-picker", "children"),
         Output("collection-empty", "children"),
         Output("collection-summary", "style"),
         Output("collection-table-wrapper", "style"),
@@ -883,7 +960,7 @@ def register_collection_callbacks(
         # Driven by the picker rather than the store: the store is mounted for
         # the whole app and so does not change when this page is opened, while
         # the picker remounts on every visit and always reports its value.
-        Input("collection-picker", "value"),
+        Input("collection-selection", "data"),
         State(REMEMBERED_WEIGHTS_ID, "data"),
         State(f"{table.id}-weight-store", "data"),
         State(f"{table.id}-computed-store", "data"),
@@ -923,9 +1000,11 @@ def register_collection_callbacks(
         tuple
             Table columns, membership weights, remembered weights with
             removed members forgotten, rescored rows, a patch to the benchmark
-            cards and their names, the empty-state note, the summary card's
-            style, and the widths of the table and its weight inputs.
+            cards and their names, selection chips, the empty-state note,
+            the summary style and widths of the table and its weight inputs.
         """
+        if not members and not rendered:
+            return no_update
         # Index order, not the order they happened to be picked in
         picked = set(members or [])
         members = [name for name in index if name in picked]
@@ -945,23 +1024,27 @@ def register_collection_callbacks(
         for key in removed:
             del forget[key]
 
+        # Patch headings alongside cards so changing categories never rebuilds
+        # a surviving card or resets its expansion state.
+        previous = suite_items(rendered)
+        current = suite_items(members)
         cards = Patch()
-        kept = [name for name in rendered if name in picked]
-        for position in reversed(range(len(rendered))):
-            if rendered[position] not in picked:
+        retained = set(previous) & set(current)
+        for position in reversed(range(len(previous))):
+            if previous[position] not in retained:
                 del cards[position]
-        for position, name in enumerate(members):
-            if name in kept:
+        start_open = expand_pref is None and picked.isdisjoint(rendered)
+        for position, item in enumerate(current):
+            if item in retained:
                 continue
-            # Only the first card of a page filled from empty opens by default
-            cards.insert(
-                position,
-                card(
-                    name,
-                    expand_pref == "expanded"
-                    or (expand_pref is None and not kept and position == 0),
-                ),
-            )
+            category, name = item
+            if name is None:
+                cards.insert(position, build_suite_heading(category))
+            else:
+                open_card = expand_pref == "expanded" or (
+                    start_open and name == members[0]
+                )
+                cards.insert(position, card(name, open_card))
 
         return (
             [
@@ -974,6 +1057,16 @@ def register_collection_callbacks(
             rescore_rows(rows, new_weights, columns),
             cards if members != rendered else no_update,
             members,
+            [
+                Button(
+                    [name, Span(" ×", **{"aria-hidden": "true"})],
+                    id={"type": "collection-chip", "index": name},
+                    className="mlpeg-suite-chip",
+                    n_clicks=0,
+                    **{"aria-label": f"Deselect {name}"},
+                )
+                for name in members
+            ],
             [] if members else _empty_state(),
             {} if members else HIDDEN_SUMMARY_STYLE,
             *narrow(members),
@@ -982,7 +1075,7 @@ def register_collection_callbacks(
     @callback(
         Output(f"{table.id}-weight-store", "data", allow_duplicate=True),
         Input(f"{table.id}-reset-button", "n_clicks"),
-        State("collection-picker", "value"),
+        State("collection-selection", "data"),
         State(f"{table.id}-weight-store", "data"),
         prevent_initial_call=True,
     )

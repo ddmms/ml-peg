@@ -6,11 +6,13 @@ from types import SimpleNamespace
 
 from dash import no_update
 from dash.dash_table import DataTable
+from dash.html import Div
 import pytest
 
 from ml_peg.app.utils.build_collections import (
     benchmark_columns,
     build_benchmark_index,
+    build_collection_page_layout,
     changed_keys,
     collection_weights,
     rescore_rows,
@@ -254,3 +256,20 @@ def test_reference_family_search(query, matches):
     entries = build_search_entries({"Test": "/test"}, {}, {}, views)
     assert [item["label"] for item in match_entries(entries, query)] == matches
     assert resolve_query(entries, query) == matches
+
+
+def test_collection_mounts_without_the_full_score_matrix() -> None:
+    """The first render is small and preserves the full table for later scoring."""
+    table = DataTable(
+        id="collection-table",
+        columns=[{"id": "MLIP"}, {"id": "Score"}, {"id": "A Score"}],
+        data=[{"MLIP": "model", "A Score": 0.8}],
+        style_data_conditional=[{"if": {"column_id": "A Score"}, "color": "red"}],
+    )
+    page = build_collection_page_layout({}, table, Div())
+    initial = page[table.id]
+    assert not benchmark_columns(initial)
+    assert not initial.data
+    assert not initial.style_data_conditional
+    assert benchmark_columns(table) == ["A Score"]
+    assert table.data[0]["A Score"] == 0.8
