@@ -127,6 +127,83 @@ Reference data:
 * Experimental
 
 
+Thermodynamic properties
+========================
+
+Summary
+-------
+
+Performance in predicting the thermodynamic properties of 146 organic
+liquids from the
+`Virtual Chemistry database <https://www.virtualchemistry.org/>`.
+The dataset covers a range of chemical functional groups, molecular
+sizes and intermolecular interactions.
+
+Liquid-phase simulations are performed in the NPT ensemble, while
+isolated molecules are simulated in the NVT ensemble.
+
+The benchmark is available in two variants: one performing molecular
+dynamics simulations and one analysing precomputed simulation results.
+Both variants use the same analysis procedure and experimental
+reference data.
+
+Metrics
+-------
+
+The following thermodynamic properties are compared against experimental
+reference values:
+
+1. Liquid density
+2. Enthalpy of vaporisation
+3. Isothermal compressibility
+4. Isobaric thermal expansion coefficient
+
+The density is obtained from the average instantaneous density.
+The enthalpy of vaporisation is calculated from the difference between
+gas- and liquid-phase energies, including the pressure-volume
+contributions and assuming ideal-gas behaviour.
+
+The isothermal compressibility and thermal expansion coefficient are
+obtained from equilibrium fluctuations in the NPT ensemble.
+
+For each property, two metrics are reported:
+
+* Mean absolute error (MAE).
+* Mean absolute z error (MAZE), calculated by normalising each absolute
+  error by the corresponding standard error of the simulation estimate
+  before averaging over the systems.
+
+Statistical uncertainties are estimated using block analysis.
+
+Benchmark speed
+---------------
+
+Multi-day: molecular dynamics simulations can take more than one
+day per system. The precomputed variant requires no additional
+molecular dynamics simulations.
+
+Data availability
+-----------------
+
+Input structures and reference data:
+
+.. [Caleman2012] Carl Caleman, Paul J. van Maaren, Minyan Hong,
+   Jochen S. Hub, Luciano T. Costa, and David van der Spoel,
+   **Force Field Benchmark of Organic Liquids: Density,
+   Enthalpy of Vaporization, Heat Capacities, Surface Tension,
+   Isothermal Compressibility, Volumetric Expansion Coefficient,
+   and Dielectric Constant**.
+   Journal of Chemical Theory and Computation 8 (1), 61–74 (2012).
+   https://doi.org/10.1021/ct200731v
+
+Benchmark methodology and analysis:
+
+.. [smith2026transferable] Imogen Daisy Smith and Marcello Sega,
+   **Towards more accurate transferable machine-learned interatomic
+   potentials: chemistry-dependent errors in organic liquid
+   thermodynamics**. arXiv:2612.28723 [physics.chem-ph] (2026).
+   https://doi.org/10.48550/arXiv.2612.28723
+
 Polymer densities
 =================
 
@@ -176,6 +253,7 @@ Reference data:
 * Simm et al., SimPoly: Simulation of Polymers with Machine Learning Force
   Fields Derived from First Principles. arXiv:2510.13696 [physics.comp-ph]
 * Experimental
+
 
 
 Water density
