@@ -1,0 +1,36 @@
+implementers:
+  - name: "Alok Pandey"
+    github: "alok-108"
+
+contributors: []
+
+citations:
+  - key: "bosoni-2024-acwf"
+    role: reference_data
+    title: "How to verify the precision of density-functional-theory implementations via reproducible and universal workflows"
+    authors:
+      - "E. Bosoni"
+      - "G. Pizzi"
+      - "G.-M. Rignanese"
+    year: 2024
+    doi: "10.1038/s42254-023-00655-3"
+    url: null
+  - key: "acwf-verification-scripts"
+    role: reference_data
+    title: "ACWF verification scripts (input structures, all-electron reference data, DFT-code results and EOS analysis)"
+    authors:
+      - "AiiDA team"
+    year: null
+    doi: null
+    url: "https://github.com/aiidateam/acwf-verification-scripts"
+  - key: "loew-2025-pressure"
+    role: inspired_by
+    title: "Universal Machine Learning Potentials under Pressure"
+    authors:
+      - "A. Loew"
+      - "J. Schmidt"
+      - "S. Botti"
+      - "M. A. L. Marques"
+    year: 2025
+    doi: null
+    url: "https://arxiv.org/abs/2508.17792"

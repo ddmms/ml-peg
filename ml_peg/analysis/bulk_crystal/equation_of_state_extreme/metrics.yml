@@ -1,0 +1,34 @@
+# Metrics configuration for ddmms/ml-peg#1119 (0.70-1.30 V0 compression & tension EOS)
+metrics:
+  Compression P MAE (PBE):
+    good: 2.0
+    bad: 20.0
+    unit: "GPa"
+    tooltip: "Median absolute hydrostatic pressure error vs PBE DFT across compressed volumes (0.70-0.90 V0)"
+    level_of_theory: PBE
+  Compression P MAE (r2SCAN):
+    good: 2.0
+    bad: 20.0
+    unit: "GPa"
+    tooltip: "Median absolute hydrostatic pressure error vs r2SCAN DFT across compressed volumes (0.70-0.90 V0)"
+    level_of_theory: r²SCAN
+  Unphysical Turning Points:
+    good: 0.0
+    bad: 10.0
+    unit: "%"
+    tooltip: "Share of elemental solids where hydrostatic pressure decreases under further compression (dP/dV > 0)"
+    level_of_theory: Reference-free
+  Tensile Limit Error (PBE):
+    good: 0.5
+    bad: 5.0
+    unit: "GPa"
+    tooltip: "Median absolute error in the minimum (most negative) tensile pressure vs PBE DFT across 1.00-1.30 V0"
+    level_of_theory: PBE
+    weight: 0
+  Tensile Limit Error (r2SCAN):
+    good: 0.5
+    bad: 5.0
+    unit: "GPa"
+    tooltip: "Median absolute error in the minimum (most negative) tensile pressure vs r2SCAN DFT across 1.00-1.30 V0"
+    level_of_theory: r²SCAN
+    weight: 0
