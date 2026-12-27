@@ -77,6 +77,41 @@ def load_spectrum(model_name: str, mof: str) -> dict[str, Any] | None:
         return None
 
 
+def framework_distances() -> dict[str, list]:
+    """
+    Score every model's spectra against the reference, framework by framework.
+
+    Returns
+    -------
+    dict[str, list]
+        Mapping of model name to its per-framework distances in meV, ordered
+        to match ``FRAMEWORKS``.
+    """
+    results: dict[str, list] = {}
+    for model_name in MODELS:
+        distances = []
+        for mof in FRAMEWORKS:
+            reference = INS_REFERENCE[mof][REFERENCE_TYPE]
+            spectrum = load_spectrum(model_name, mof)
+            if spectrum is None:
+                distances.append(float("nan"))
+                continue
+            # A reference may declare the sub-range over which it is
+            # meaningful; otherwise the overlap of the two ranges is used.
+            declared = INS_REFERENCE[mof].get("window_meV")
+            distances.append(
+                wasserstein_spectrum_distance(
+                    reference["energy_meV"],
+                    reference["intensity"],
+                    spectrum["energy_meV"],
+                    spectrum["intensity"],
+                    window=tuple(declared) if declared else None,
+                )
+            )
+        results[model_name] = distances
+    return results
+
+
 @pytest.fixture
 @plot_violin(
     filename=OUT_PATH / "figure_ins_wasserstein.json",
@@ -96,29 +131,7 @@ def wasserstein_distances() -> dict[str, list]:
     """
     OUT_PATH.mkdir(parents=True, exist_ok=True)
 
-    results: dict[str, list] = {}
-    for model_name in MODELS:
-        distances = []
-        for mof in FRAMEWORKS:
-            reference = INS_REFERENCE[mof][REFERENCE_TYPE]
-            spectrum = load_spectrum(model_name, mof)
-            if spectrum is None:
-                distances.append(float("nan"))
-                continue
-            # A reference may declare the sub-range over which it is
-            # meaningful; otherwise the overlap of the two ranges is used.
-            declared = reference.get("window_meV")
-            distances.append(
-                wasserstein_spectrum_distance(
-                    reference["energy_meV"],
-                    reference["intensity"],
-                    spectrum["energy_meV"],
-                    spectrum["intensity"],
-                    window=tuple(declared) if declared else None,
-                )
-            )
-        results[model_name] = distances
-    return results
+    return framework_distances()
 
 
 @pytest.fixture

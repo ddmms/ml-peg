@@ -10,7 +10,6 @@ references were themselves fitted with.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 from warnings import warn
@@ -29,6 +28,7 @@ from ml_peg.calcs.porous_materials.mof_phonons.mof_phonon_utils import (
     get_data_dir,
     load_bulk_modulus_reference,
     volume_scales,
+    write_json,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -37,16 +37,19 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
-# Initial full relaxation, matching the phonon benchmark: LBFGS with the cell
-# free and no symmetry constraint.
-FMAX = 1e-8
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
+# Initial full relaxation: LBFGS with the cell free and no symmetry constraint.
+# Looser than the phonon benchmark, which needs near-zero residual forces.
+FMAX = 1e-3
 RELAX_STEPS = 1000
 
 # The volume scan grid itself lives in mof_phonon_utils so that it can be
 # imported without the model registry; see VOLUME_RANGE / N_VOLUMES there.
-# Internal relaxation at fixed cell. Looser than the initial relaxation: the
-# equation-of-state fit needs a smooth curve, not machine-precision forces.
-INNER_FMAX = 1e-6
+# Internal relaxation at fixed cell. The equation-of-state fit needs a smooth
+# curve, not machine-precision forces.
+INNER_FMAX = 1e-3
 INNER_STEPS = 500
 
 
@@ -88,7 +91,13 @@ def calc_mof_eos(mof: str, calc: Any, data_dir: Path, out_dir: Path) -> None:
     atoms.info.setdefault("charge", 0)
     atoms.info.setdefault("spin", 1)
     atoms.calc = calc
-    LBFGS(FrechetCellFilter(atoms), logfile=None).run(fmax=FMAX, steps=RELAX_STEPS)
+    opt = LBFGS(FrechetCellFilter(atoms), logfile=None)
+    initial_converged = bool(opt.run(fmax=FMAX, steps=RELAX_STEPS))
+    if not initial_converged:
+        print(
+            f"{mof}: initial cell relaxation hit the {RELAX_STEPS}-step cap before "
+            f"reaching {FMAX:.0e} eV/Ang; treat its bulk modulus with caution."
+        )
 
     reference_cell = atoms.cell.array.copy()
     reference_volume = float(atoms.get_volume())
@@ -130,6 +139,7 @@ def calc_mof_eos(mof: str, calc: Any, data_dir: Path, out_dir: Path) -> None:
     record = {
         "mof": mof,
         "n_atoms": len(atoms),
+        "initial_converged": initial_converged,
         "relaxed_volume_ang3": reference_volume,
         "volumes_ang3": volumes,
         "energies_eV": energies,
@@ -141,8 +151,7 @@ def calc_mof_eos(mof: str, calc: Any, data_dir: Path, out_dir: Path) -> None:
         "inner_fmax_reached_eV_ang": inner_fmax,
         "inner_converged": inner_converged,
     }
-    with open(out_dir / f"{mof}_eos.json", "w", encoding="utf8") as handle:
-        json.dump(record, handle, indent=4)
+    write_json(out_dir / f"{mof}_eos.json", record, indent=4)
 
 
 @pytest.fixture(scope="session")
@@ -160,6 +169,7 @@ def bulk_modulus_data() -> Path:
     return data_dir
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_mof_bulk_modulus(mlip: tuple[str, Any], bulk_modulus_data: Path) -> None:
     """

@@ -133,7 +133,7 @@ def test_heat_capacity_independent_of_cell_choice(argon_phonons) -> None:
             positions=atoms.positions,
         ),
         supercell_matrix=[[2, 0, 0], [0, 2, 0], [0, 0, 2]],
-        primitive_matrix=None,
+        primitive_matrix="P",
     )
     phonons.generate_displacements(distance=0.01, is_plusminus=True)
     forces = []
@@ -433,3 +433,27 @@ def test_declared_window_overlaps_the_reference_range() -> None:
                 f"{mof} {kind} spans {min(energy)}-{max(energy)} meV, "
                 f"outside its window {(low, high)}"
             )
+
+
+def test_ins_analysis_applies_the_declared_window(monkeypatch) -> None:
+    """The scorer must use the window declared on the framework entry."""
+    from ml_peg.analysis.porous_materials.mof_ins import analyse_mof_ins
+
+    energy = np.linspace(0.0, 500.0, 1001)
+    spectrum = {"energy_meV": energy, "intensity": np.ones_like(energy)}
+    entry = {"experiment": spectrum, "window_meV": [25.0, 60.0]}
+    windows = []
+
+    def record_window(*args, window=None) -> float:
+        windows.append(window)
+        return 0.0
+
+    monkeypatch.setattr(analyse_mof_ins, "INS_REFERENCE", {"X": entry})
+    monkeypatch.setattr(analyse_mof_ins, "FRAMEWORKS", ["X"])
+    monkeypatch.setattr(analyse_mof_ins, "MODELS", ["model"])
+    monkeypatch.setattr(analyse_mof_ins, "load_spectrum", lambda *_: spectrum)
+    monkeypatch.setattr(analyse_mof_ins, "wasserstein_spectrum_distance", record_window)
+
+    analyse_mof_ins.framework_distances()
+
+    assert windows == [(25.0, 60.0)]

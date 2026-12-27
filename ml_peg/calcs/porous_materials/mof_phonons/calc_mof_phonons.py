@@ -10,7 +10,6 @@ module once is therefore enough for both analyses.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -38,6 +37,7 @@ from ml_peg.calcs.porous_materials.mof_phonons.mof_phonon_utils import (
     heat_capacity_per_gram,
     imaginary_mode_percentage,
     resolve_ins_backend,
+    write_json,
 )
 from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
@@ -45,6 +45,9 @@ from ml_peg.models.get_models import load_models
 MODELS = load_models(current_models)
 
 OUT_PATH = OUTPUT_PATH
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 
 # Relaxation. A very tight force convergence is used deliberately: residual
 # forces in the starting structure show up as spurious imaginary modes in the
@@ -133,7 +136,9 @@ def _structure_complete(mof: str, out_dir: Path) -> bool:
     )
 
 
-def _relax(mof: str, calc: Any, data_dir: Path, out_dir: Path) -> Any:
+def _relax(
+    mof: str, calc: Any, data_dir: Path, out_dir: Path
+) -> tuple[Any, bool, float]:
     """
     Relax a framework tightly and write the relaxed structure.
 
@@ -155,19 +160,23 @@ def _relax(mof: str, calc: Any, data_dir: Path, out_dir: Path) -> Any:
 
     Returns
     -------
-    Any
-        Relaxed ASE atoms.
+    tuple[Any, bool, float]
+        Relaxed ASE atoms, whether ``FMAX`` was reached, and the final maximum
+        force in eV/Angstrom, including the cell.
     """
     atoms = ase.io.read(data_dir / "structures" / f"{mof}.cif")
     atoms.info.setdefault("charge", 0)
     atoms.info.setdefault("spin", 1)
     atoms.calc = calc
-    LBFGS(FrechetCellFilter(atoms), logfile=None).run(fmax=FMAX, steps=RELAX_STEPS)
+    filtered = FrechetCellFilter(atoms)
+    opt = LBFGS(filtered, logfile=None)
+    converged = bool(opt.run(fmax=FMAX, steps=RELAX_STEPS))
+    max_force = float(np.linalg.norm(filtered.get_forces(), axis=1).max())
 
     relaxed = atoms.copy()
     relaxed.calc = None
     ase.io.write(out_dir / f"{mof}.xyz", relaxed)
-    return atoms
+    return atoms, converged, max_force
 
 
 def calc_mof(mof: str, calc: Any, data_dir: Path, out_dir: Path, backend: str) -> None:
@@ -187,7 +196,7 @@ def calc_mof(mof: str, calc: Any, data_dir: Path, out_dir: Path, backend: str) -
     backend
         Name of the INS backend to use.
     """
-    atoms = _relax(mof, calc, data_dir, out_dir)
+    atoms, converged, max_force = _relax(mof, calc, data_dir, out_dir)
 
     supercell = diagonal_supercell_matrix(atoms, min_length=SUPERCELL_MIN_LENGTH)
     phonons = init_phonopy_from_ref(
@@ -220,9 +229,10 @@ def calc_mof(mof: str, calc: Any, data_dir: Path, out_dir: Path, backend: str) -
         "heat_capacity_temperature_K": REFERENCE_TEMPERATURE,
         "percent_imaginary_modes": percent_imaginary,
         "q_mesh": list(Q_MESH),
+        "relax_converged": converged,
+        "relax_fmax_reached_eV_ang": max_force,
     }
-    with open(out_dir / f"{mof}_phonon_summary.json", "w", encoding="utf8") as handle:
-        json.dump(summary, handle, indent=4)
+    write_json(out_dir / f"{mof}_phonon_summary.json", summary, indent=4)
 
     bins = ins_energy_bins()
     # The force-constant array for a MOF supercell is hundreds of MB, and the
@@ -242,10 +252,10 @@ def calc_mof(mof: str, calc: Any, data_dir: Path, out_dir: Path, backend: str) -
         "energy_meV": (0.5 * (bins[:-1] + bins[1:])).tolist(),
         "intensity": np.asarray(intensity, dtype=float).tolist(),
     }
-    with open(out_dir / f"{mof}_ins.json", "w", encoding="utf8") as handle:
-        json.dump(spectrum, handle)
+    write_json(out_dir / f"{mof}_ins.json", spectrum)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_mof_phonons(mlip: tuple[str, Any], mof_data: Path) -> None:
     """

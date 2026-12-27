@@ -1,3 +1,7 @@
 title: Porous Materials
 description: MOFs, zeolites, COFs
 weight: 1
+benchmark_weights:
+  mof_bulk_modulus: 0
+  mof_heat_capacity: 0
+  mof_ins: 0

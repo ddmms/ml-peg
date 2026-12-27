@@ -99,6 +99,25 @@ def get_structure_names(data_dir: Path) -> list[str]:
     return sorted(path.stem for path in (data_dir / "structures").glob("*.cif"))
 
 
+def write_json(path: Path, record: dict[str, Any], **kwargs: Any) -> None:
+    """
+    Write a JSON file atomically, so an interrupted run leaves no partial output.
+
+    Parameters
+    ----------
+    path
+        File to write.
+    record
+        Contents to serialise.
+    **kwargs
+        Keyword arguments passed to ``json.dump``.
+    """
+    temporary = path.with_name(f"{path.name}.tmp")
+    with open(temporary, "w", encoding="utf8") as handle:
+        json.dump(record, handle, **kwargs)
+    temporary.replace(path)
+
+
 def copy_reference_data(data_dir: Path) -> None:
     """
     Copy the reference files next to the calculation outputs.
