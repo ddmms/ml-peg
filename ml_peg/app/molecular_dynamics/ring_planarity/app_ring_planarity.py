@@ -43,7 +43,7 @@ def get_app() -> RingPlanarityApp:
     """
     return RingPlanarityApp(
         name="Ring Planarity",
-        framework_ids="mlip_audit",
+        test_suite_ids="mlip_audit",
         description=(
             "Performance in maintaining planar aromatic rings during molecular "
             "dynamics of small organic molecules. Reference geometries are taken "

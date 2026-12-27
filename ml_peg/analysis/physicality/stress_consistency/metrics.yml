@@ -1,0 +1,13 @@
+metrics:
+  Stress-energy deviation:
+    good: 0.0
+    bad: 0.01
+    unit: null
+    tooltip: "Relative difference between the predicted stress and the stress rebuilt from central differences of the energy under the six Voigt strains, averaged over 6 strained boxes of liquid water; 0 when the stress is the strain derivative of the energy"
+    level_of_theory: Reference-free
+  Strain-strain asymmetry:
+    good: 0.0
+    bad: 0.01
+    unit: null
+    tooltip: "Relative antisymmetric part of the strain-strain second-derivative block built from the stress response to the six Voigt strains, averaged over 6 strained boxes of liquid water; 0 when the stress is the gradient of some energy"
+    level_of_theory: Reference-free

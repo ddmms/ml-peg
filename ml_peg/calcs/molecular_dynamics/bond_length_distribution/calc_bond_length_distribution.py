@@ -31,9 +31,13 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 
-@pytest.mark.very_slow
+
+@pytest.mark.slow
 @pytest.mark.parametrize("mlip", MODELS.items())
+@pytest.mark.test_suite("mlip_audit")
 def test_bond_length_distribution(mlip: tuple[str, Any]) -> None:
     """
     Benchmark covalent bond length deviations during MD.
@@ -52,12 +56,12 @@ def test_bond_length_distribution(mlip: tuple[str, Any]) -> None:
         filename="bond_length_distribution.zip",
     )
 
-    dataset_dir = OUT_PATH / MlPegBondLengthDistributionBenchmark.name
+    benchmark_name = MlPegBondLengthDistributionBenchmark.name
+
+    dataset_dir = OUT_PATH / benchmark_name
     dataset_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy(
-        data_input_dir
-        / MlPegBondLengthDistributionBenchmark.name
-        / BOND_LENGTH_DISTRIBUTION_DATASET_FILENAME,
+        data_input_dir / benchmark_name / BOND_LENGTH_DISTRIBUTION_DATASET_FILENAME,
         dataset_dir,
     )
 

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-import shutil
 
 from ase.io import read
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -21,7 +21,7 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-DISPERSION_NAME_MAP = build_dispersion_name_map(MODELS)
+DISPERSION_NAME_MAP = build_dispersion_name_map()
 CALC_PATH = CALCS_ROOT / "molecular" / "Wiggle150" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "molecular" / "Wiggle150"
 
@@ -61,8 +61,8 @@ INFO = get_struct_info(
 @plot_parity(
     filename=OUT_PATH / "figure_relative_energies.json",
     title="Wiggle150 Relative Energies",
-    x_label="Predicted relative energy / kcal/mol",
-    y_label="Reference relative energy / kcal/mol",
+    x_label="Reference relative energy / kcal/mol",
+    y_label="Predicted relative energy / kcal/mol",
     hoverdata={
         "Structure": INFO["structure"],
         "Molecule": INFO["molecule"],
@@ -80,36 +80,24 @@ def relative_energies() -> dict[str, list[float]]:
     OUT_PATH.mkdir(parents=True, exist_ok=True)
 
     results: dict[str, list[float]] = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
-        model_dir = CALC_PATH / model_name
-        if not model_dir.exists():
-            results[model_name] = []
-            continue
+    # References come from the same calculation as the conformer order
+    ref_dir = reference_path(CALC_PATH)
+    filenames = [path.name for path in _sorted_xyz_files(ref_dir)]
+    for filename in filenames:
+        results["ref"].append(read(ref_dir / filename).info["relative_energy_ref_kcal"])
 
-        xyz_files = _sorted_xyz_files(model_dir)
-        if not xyz_files:
-            results[model_name] = []
-            continue
+    for model_name in completed_models(CALC_PATH, MODELS):
+        for filename in filenames:
+            xyz_file = CALC_PATH / model_name / filename
 
-        model_predictions: list[float] = []
+            # Placeholders keep predictions aligned with their references
+            if not xyz_file.exists():
+                results[model_name].append(float("nan"))
+                continue
 
-        for xyz_file in xyz_files:
             atoms = read(xyz_file)
-            model_predictions.append(atoms.info["relative_energy_pred_kcal"])
-
-            if not ref_stored:
-                results["ref"].append(atoms.info["relative_energy_ref_kcal"])
-
-            dest_dir = OUT_PATH / model_name
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy(xyz_file, dest_dir / xyz_file.name)
-
-        results[model_name] = model_predictions
-
-        if not ref_stored and results["ref"]:
-            ref_stored = True
+            results[model_name].append(atoms.info["relative_energy_pred_kcal"])
 
     return results
 
@@ -167,7 +155,7 @@ def metrics(wiggle150_mae: dict[str, float]) -> dict[str, dict]:
     }
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead", "aceff")
 def test_wiggle150(metrics: dict[str, dict]) -> None:
     """
     Run Wiggle150 analysis.

@@ -1,8 +1,8 @@
 """
 Calculate the MPCONF196 dataset of biomolecule conformers.
 
-J. Comput. Chem. 2024, 45(7), 419.
-https://doi.org/10.1002/jcc.27248.
+J. Chem. Theory Comput. 2018, 14(3), 1254–1266.
+https://doi.org/10.1021/acs.jctc.7b01074.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ MODELS = load_models(current_models)
 KCAL_TO_EV = units.kcal / units.mol
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 
 MOLECULES = [
     "FGG",
@@ -93,7 +96,8 @@ def get_ref_energies(data_path: Path) -> dict[str, float]:
     return ref_energies
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
+@pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_mpconf196(mlip: tuple[str, Any]) -> None:
     """

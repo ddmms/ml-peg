@@ -58,6 +58,9 @@ def get_rdf_results(
 
     for salt in IRON_SALTS:
         rdf_file = model_calc_path / f"O-Fe_{salt}_{model}.rdf"
+        if not rdf_file.exists():
+            results[salt] = None, None
+            continue
 
         fe_o_rdf = np.loadtxt(rdf_file)
         r = fe_o_rdf[:, 0]
@@ -123,6 +126,9 @@ def get_oxidation_states_passfail() -> dict[str, dict]:
         results = get_rdf_results(model)
         plot_rdfs(model, results)
 
+        if results[IRON_SALTS[0]][0] is None or results[IRON_SALTS[1]][0] is None:
+            continue
+
         fe2_r = results[IRON_SALTS[0]][0]
         fe2_g_r = results[IRON_SALTS[0]][1]
         norm_fe2_g_r = fe2_g_r / np.sum(fe2_g_r)
@@ -178,7 +184,7 @@ def oxidation_states_passfail_metrics(
     return get_oxidation_states_passfail
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_oxidation_states_passfail_metrics(
     oxidation_states_passfail_metrics: dict[str, dict],
 ) -> None:

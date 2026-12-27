@@ -20,6 +20,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 EPS = 1e-3  # finite-difference step size, Angstrom
 
 # Ten diverse, low-cost structures: varied bond orders, elements and
@@ -97,6 +100,7 @@ def perturbed_structures(calc, struct: Atoms, eps: float = EPS) -> list[Atoms]:
     return frames
 
 
+@pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_jacobian_symmetry(mlip: tuple[str, Any]) -> None:
     """

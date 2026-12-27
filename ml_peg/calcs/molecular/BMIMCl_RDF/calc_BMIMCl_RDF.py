@@ -29,6 +29,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # MD parameters
 # Density from https://pubs.acs.org/doi/full/10.1021/acs.jced.7b00654 at 353.15 K
 TEMPERATURE = 353.15
@@ -39,6 +42,7 @@ N_ION_PAIRS = 10
 DENSITY = 1052  # kg/m³ at 353.15 K
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_bmimcl_md(mlip: tuple[str, Any]) -> None:
     """

@@ -22,6 +22,9 @@ MODELS = load_models(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 def _set_neutral_singlet_info(struct: Atoms) -> None:
     """
@@ -77,6 +80,7 @@ def _miller_indices(value: Any) -> list[int]:
     return [int(index) for index in value]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_cleavage_energy(mlip: tuple[str, Any]) -> None:
     """

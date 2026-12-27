@@ -176,8 +176,8 @@ def get_surface_energy(
 @plot_parity(
     filename=OUT_PATH / "slab_energies.json",
     title="Metal Slab Energies",
-    x_label="Predicted Surface Energy / meV/Å²",
-    y_label="Reference Surface Energy / meV/Å²",
+    x_label="Reference Surface Energy / meV/Å²",
+    y_label="Predicted Surface Energy / meV/Å²",
     hoverdata={
         "System": SYSTEMS,
     },

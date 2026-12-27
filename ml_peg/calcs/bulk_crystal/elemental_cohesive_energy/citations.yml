@@ -1,0 +1,11 @@
+implementers:
+  - name: "William Deng"
+    github: "Quantumplations"
+
+contributors: []
+
+citations:
+  # PBE and 0 K experimental cohesive energies, supplementary tables VI and VII.
+  - bibtex_key: zhang2018cohesive
+    role: reference_data
+    detail: PBE and experiment

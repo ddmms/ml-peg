@@ -38,6 +38,9 @@ from ml_peg.models.get_models import get_model_names, load_models
 MODEL_NAMES = get_model_names(current_models)
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 DFT_REF_PATH = OUT_PATH / "DFT"
 
 FMAX = 0.005
@@ -191,8 +194,8 @@ def _ref_complete(mp_id: str, out_dir: Path) -> bool:
     )
 
 
-@pytest.mark.framework("mace-multihead")
-@pytest.mark.slow
+@pytest.mark.test_suite("mace-multihead")
+@pytest.mark.medium
 def test_phonons_ref(alex_phonon_inputs: tuple[Path, list[str]]) -> None:
     """
     Generate DFT reference outputs from ALEX pre-computed force constants.
@@ -422,8 +425,8 @@ def _calc_model_mp_id(
     return mp_id, success, log.getvalue()
 
 
-@pytest.mark.framework("mace-multihead")
-@pytest.mark.very_slow
+@pytest.mark.test_suite("mace-multihead")
+@pytest.mark.slow
 @pytest.mark.parametrize("model_name", MODEL_NAMES)
 def test_phonons(
     model_name: str,
@@ -474,7 +477,10 @@ def test_phonons(
         for mp_id, success, log_text in results:
             _append_model_log(log_path, mp_id, success, log_text)
             if not success:
-                if "cuda out of memory" in log_text.lower():
+                # Compiled (AOTInductor) models print errors such as running out of
+                # memory from C++, so Python only sees that the API call failed
+                text = log_text.lower()
+                if "cuda out of memory" in text or "api call failed" in text:
                     oom_mp_ids.append(mp_id)
                 else:
                     failed_mp_ids.append(mp_id)

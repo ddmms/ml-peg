@@ -1,7 +1,7 @@
 """
 Analyse Criegee22 reaction barrier benchmark.
 
-10.1021/acs.jpca.8b09349
+10.1002/jcc.26106
 """
 
 from __future__ import annotations
@@ -9,10 +9,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ase import units
-from ase.io import read, write
+from ase.io import read
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
     get_struct_info,
@@ -25,7 +26,7 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 MODELS = load_models(current_models)
-DISPERSION_NAME_MAP = build_dispersion_name_map(MODELS)
+DISPERSION_NAME_MAP = build_dispersion_name_map()
 
 EV_TO_KCAL = units.mol / units.kcal
 CALC_PATH = CALCS_ROOT / "molecular_reactions" / "Criegee22" / "outputs"
@@ -40,7 +41,7 @@ INFO = get_struct_info(
     calc_path=CALC_PATH,
     include_filenames=True,
     write_info=True,
-    write_structs=False,
+    write_structs=True,
     out_path=OUT_PATH,
 )
 
@@ -49,8 +50,8 @@ INFO = get_struct_info(
 @plot_parity(
     filename=OUT_PATH / "figure_criegee22_barriers.json",
     title="Reaction barriers",
-    x_label="Predicted barrier / kcal/mol",
-    y_label="Reference barrier / kcal/mol",
+    x_label="Reference barrier / kcal/mol",
+    y_label="Predicted barrier / kcal/mol",
     hoverdata={
         "Labels": INFO["filenames"],
     },
@@ -65,27 +66,30 @@ def barrier_heights() -> dict[str, list]:
         Dictionary of all reference and predicted barrier heights.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
+    # References come from the same calculation as the labels
+    ref_dir = reference_path(CALC_PATH)
+    for label in INFO["filenames"]:
+        structs = read(ref_dir / f"{label}.xyz", index=":")
+        results["ref"].append(
+            (structs[1].info["ref_energy"] - structs[0].info["ref_energy"]) * EV_TO_KCAL
+        )
+
+    for model_name in completed_models(CALC_PATH, MODELS):
+        model_dir = CALC_PATH / model_name
+
         for label in INFO["filenames"]:
-            structs = read(CALC_PATH / model_name / f"{label}.xyz", index=":")
+            struct_path = model_dir / f"{label}.xyz"
+            if not struct_path.exists():
+                results[model_name].append(float("nan"))
+                continue
 
+            structs = read(struct_path, index=":")
             results[model_name].append(
                 (structs[1].info["model_energy"] - structs[0].info["model_energy"])
                 * EV_TO_KCAL
             )
-            if not ref_stored:
-                results["ref"].append(
-                    (structs[1].info["ref_energy"] - structs[0].info["ref_energy"])
-                    * EV_TO_KCAL
-                )
 
-            # Write structures for app
-            structs_dir = OUT_PATH / model_name
-            structs_dir.mkdir(parents=True, exist_ok=True)
-            write(structs_dir / f"{label}_rct.xyz", structs)
-        ref_stored = True
     return results
 
 
@@ -134,7 +138,7 @@ def metrics(get_mae: dict[str, float]) -> dict[str, dict]:
     return {"MAE": get_mae}
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_criegee22_barriers(metrics: dict[str, dict]) -> None:
     """
     Run Criegee22 barriers test.

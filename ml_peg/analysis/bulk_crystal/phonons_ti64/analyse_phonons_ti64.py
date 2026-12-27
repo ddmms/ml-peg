@@ -41,16 +41,6 @@ METRIC_ID_TO_LABEL: dict[str, str] = {
     FREE_ENERGY_2000K_METRIC_ID: "ΔF (2000 K) mean",
 }
 
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    include_filenames=True,
-    write_info=True,
-    write_structs=False,
-    out_path=OUT_PATH,
-    model_name="DFT",
-)
-
 
 def _load_pickle(path: Path) -> Any | None:
     """
@@ -403,20 +393,20 @@ def metrics(
 @pytest.fixture
 @cell_to_scatter(
     filename=SCATTER_FILENAME,
-    x_label="Predicted ω_avg (THz)",
-    y_label="PBE ω_avg (THz)",
+    x_label="PBE ω_avg (THz)",
+    y_label="Predicted ω_avg (THz)",
     metric_axis_labels={
         OMEGA_MAX_METRIC_ID: (
-            "Predicted ω_max (THz)",
             "PBE ω_max (THz)",
+            "Predicted ω_max (THz)",
         ),
         FREE_ENERGY_0K_METRIC_ID: (
-            "Predicted F at 0 K (eV/atom)",
             "PBE F at 0 K (eV/atom)",
+            "Predicted F at 0 K (eV/atom)",
         ),
         FREE_ENERGY_2000K_METRIC_ID: (
-            "Predicted F at 2000 K (eV/atom)",
             "PBE F at 2000 K (eV/atom)",
+            "Predicted F at 2000 K (eV/atom)",
         ),
     },
 )
@@ -482,3 +472,12 @@ def test_phonons_ti64_analysis(
     table_path = OUT_PATH / "phonons_ti64_metrics_table.json"
     assert table_path.exists()
     assert SCATTER_FILENAME.exists()
+    get_struct_info(
+        calc_path=CALC_PATH,
+        glob_pattern="*.xyz",
+        include_filenames=True,
+        write_info=True,
+        write_structs=False,
+        out_path=OUT_PATH,
+        model_name="DFT",
+    )

@@ -18,6 +18,7 @@ from sklearn.metrics import f1_score
 from tqdm import tqdm
 
 from ml_peg.analysis.utils.decorators import build_table, cell_to_scatter
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -50,16 +51,6 @@ BZ_COLUMN = "Avg BZ MAE"
 STABILITY_COLUMN = "Stability F1"
 STABILITY_THRESHOLD = -0.05 * THZ_TO_K
 T_300K_INDEX = 3  # Index for 300K in thermal properties (0, 75, 150, 300, 600)
-
-INFO = get_struct_info(
-    calc_path=CALC_PATH,
-    glob_pattern="*.xyz",
-    sort_key=lambda x: int(x.stem.split("-")[1]),
-    write_info=True,
-    write_structs=False,
-    out_path=OUT_PATH,
-    model_name="DFT",
-)
 
 
 def _load_band_structure(file_path: Path) -> dict[str, Any] | None:
@@ -309,7 +300,9 @@ def phonon_stats() -> dict[str, dict[str, Any]]:
 
     stats: dict[str, dict[str, Any]] = {}
 
-    for model_name in tqdm(MODELS, desc="Processing models"):
+    for model_name in tqdm(
+        completed_models(CALC_PATH, MODELS), desc="Processing models"
+    ):
         print(f"\n Processing model: {model_name}")
         model_dir = CALC_PATH / model_name
 
@@ -623,8 +616,8 @@ def metrics(
 @pytest.fixture
 @cell_to_scatter(
     filename=SCATTER_FILENAME,
-    x_label="Predicted",
-    y_label="Reference",
+    x_label="Reference",
+    y_label="Predicted",
 )
 def interactive_dataset(phonon_stats: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """
@@ -665,7 +658,7 @@ def interactive_dataset(phonon_stats: dict[str, dict[str, Any]]) -> dict[str, An
     return dataset
 
 
-@pytest.mark.framework("mace-multihead")
+@pytest.mark.test_suite("mace-multihead")
 def test_phonons(metrics, interactive_dataset) -> None:
     """
     Exercise the phonon fixtures to ensure they build without errors.
@@ -677,4 +670,12 @@ def test_phonons(metrics, interactive_dataset) -> None:
     interactive_dataset
         Scatter metadata produced by the ``interactive_dataset`` fixture.
     """
-    return
+    get_struct_info(
+        calc_path=CALC_PATH,
+        glob_pattern="*.xyz",
+        sort_key=lambda x: int(x.stem.split("-")[1]),
+        write_info=True,
+        write_structs=False,
+        out_path=OUT_PATH,
+        model_name="DFT",
+    )

@@ -20,6 +20,9 @@ MODELS = load_models(current_models)
 DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 
 @pytest.fixture(scope="module")
 def relaxed_structs() -> dict[str, Atoms]:
@@ -61,7 +64,7 @@ def relaxed_structs() -> dict[str, Atoms]:
     return relaxed_structs
 
 
-@pytest.mark.slow
+@pytest.mark.fast
 @pytest.mark.parametrize("model_name", MODELS)
 def test_li_diffusion_b(relaxed_structs: dict[str, Atoms], model_name: str) -> None:
     """
@@ -108,7 +111,7 @@ def test_li_diffusion_b(relaxed_structs: dict[str, Atoms], model_name: str) -> N
             print(np.nan, np.nan, np.nan, file=out)
 
 
-@pytest.mark.slow
+@pytest.mark.fast
 @pytest.mark.parametrize("model_name", MODELS)
 def test_li_diffusion_c(relaxed_structs: dict[str, Atoms], model_name: str) -> None:
     """

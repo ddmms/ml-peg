@@ -143,7 +143,7 @@ def test_very_slow():
 """
 
 
-FRAMEWORK_TESTS = """
+TEST_SUITE_TESTS = """
 import pytest
 
 
@@ -151,12 +151,12 @@ def test_unmarked():
     pass
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_polar():
     pass
 
 
-@pytest.mark.framework("mlip_arena")
+@pytest.mark.test_suite("mlip_arena")
 def test_arena():
     pass
 """
@@ -361,15 +361,15 @@ def test_models_file_default(tmp_path):
     "options, selected",
     (
         ((), ("test_unmarked", "test_polar", "test_arena")),
-        (("--framework", "mace-polar-1"), ("test_polar",)),
-        (("--framework", "mace-polar-1,mlip_arena"), ("test_polar", "test_arena")),
+        (("--test-suite", "mace-polar-1"), ("test_polar",)),
+        (("--test-suite", "mace-polar-1,mlip_arena"), ("test_polar", "test_arena")),
         # Whitespace and empty entries in the list are ignored
-        (("--framework", " mlip_arena, "), ("test_arena",)),
+        (("--test-suite", " mlip_arena, "), ("test_arena",)),
     ),
 )
-def test_framework_option(tmp_path, options, selected):
+def test_suite_option(tmp_path, options, selected):
     """
-    Test --framework only runs tests marked with the requested framework(s).
+    Test --test-suite only runs tests marked with the requested test suite(s).
 
     Parameters
     ----------
@@ -380,7 +380,7 @@ def test_framework_option(tmp_path, options, selected):
     selected
         Tests expected to be selected. All other tests must be deselected.
     """
-    result = run_pytest(tmp_path, FRAMEWORK_TESTS, *options)
+    result = run_pytest(tmp_path, TEST_SUITE_TESTS, *options)
 
     assert outcomes(result) == dict.fromkeys(selected, "PASSED")
     deselected = 3 - len(selected)
@@ -391,9 +391,15 @@ def test_framework_option(tmp_path, options, selected):
 @pytest.mark.parametrize(
     "cli_options, expected, unexpected",
     (
-        ((), ("--run-slow", "--run-mock"), ("--run-very-slow", "--mock-only")),
+        (
+            (),
+            ("--run-mock",),
+            ("--run-slow", "--run-very-slow", "--run-multi-day", "--mock-only"),
+        ),
+        (("--run-slow",), ("--run-slow",), ()),
         (("--no-run-slow",), (), ("--run-slow",)),
         (("--run-very-slow",), ("--run-very-slow",), ()),
+        (("--run-multi-day",), ("--run-multi-day",), ()),
         (("--no-run-mock",), (), ("--run-mock",)),
         (("--mock-only",), ("--run-mock", "--mock-only"), ()),
     ),
@@ -421,6 +427,14 @@ def test_calc_cli_mock_and_slow(pytest_args, cli_options, expected, unexpected):
         assert option not in pytest_args
 
 
+@pytest.mark.parametrize("backend", ["torch-dftd", "nvalchemi"])
+def test_calc_d3_backend(pytest_args, backend):
+    """The calculation CLI forwards only supported D3 backends."""
+    run_calc_cli("--d3-backend", backend)
+    assert pytest_args[pytest_args.index("--d3-backend") + 1] == backend
+    assert runner.invoke(app, ["calc", "--d3-backend", "typo"]).exit_code == 2
+
+
 @pytest.mark.parametrize("command", ("calc", "analyse"))
 def test_cli_model_options(pytest_args, command, tmp_path):
     """
@@ -445,7 +459,7 @@ def test_cli_model_options(pytest_args, command, tmp_path):
             "mace-mp-0a,mace-mpa-0",
             "--models-file",
             str(models_file),
-            "--framework",
+            "--test-suite",
             "mace-polar-1",
         ],
     )
@@ -453,7 +467,7 @@ def test_cli_model_options(pytest_args, command, tmp_path):
 
     assert pytest_args[pytest_args.index("--models") + 1] == "mace-mp-0a,mace-mpa-0"
     assert pytest_args[pytest_args.index("--models-file") + 1] == str(models_file)
-    assert pytest_args[pytest_args.index("--framework") + 1] == "mace-polar-1"
+    assert pytest_args[pytest_args.index("--test-suite") + 1] == "mace-polar-1"
 
 
 @pytest.mark.parametrize("command", ("calc", "analyse"))
@@ -471,7 +485,7 @@ def test_cli_model_option_defaults(pytest_args, command):
     result = runner.invoke(app, [command])
     assert result.exit_code == 0, result.output
 
-    for option in ("--models", "--models-file", "--framework"):
+    for option in ("--models", "--models-file", "--test-suite"):
         assert option not in pytest_args
 
 
@@ -488,3 +502,70 @@ def test_analyse_cli_no_calc_options(pytest_args):
 
     for option in ("--run-slow", "--run-very-slow", "--run-mock", "--mock-only"):
         assert option not in pytest_args
+
+
+@pytest.mark.parametrize(
+    "body, expected_hint",
+    [
+        ("import mlpeg_missing_test_dependency\n", True),
+        (
+            "def test_d3():\n"
+            "    raise ModuleNotFoundError(\"No module named 'torch_dftd'\")\n",
+            True,
+        ),
+        (
+            "import pytest\n"
+            "@pytest.fixture\n"
+            "def dependency():\n"
+            "    import mlpeg_missing_test_dependency\n"
+            "def test_setup(dependency):\n"
+            "    pass\n",
+            True,
+        ),
+        (
+            "def test_import():\n    import mlpeg_missing_test_dependency\n",
+            True,
+        ),
+        (
+            "def test_version():\n"
+            "    raise ImportError('cannot import name incompatible_api')\n",
+            True,
+        ),
+        (
+            "def test_assertion():\n"
+            "    assert False, 'ModuleNotFoundError: is just assertion text'\n",
+            False,
+        ),
+        (
+            "import pytest\n"
+            "def test_optional():\n"
+            "    pytest.importorskip('mlpeg_missing_test_dependency')\n",
+            False,
+        ),
+        ("def test_pass():\n    pass\n", False),
+    ],
+)
+def test_import_failure_environment_hint(tmp_path, body, expected_hint):
+    """
+    Show environment hints for real import failures, including collection errors.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    body
+        Source of the temporary tests.
+    expected_hint
+        Whether the failure should trigger environment diagnostics.
+    """
+    result = run_pytest(tmp_path, body)
+
+    assert ("ML-PEG environment hint" in result.stdout) == expected_hint
+    if expected_hint:
+        assert result.returncode != 0
+        assert result.stdout.count("ML-PEG environment hint") == 1
+        assert f"Python: {sys.executable}" in result.stdout
+        assert "Import failed. Install dependencies for your model:" in result.stdout
+        assert "uv sync --extra <model-extra>" in result.stdout
+        assert "uv sync --extra <model-extra> --extra d3" in result.stdout
+        assert "ImportError" in result.stdout or "ModuleNotFoundError" in result.stdout

@@ -5,10 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ase import units
-from ase.io import read, write
+from ase.io import read
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -29,7 +30,7 @@ EV_TO_KCAL = units.mol / units.kcal
 INFO = get_struct_info(
     calc_path=CALC_PATH,
     write_info=True,
-    write_structs=False,
+    write_structs=True,
     include_filenames=True,
     out_path=OUT_PATH,
 )
@@ -63,8 +64,8 @@ def build_hoverdata() -> dict[str, list[str]]:
 @plot_parity(
     filename=OUT_PATH / "figure_isomer_complexes.json",
     title="Lanthanide isomer relative energies",
-    x_label="Model Delta E (kcal/mol)",
-    y_label="r2SCAN-3c Delta E (kcal/mol)",
+    x_label="r2SCAN-3c Delta E (kcal/mol)",
+    y_label="Model Delta E (kcal/mol)",
     hoverdata=build_hoverdata(),
 )
 def isomer_relative_energies() -> dict[str, list]:
@@ -77,43 +78,32 @@ def isomer_relative_energies() -> dict[str, list]:
         Reference and per-model relative energies.
     """
     results = {"ref": []} | {mlip: [] for mlip in MODELS}
-    ref_stored = False
 
-    for model_name in MODELS:
+    # References come from the same calculation as the isomer labels
+    ref_dir = reference_path(CALC_PATH)
+    for system, isomers in LABELS.items():
+        energies = [
+            read(ref_dir / f"{system}_{isomer}.xyz").info.get("ref_energy") * EV_TO_KCAL
+            for isomer in isomers
+        ]
+        results["ref"].extend(energy - min(energies) for energy in energies)
+
+    for model_name in completed_models(CALC_PATH, MODELS):
         model_dir = CALC_PATH / model_name
-        if not model_dir.exists():
-            # Model directory doesn't exist, fill with None
-            total = sum(len(v) for v in LABELS.values())
-            results[model_name] = [None] * total
-            continue
 
-        structs_dir = OUT_PATH / model_name
-        structs_dir.mkdir(parents=True, exist_ok=True)
+        for system, isomers in LABELS.items():
+            paths = [model_dir / f"{system}_{isomer}.xyz" for isomer in isomers]
 
-        for system in LABELS:
-            pred_energies = []
-            ref_energies = []
-            for isomer in LABELS[system]:
-                xyz_path = model_dir / f"{system}_{isomer}.xyz"
-                atoms = read(xyz_path)
+            # Energies are relative within a system, so one missing isomer
+            # leaves the rest of that system with nothing to measure against
+            if not all(path.exists() for path in paths):
+                results[model_name].extend([float("nan")] * len(isomers))
+                continue
 
-                pred_energies.append(atoms.info.get("model_energy") * EV_TO_KCAL)
-                ref_energies.append(atoms.info.get("ref_energy") * EV_TO_KCAL)
-
-                # Copy structure to app directory
-                write(structs_dir / f"{system}_{isomer}.xyz", atoms)
-
-            # Compute relative energies
-            min_pred_energy = min(pred_energies)
-            pred_energies = [energy - min_pred_energy for energy in pred_energies]
-            results[model_name].extend(pred_energies)
-
-            if not ref_stored:
-                min_ref_energy = min(ref_energies)
-                ref_energies = [energy - min_ref_energy for energy in ref_energies]
-                results["ref"].extend(ref_energies)
-
-        ref_stored = True
+            energies = [
+                read(path).info.get("model_energy") * EV_TO_KCAL for path in paths
+            ]
+            results[model_name].extend(energy - min(energies) for energy in energies)
 
     return results
 
@@ -134,11 +124,18 @@ def isomer_complex_errors(isomer_relative_energies) -> dict[str, float | None]:
         Dictionary of predicted relative energy errors for all models.
     """
     results: dict[str, float | None] = {}
+    refs = isomer_relative_energies["ref"]
     for model_name in MODELS:
         preds = isomer_relative_energies.get(model_name, [])
+
+        # Reference energies come from the models, so are missing if none ran
+        if len(refs) != len(preds):
+            results[model_name] = None
+            continue
+
         pairs = [
             (ref, pred)
-            for ref, pred in zip(isomer_relative_energies["ref"], preds, strict=True)
+            for ref, pred in zip(refs, preds, strict=True)
             if pred is not None
         ]
         if not pairs:
@@ -173,7 +170,7 @@ def metrics(isomer_complex_errors: dict[str, float | None]) -> dict[str, dict]:
     return {"MAE": isomer_complex_errors}
 
 
-@pytest.mark.framework("mace-polar-1")
+@pytest.mark.test_suite("mace-polar-1")
 def test_isomer_complexes(metrics: dict[str, dict]) -> None:
     """
     Run lanthanide isomer complexes benchmark analysis.

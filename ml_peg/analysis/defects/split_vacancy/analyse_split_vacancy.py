@@ -13,6 +13,7 @@ from scipy.stats import spearmanr
 from tqdm.auto import tqdm
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity, plot_violin
+from ml_peg.analysis.utils.run_log import completed_models
 from ml_peg.analysis.utils.utils import load_metrics_config, mae, write_struct_info
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -25,9 +26,6 @@ CALC_PATH = CALCS_ROOT / "defects" / "split_vacancy" / "outputs"
 CALC_PATH_PBESOL = CALC_PATH / "pbesol"  # oxides
 CALC_PATH_PBE = CALC_PATH / "pbe"  # nitrides
 OUT_PATH = APP_ROOT / "data" / "defects" / "split_vacancy"
-
-print(f"Copying xyz files from {CALC_PATH} to {OUT_PATH} for flask app.")
-shutil.copytree(CALC_PATH, OUT_PATH, dirs_exist_ok=True)
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
@@ -57,6 +55,12 @@ def iter_mock_pairs(
         normal- and split-vacancy xyz files.
     """
     mock_dir = functional_path / "mock"
+    if not mock_dir.exists():
+        pytest.skip(
+            f"{mock_dir} does not exist. Please run mock calculation.",
+            allow_module_level=True,
+        )
+
     for material_dir in sorted(mock_dir.iterdir()):
         if not material_dir.is_dir():
             continue
@@ -210,6 +214,10 @@ def build_results(
     # over the full dataset, so every model (and the hoverdata) aligns with it,
     # and models that weren't run (or are missing a pair) report NaN.
     mock_dir = functional_path / "mock"
+
+    # A model that did not finish would otherwise be scored on the pairs it did
+    ran = completed_models(functional_path, MODELS, log_path=CALC_PATH)
+
     for _, _, _, mock_nv_path, mock_sv_path in tqdm(
         list(iter_mock_pairs(functional_path))
     ):
@@ -225,7 +233,7 @@ def build_results(
         )
 
         rel_path = mock_nv_path.parent.relative_to(mock_dir)
-        for model_name in MODELS:
+        for model_name in ran:
             model_cation_dir = functional_path / model_name / rel_path
             nv_xyz_path = model_cation_dir / "normal_vacancy.xyz"
             sv_xyz_path = model_cation_dir / "split_vacancy.xyz"
@@ -336,8 +344,8 @@ def build_results_pbe():
 @plot_parity(
     filename=OUT_PATH / "figure_formation_energies_pbesol.json",
     title="Split vacancy (Oxides, PBEsol)",
-    x_label="Predicted Split Vacancy Formation Energy / eV",
-    y_label="DFT Split Vacancy Formation Energy / eV",
+    x_label="DFT Split Vacancy Formation Energy / eV",
+    y_label="Predicted Split Vacancy Formation Energy / eV",
     hoverdata=FORMATION_HOVERDATA_PBESOL,
 )
 def formation_energies_pbesol(build_results_pbesol) -> dict[str, list]:
@@ -362,8 +370,8 @@ def formation_energies_pbesol(build_results_pbesol) -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_formation_energies_pbe.json",
     title="Split vacancy (Nitrides, PBE(+U))",
-    x_label="Predicted Split Vacancy Formation Energy / eV",
-    y_label="DFT Split Vacancy Formation Energy / eV",
+    x_label="DFT Split Vacancy Formation Energy / eV",
+    y_label="Predicted Split Vacancy Formation Energy / eV",
     hoverdata=FORMATION_HOVERDATA_PBE,
 )
 def formation_energies_pbe(build_results_pbe) -> dict[str, list]:
@@ -750,6 +758,10 @@ def test_new_benchmark(metrics: dict[str, dict]) -> None:
     metrics
         All new benchmark metric names and dictionary of values for each model.
     """
+    # Structures are shown per model, so all outputs are copied for the app
+    print(f"Copying xyz files from {CALC_PATH} to {OUT_PATH} for flask app.")
+    shutil.copytree(CALC_PATH, OUT_PATH, dirs_exist_ok=True)
+
     # Save the set of elements used by the benchmark (from the mock calculation)
     # so the application can filter results by element. See filter.rst.
     write_struct_info(

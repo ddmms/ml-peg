@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy
 from pathlib import Path
 from typing import Any
 
 from ase.io import read, write
-from ase.optimize import GoodOldQuasiNewton
+from ase.optimize import FIRE
+from ase.optimize.precon import Exp, PreconLBFGS
 import numpy as np
 from pymatgen.core import Structure
 from pymatgen.core.structure_matcher import ElementComparator, StructureMatcher
@@ -27,6 +28,11 @@ DATA_PATH = (
     / "split_vacancy"
 )
 OUT_PATH = Path(__file__).parent / "outputs"
+# Results are grouped by functional, rather than in OUT_PATH/<model>
+RESULT_PATHS = [OUT_PATH / "pbe", OUT_PATH / "pbesol"]
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 
 # based on MatBench settings, see https://github.com/janosh/matbench-discovery/issues/230
 # note we choose theshold stol for match in analysis
@@ -77,6 +83,7 @@ def test_relax_and_calculate_energy(mlip: tuple[str, Any]):
 
     nan_counter = 0
     unconverged_counter = 0
+    fallback_counter = 0
     error_counter = 0
     for functional in ["pbe", "pbesol"]:
         for material_dir in tqdm(list((DATA_PATH / functional).iterdir())):
@@ -125,33 +132,47 @@ def test_relax_and_calculate_energy(mlip: tuple[str, Any]):
                         for initial_atoms, ref_atoms in zip(
                             atoms_list, ref_atoms_list, strict=True
                         ):
-                            atoms = deepcopy(initial_atoms)
+                            atoms = initial_atoms.copy()
                             # some calculators (e.g. UMA) reject non-integer charge.
                             atoms.info["charge"] = int(
                                 initial_atoms.info["ref_total_charge"]
                             )
                             atoms.info["spin"] = 1
 
-                            atoms.calc = deepcopy(calc)
+                            atoms.calc = copy(calc)
                             atoms.info["initial_energy"] = atoms.get_potential_energy()
 
                             # single-point MLIP energy at the (fixed) DFT-relaxed
                             # geometry -- isolates energy-ranking (spearmans) agreement
                             # from whether the MLIP's own relaxation finds a
                             # good structure
-                            ref_eval_atoms = deepcopy(ref_atoms)
+                            ref_eval_atoms = ref_atoms.copy()
                             ref_eval_atoms.info["charge"] = int(
                                 ref_atoms.info["ref_total_charge"]
                             )
                             ref_eval_atoms.info["spin"] = 1
-                            ref_eval_atoms.calc = deepcopy(calc)
+                            ref_eval_atoms.calc = copy(calc)
                             atoms.info["ref_structure_mlip_energy"] = (
                                 ref_eval_atoms.get_potential_energy()
                             )
 
-                            opt = GoodOldQuasiNewton(atoms, logfile=None)
-                            opt.run(fmax=fmax, steps=steps)
-                            converged = opt.converged()
+                            opt = PreconLBFGS(
+                                atoms, precon=Exp(A=3), maxstep=0.2, logfile=None
+                            )  # optimal Optimiser settings for these relaxations
+                            try:
+                                opt.run(fmax=fmax, steps=steps)
+                                converged = opt.converged()
+                            except RuntimeError as exc:
+                                if "linesearch failed" not in str(exc):
+                                    raise
+                                # PreconLBFGS raises if its line search fails on two
+                                # consecutive steps (can happen with poor convergence).
+                                # If so, finish the relaxation with FIRE (slower but
+                                # better behaved):
+                                fallback_counter += 1
+                                fire = FIRE(atoms, logfile=None)
+                                fire.run(fmax=fmax, steps=steps - opt.nsteps)
+                                converged = fire.converged()
 
                             atoms.info["relaxed_energy"] = atoms.get_potential_energy()
 
@@ -196,6 +217,11 @@ def test_relax_and_calculate_energy(mlip: tuple[str, Any]):
             f"Warning: {unconverged_counter} structures did not converge within "
             f"{steps} steps for model {model_name}. Consider increasing the "
             "number of steps or fmax in calc_split_vacancy.py."
+        )
+    if fallback_counter > 0:
+        print(
+            f"Warning: {fallback_counter} relaxations were finished with FIRE after "
+            f"the PreconLBFGS line search failed for model {model_name}."
         )
     if error_counter > 0:
         print(

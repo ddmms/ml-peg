@@ -24,6 +24,9 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import load_models
 
 OUT_PATH = Path(__file__).parent / "outputs"
+
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 DFT_REF_PATH = OUT_PATH / "DFT"
 
 # The CASTEP/RSCAN reference, pre-converted to the shared phonon benchmark
@@ -68,6 +71,7 @@ def diamond_data() -> Path:
     )
 
 
+@pytest.mark.fast
 def test_phonons_diamond_ref(diamond_data: Path) -> None:
     """
     Copy the pre-converted DFT reference data to ``outputs/DFT/``.
@@ -82,6 +86,7 @@ def test_phonons_diamond_ref(diamond_data: Path) -> None:
         shutil.copy2(diamond_data / name, DFT_REF_PATH / name)
 
 
+@pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_phonons_diamond(mlip: tuple[str, Any], diamond_data: Path) -> None:
     """

@@ -19,7 +19,11 @@ MODELS = load_models(current_models)
 DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
 
+
+@pytest.mark.fast
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_relastab(mlip: tuple[str, Any]) -> None:
     """

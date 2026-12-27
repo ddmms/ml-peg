@@ -11,9 +11,17 @@
 # serve to show the default.
 
 from importlib import metadata
+from pathlib import Path
+import sys
 import time
 
+from docutils import nodes
+from markupsafe import Markup, escape
+
 import ml_peg
+
+# Local extensions, e.g. the model registry directive
+sys.path.append(str(Path(__file__).parent / "_ext"))
 
 # -- General configuration ------------------------------------------------
 
@@ -30,9 +38,11 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.mathjax",
     "sphinx.ext.viewcode",
-    "sphinxcontrib.contentui",
     "sphinx_copybutton",
     "sphinx_autodoc_typehints",
+    "details",
+    "benchmark_contributors",
+    "model_registry",
 ]
 
 always_use_bars_union = True
@@ -74,7 +84,9 @@ copyright_year_string = (
     if current_year == copyright_first_year
     else f"{copyright_first_year}-{current_year}"
 )
-copyright = f"{copyright_year_string}, {copyright_owners}. All rights reserved"
+copyright = (
+    f"{copyright_year_string}, {copyright_owners} and Contributors. All rights reserved"
+)
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the
@@ -144,7 +156,7 @@ html_theme_options = {
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
-# html_static_path = ['_static']
+html_static_path = ["_static"]
 
 # Add any extra paths that contain custom files (such as robots.txt or
 # .htaccess) here, relative to this directory. These files are copied
@@ -201,3 +213,29 @@ html_search_language = "en"
 # Warnings to ignore when using the -n (nitpicky) option
 # We should ignore any python built-in exception, for instance
 nitpicky = True
+
+
+def open_model_links_in_new_tab(app, doctree, docname):
+    """Open external links on the model guide in a separate browser tab."""
+    if docname != "user_guide/models":
+        return
+    for reference in doctree.findall(nodes.reference):
+        if reference.get("refuri", "").startswith(("https://", "http://")):
+            reference["target"] = "_blank"
+            reference["rel"] = "noopener noreferrer"
+
+
+def link_contributors(app, pagename, templatename, context, doctree):
+    """Link the HTML footer to the contributors page and format its list."""
+    if pagename == "contributors":
+        app.add_css_file("contributors.css")
+    link = Markup('<a href="{}">Contributors</a>').format(
+        context["pathto"]("contributors")
+    )
+    context["copyright"] = escape(copyright).replace("Contributors", link)
+
+
+def setup(app):
+    """Configure links in the documentation."""
+    app.connect("doctree-resolved", open_model_links_in_new_tab)
+    app.connect("html-page-context", link_contributors)

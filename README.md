@@ -109,7 +109,7 @@ which list the available tests and categories that may be run for `ml_peg calc`,
 
 ### Tutorials
 
-We encourage developers new to the ML-PEG framework to work through the detailed
+We encourage developers new to the ML-PEG test suite to work through the detailed
 step-by-step guides provided by our Jupyter Notebook tutorials:
 - [Adding a New Benchmark](docs/source/tutorials/python/adding_benchmark.ipynb) [![badge](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ddmms/ml-peg/blob/main/docs/source/tutorials/python/adding_benchmark.ipynb)
 

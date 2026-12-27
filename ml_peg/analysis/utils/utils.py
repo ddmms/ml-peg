@@ -2,37 +2,109 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Iterable
 import json
+import os
 from pathlib import Path
+import threading
 from typing import Any
+from warnings import warn
 
 from ase import Atoms
-from ase.io import read, write
+from ase.io import Trajectory, read, write
 from matplotlib import colormaps
 from matplotlib.colors import Colormap
 import numpy as np
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+import pytest
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    mean_squared_error,
+)
 from yaml import safe_load
 
+from ml_peg.app.utils.theory import validate_metric_reference
 from ml_peg.app.utils.utils import (
+    DEFAULT_COLORMAP,
+    RESERVED_TABLE_COLUMNS,
     ThresholdEntry,
     Thresholds,
     clean_thresholds,
     clean_weights,
+    is_missing_score,
 )
-from ml_peg.models.get_models import load_model_configs
+from ml_peg.models.get_models import get_model_names, load_model_configs
 
 MetricRow = dict[str, float | int | str | None]
 TableRow = dict[str, object]
 
-# Opacity applied to a column whose weight is zero (excluded from the score)
+# Opacity applied to a column whose weight is zero (excluded from the score).
+# Matches the original faded look so it clearly reads as "off".
 ZERO_WEIGHT_OPACITY = 0.4
+
+# Alpha used to composite table-cell colormap colours over white: keeps the
+# dark cell text legible while leaving the hue punchy (a lower alpha washes the
+# colour steps out to pastel). Deliberately theme-independent — the cell
+# palette is calibrated data-ink shared by light and dark mode.
+TABLE_CELL_ALPHA = 0.85
+
+# Metric key declaring that its values are calculated from its thresholds, so they
+# cannot be rescored against changed thresholds without rerunning the analysis
+THRESHOLD_DEPENDENT_KEY = "threshold_dependent"
+
+
+def dump_json(data: Any, filename: Path | str) -> None:
+    """
+    Save data as json, without overwriting the saved file if writing fails.
+
+    Data is written to a temporary file in the same directory, which replaces the
+    saved file only once it has been written successfully. Saved tables preserve
+    results that cannot be recovered without rerunning the analysis, so a failed
+    write must leave them intact. The temporary file is named for the current
+    process, so concurrent writes cannot overwrite each other's data.
+
+    Parameters
+    ----------
+    data
+        Data to save.
+    filename
+        Filename to save data as.
+    """
+    path = Path(filename)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with tmp_path.open("w", encoding="utf8") as file:
+            json.dump(data, file)
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def check_frame_count(traj: Trajectory, n_frames: int) -> None:
+    """
+    Check that a trajectory has every frame of a finished run.
+
+    Parameters
+    ----------
+    traj
+        Open trajectory.
+    n_frames
+        Number of frames in a finished run, including the starting frame.
+
+    Raises
+    ------
+    ValueError
+        If the trajectory has fewer than ``n_frames`` frames.
+    """
+    if len(traj) < n_frames:
+        raise ValueError(f"incomplete run: {len(traj)} of {n_frames} frames")
 
 
 def build_dispersion_name_map(
-    models: Iterable[str],
+    models: Iterable[str] | None = None,
     suffix: str = "-D3",
 ) -> dict[str, str]:
     """
@@ -41,7 +113,8 @@ def build_dispersion_name_map(
     Parameters
     ----------
     models
-        Iterable of model identifiers to inspect.
+        Iterable of model identifiers to inspect. Default is all defined models, so
+        display names are also correct for models outside the current analysis run.
     suffix
         String appended to model names that need the dispersion correction indicator.
         Defaults to "-D3" for D3 dispersion corrections.
@@ -51,7 +124,9 @@ def build_dispersion_name_map(
     dict[str, str]
         Mapping of model -> display name for models not trained with dispersion.
     """
-    configs, _ = load_model_configs(tuple(models))
+    models = tuple(get_model_names() if models is None else models)
+
+    configs, _ = load_model_configs(models)
     name_map: dict[str, str] = {}
 
     for model in models:
@@ -69,7 +144,9 @@ def build_dispersion_name_map(
     return name_map
 
 
-def load_metrics_config(config_path: Path) -> tuple[Thresholds, dict[str, str]]:
+def load_metrics_config(
+    config_path: Path,
+) -> tuple[Thresholds, dict[str, str], dict[str, float]]:
     """
     Load metric thresholds and tooltips from a YAML configuration file.
 
@@ -80,7 +157,7 @@ def load_metrics_config(config_path: Path) -> tuple[Thresholds, dict[str, str]]:
 
     Returns
     -------
-    tuple[Thresholds, dict[str, str]]
+    tuple[Thresholds, dict[str, str], dict[str, float]]
         Mapping of metric thresholds, tooltips, and weights.
     """
     if not config_path.exists():
@@ -108,7 +185,8 @@ def load_metrics_config(config_path: Path) -> tuple[Thresholds, dict[str, str]]:
             unit_value = str(metric_config["unit"]).strip()
         else:
             unit_value = "-"
-        level_of_theory = metric_config.get("level_of_theory")
+        validate_metric_reference(metric_config, f"{config_path} [{metric_name}]")
+        level_of_theory = metric_config["level_of_theory"]
 
         metric_threshold: ThresholdEntry = {
             "good": good_value,
@@ -116,6 +194,10 @@ def load_metrics_config(config_path: Path) -> tuple[Thresholds, dict[str, str]]:
             "unit": unit_value,
             "level_of_theory": level_of_theory,
         }
+
+        # Only set when declared, so saved tables of other benchmarks are unchanged
+        if metric_config.get(THRESHOLD_DEPENDENT_KEY, False):
+            metric_threshold[THRESHOLD_DEPENDENT_KEY] = True
 
         thresholds[metric_name] = metric_threshold
 
@@ -159,11 +241,32 @@ def mae(ref: list, prediction: list) -> float:
     Returns
     -------
     float
-        Mean absolute error.
+        Mean absolute error. NaN if any data is missing.
     """
-    if np.isnan(np.sum(prediction)):
+    if len(ref) != len(prediction) or not len(ref) or np.isnan(np.sum(prediction)):
         return np.nan
     return mean_absolute_error(ref, prediction)
+
+
+def mape(ref: list, prediction: list) -> float:
+    """
+    Get mean absolute percentage error.
+
+    Parameters
+    ----------
+    ref
+        Reference data.
+    prediction
+        Predicted data.
+
+    Returns
+    -------
+    float
+        Mean absolute percentage error, as a percentage.
+    """
+    if not np.isfinite(np.sum(ref) + np.sum(prediction)):
+        return np.nan
+    return mean_absolute_percentage_error(ref, prediction) * 100
 
 
 def rmse(ref: list, prediction: list) -> float:
@@ -180,16 +283,57 @@ def rmse(ref: list, prediction: list) -> float:
     Returns
     -------
     float
-        Root mean squared error.
+        Root mean squared error. NaN if any data is missing.
     """
-    if np.isnan(np.sum(prediction)):
+    if len(ref) != len(prediction) or not len(ref) or np.isnan(np.sum(prediction)):
         return np.nan
     return np.sqrt(mean_squared_error(ref, prediction))
+
+
+def count_valid(values: Iterable[float | None]) -> int:
+    """
+    Count values from successful calculations, ignoring `None` and NaN.
+
+    Parameters
+    ----------
+    values
+        Values to count, typically predictions for a single model.
+
+    Returns
+    -------
+    int
+        Number of valid values.
+    """
+    return sum(1 for value in values if value is not None and np.isfinite(value))
 
 
 DENSITY_GRID_SIZE = 80
 DENSITY_MAX_POINTS_PER_CELL = 5
 DENSITY_SAMPLE_SEED = 0
+
+
+def symlog_transform(values: np.ndarray, scale: float) -> np.ndarray:
+    """
+    Apply a symmetric logarithmic transform, preserving sign.
+
+    Values well within ``scale`` are mapped near-linearly, while larger magnitudes
+    are compressed logarithmically. This keeps small and large values legible on a
+    single colour scale, rather than saturating the scale with outliers.
+
+    Parameters
+    ----------
+    values
+        Values to transform.
+    scale
+        Magnitude below which the transform is approximately linear. Typically the
+        "good" threshold for the metric, so values scoring as good stay near zero.
+
+    Returns
+    -------
+    np.ndarray
+        Transformed values.
+    """
+    return np.sign(values) * np.log10(1 + np.abs(values) / scale)
 
 
 def sample_density_grid(
@@ -233,6 +377,24 @@ def sample_density_grid(
     if ref_arr.size == 0 or pred_arr.size == 0:
         return [], [], []
 
+    # Points cannot be paired
+    if ref_arr.size != pred_arr.size:
+        warn(
+            f"{pred_arr.size} predictions for {ref_arr.size} reference values. "
+            "No density plotted.",
+            stacklevel=2,
+        )
+        return [], [], []
+
+    # Drop missing data, so a single NaN cannot make all bins NaN
+    valid = np.isfinite(ref_arr) & np.isfinite(pred_arr)
+    orig_indices = np.flatnonzero(valid)
+    ref_arr = ref_arr[valid]
+    pred_arr = pred_arr[valid]
+
+    if ref_arr.size == 0:
+        return [], [], []
+
     delta_x = ref_arr.max() - ref_arr.min()
     delta_y = pred_arr.max() - pred_arr.min()
     eps = 1e-9
@@ -244,7 +406,7 @@ def sample_density_grid(
 
     cell_points: dict[tuple[int, int], list[int]] = defaultdict(list)
     for idx, (cx, cy) in enumerate(zip(bins_x, bins_y, strict=True)):
-        cell_points[(int(cx), int(cy))].append(idx)
+        cell_points[(int(cx), int(cy))].append(int(orig_indices[idx]))
 
     rng = np.random.default_rng(seed)
     sampled_indices: list[int] = []
@@ -362,13 +524,27 @@ def write_density_trajectories(
 
     traj_dir.mkdir(parents=True, exist_ok=True)
 
+    # Sampling depends on the results, so trajectories from a previous run would
+    # otherwise survive as a point the current run did not write
+    for stale in traj_dir.glob("*.extxyz"):
+        stale.unlink()
+
     for point_idx, source_indices in enumerate(sampled_mapping):
         frames = []
         for source_idx in source_indices:
             label = labels_list[source_idx]
             struct_path = struct_dir / struct_filename_builder(label)
-            frames.append(read(struct_path))
-        write(traj_dir / f"{point_idx}.extxyz", frames)
+            if not struct_path.exists():
+                continue
+            try:
+                frames.append(read(struct_path))
+            except Exception as exc:
+                # An interrupted calculation can leave a truncated structure
+                warn(f"Could not read {struct_path}: {exc}", stacklevel=2)
+
+        # Skipped points keep their index, so remaining files match plotted points
+        if frames:
+            write(traj_dir / f"{point_idx}.extxyz", frames)
 
 
 def calc_metric_scores(
@@ -473,28 +649,39 @@ def calc_table_scores(
     ]
     metric_weights = {key: weights.get(key, 1.0) for key in metric_columns}
 
+    # Decide per column, not per row, so every model's score combines the same
+    # columns. A column with a value for nobody is discarded like a zero weight.
+    scored_columns = {
+        key
+        for key in metric_columns
+        if metric_weights[key] != 0
+        and any(not is_missing_score(row.get(key)) for row in metrics_scores)
+    }
+
     for metrics_row, scores_row in zip(metrics_data, metrics_scores, strict=True):
         weighted_sum = 0.0
         weight_sum = 0.0
-        contains_nan = False
+        missing = []
 
         for key in metric_columns:
             score = scores_row[key]
             weight = metric_weights[key]
 
-            # If weight is zero or score is None, no contribution to overall score
-            if weight == 0 or score is None:
+            if key not in scored_columns:
                 continue
 
-            # If score is NaN, overall score will be NaN
-            if (isinstance(score, float) and np.isnan(score)) or score == "NaN":
-                contains_nan = True
-                break
+            # Missing a value another model has makes this model's score NaN
+            if is_missing_score(score):
+                missing.append(score)
+                continue
 
             weighted_sum += score * weight
             weight_sum += weight
 
-        if contains_nan:
+        if missing and weight_sum == 0 and all(value is None for value in missing):
+            # Filtered out rather than failed, so the score is filtered too
+            metrics_row["Score"] = None
+        elif missing:
             metrics_row["Score"] = "NaN"
         elif weight_sum > 0:
             metrics_row["Score"] = weighted_sum / weight_sum
@@ -507,6 +694,18 @@ def calc_table_scores(
     return metrics_data
 
 
+# Memoize computed styles: the same (data, cmap, weights, …) recurs constantly as
+# callbacks re-render tables (colormap toggles, weight/threshold edits, model
+# filters), and the per-cell colormap + contrast maths dominate. Bounded LRU.
+# OrderedDict lets hits move to the end and eviction remove the oldest entry.
+_TABLE_STYLE_CACHE: OrderedDict[str, list[TableRow]] = OrderedDict()
+_TABLE_STYLE_CACHE_MAX = 128
+# Dash serves callbacks on a threaded WSGI server, so concurrent renders can hit
+# the shared cache at once. Guard the read/insert/evict sequence so a race can't
+# corrupt the LRU ordering or pop from a mid-mutation dict.
+_TABLE_STYLE_CACHE_LOCK = threading.Lock()
+
+
 def get_table_style(
     data: list[TableRow],
     *,
@@ -514,8 +713,142 @@ def get_table_style(
     normalized: bool = True,
     all_cols: bool = True,
     col_names: list[str] | str | None = None,
-    cmap_name: str = "viridis_r",
+    cmap_name: str = DEFAULT_COLORMAP,
     weights: dict[str, float] | None = None,
+    score_rows: list[TableRow] | None = None,
+) -> list[TableRow]:
+    """
+    Memoized wrapper around :func:`_compute_table_style`.
+
+    Caches on a JSON key of all inputs; the style is a pure function of them, so a
+    repeat call (very common as tables re-render) returns instantly. Falls back to
+    a direct compute if the inputs aren't serialisable.
+
+    Parameters
+    ----------
+    data
+        Data from Dash table to be coloured.
+    scored_data
+        Data with metric values replaced with scores.
+    normalized
+        Whether metric/score columns have been normalized to between 0 and 1. Default is
+        `True`.
+    all_cols
+        Whether to colour all numerical columns.
+    col_names
+        Column name or list of names to be coloured.
+    cmap_name
+        Matplotlib colormap name. Default is ``"viridis_r"``.
+    weights
+        Current weight per column id. Columns with a weight of ``0`` are excluded
+        from the score, so their cells are dimmed to signal they are switched off.
+        Default is None.
+    score_rows
+        Rows that scoring runs on, used to decide which columns hold a value for
+        no model. Pass the unfiltered rows when ``data`` is filtered by model.
+        Default is `None`, which uses ``data``.
+
+    Returns
+    -------
+    list[TableRow]
+        Conditional style data to apply to table. A fresh list of fresh entry dicts,
+        so callers can freely ``+``/append without poisoning the cache.
+    """
+    try:
+        key = json.dumps(
+            [
+                data,
+                scored_data,
+                normalized,
+                all_cols,
+                col_names,
+                cmap_name,
+                weights,
+                score_rows,
+            ],
+            sort_keys=True,
+            default=str,
+        )
+    except (TypeError, ValueError):
+        return _compute_table_style(
+            data,
+            scored_data=scored_data,
+            normalized=normalized,
+            all_cols=all_cols,
+            col_names=col_names,
+            cmap_name=cmap_name,
+            weights=weights,
+            score_rows=score_rows,
+        )
+
+    with _TABLE_STYLE_CACHE_LOCK:
+        cached = _TABLE_STYLE_CACHE.get(key)
+        if cached is not None:
+            _TABLE_STYLE_CACHE.move_to_end(key)
+
+    if cached is None:
+        # Compute outside the lock so an expensive miss doesn't serialise other
+        # threads; a rare duplicate compute on a concurrent miss is harmless.
+        cached = _compute_table_style(
+            data,
+            scored_data=scored_data,
+            normalized=normalized,
+            all_cols=all_cols,
+            col_names=col_names,
+            cmap_name=cmap_name,
+            weights=weights,
+            score_rows=score_rows,
+        )
+        with _TABLE_STYLE_CACHE_LOCK:
+            _TABLE_STYLE_CACHE[key] = cached
+            if len(_TABLE_STYLE_CACHE) > _TABLE_STYLE_CACHE_MAX:
+                _TABLE_STYLE_CACHE.popitem(last=False)
+    # Copy the nested "if" filter too: a one-level copy would hand every caller
+    # the same rule object that lives in the process-wide cache.
+    return [
+        {**entry, "if": dict(entry["if"])} if "if" in entry else dict(entry)
+        for entry in cached
+    ]
+
+
+def _column_is_scored(rows: list[TableRow], col: str) -> bool:
+    """
+    Check whether a column holds a usable value for any model.
+
+    Parameters
+    ----------
+    rows
+        Rows that scoring runs on.
+    col
+        Column identifier to check.
+
+    Returns
+    -------
+    bool
+        `True` if any row holds a numeric value in the column.
+    """
+    for row in rows:
+        value = row.get(col)
+        if is_missing_score(value):
+            continue
+        try:
+            float(value)
+        except (TypeError, ValueError):
+            continue
+        return True
+    return False
+
+
+def _compute_table_style(
+    data: list[TableRow],
+    *,
+    scored_data: list[dict] | None = None,
+    normalized: bool = True,
+    all_cols: bool = True,
+    col_names: list[str] | str | None = None,
+    cmap_name: str = DEFAULT_COLORMAP,
+    weights: dict[str, float] | None = None,
+    score_rows: list[TableRow] | None = None,
 ) -> list[TableRow]:
     """
     Viridis-style colormap for Dash DataTable.
@@ -539,6 +872,9 @@ def get_table_style(
         Current weight per column id. Columns with a weight of ``0`` are excluded
         from the score, so their cells are dimmed to signal they are switched off.
         Default is None.
+    score_rows
+        Rows that scoring runs on, used to decide which columns hold a value for
+        no model at all. Default is `None`, which uses ``data``.
 
     Returns
     -------
@@ -571,7 +907,12 @@ def get_table_style(
         """
         norm = (val - vmin) / (vmax - vmin) if vmax != vmin else 0
         rgba = cmap(norm)
-        return tuple(int(255 * x) for x in rgba[:3])
+        # Composite over white (see TABLE_CELL_ALPHA) so the numbers drawn on
+        # top stay legible with a crisp good/bad signal.
+        return tuple(
+            int(255 * (TABLE_CELL_ALPHA * channel + (1 - TABLE_CELL_ALPHA)))
+            for channel in rgba[:3]
+        )
 
     def text_colour_for_background(rgb: tuple[int, int, int]) -> str:
         """
@@ -619,6 +960,8 @@ def get_table_style(
         if col not in data[0]:
             raise ValueError(f"Column '{col}' not found in data.")
 
+    unscored_columns: set[str] = set()
+
     for col in cols:
         numeric_entries: list[tuple[object, float, float]] = []
         none_row_indices: list[int] = []  # Track rows with None values
@@ -662,14 +1005,14 @@ def get_table_style(
                         "filter_query": f"{{MLIP}} = '{mlip_name}'",
                         "column_id": col,
                     },
-                    "backgroundColor": "#e0e0e0",
+                    "backgroundColor": "var(--mlpeg-table-missing-bg, #e0e0e0)",
                     "backgroundImage": (
                         "repeating-linear-gradient("
                         "45deg, "
                         "transparent, "
                         "transparent 5px, "
-                        "#d0d0d0 5px, "
-                        "#d0d0d0 10px"
+                        "var(--mlpeg-table-missing-stripe, #d0d0d0) 5px, "
+                        "var(--mlpeg-table-missing-stripe, #d0d0d0) 10px"
                         ")"
                     ),
                     "color": "transparent",
@@ -686,14 +1029,14 @@ def get_table_style(
                         "filter_query": f"{{MLIP}} = '{mlip_name}'",
                         "column_id": col,
                     },
-                    "backgroundColor": "#f4e3e3",
+                    "backgroundColor": "var(--mlpeg-table-nan-bg, #f4e3e3)",
                     "backgroundImage": (
                         "repeating-linear-gradient("
                         "45deg, "
                         "transparent, "
                         "transparent 5px, "
-                        "#e6bcbc 5px, "
-                        "#e6bcbc 10px"
+                        "var(--mlpeg-table-nan-stripe, #e6bcbc) 5px, "
+                        "var(--mlpeg-table-nan-stripe, #e6bcbc) 10px"
                         ")"
                     ),
                     "color": "transparent",
@@ -702,6 +1045,12 @@ def get_table_style(
             )
 
         if not numeric_entries:
+            # Scored for nobody, so dim it like a zero weight. Checked against
+            # the rows scoring uses, so hiding a model cannot switch a column off.
+            if col not in RESERVED_TABLE_COLUMNS and not _column_is_scored(
+                score_rows if score_rows is not None else data, col
+            ):
+                unscored_columns.add(col)
             continue
 
         numeric_values = [numeric for _, numeric, _ in numeric_entries]
@@ -729,12 +1078,14 @@ def get_table_style(
                 }
             )
 
-    # Dim any column switched off with a zero weight
-    for column, weight in (weights or {}).items():
-        if weight == 0:
-            style_data_conditional.append(
-                {"if": {"column_id": column}, "opacity": ZERO_WEIGHT_OPACITY}
-            )
+    # Dim any column switched off, by a zero weight or by holding no value
+    dimmed = unscored_columns.union(
+        column for column, weight in (weights or {}).items() if weight == 0
+    )
+    for column in sorted(dimmed):
+        style_data_conditional.append(
+            {"if": {"column_id": column}, "opacity": ZERO_WEIGHT_OPACITY}
+        )
 
     return style_data_conditional
 
@@ -843,6 +1194,25 @@ def clean_info(info: dict[str, Any] | list[Any]) -> None:
                 info[key] = int(value)
 
 
+def check_dataset(dataset_path: Path) -> None:
+    """
+    Skip the module if the dataset saved by the calculation is unavailable.
+
+    The calculation copies the downloaded dataset into its outputs, so the
+    analysis does not need to download the input data again.
+
+    Parameters
+    ----------
+    dataset_path
+        Path to the dataset within the calculation outputs.
+    """
+    if not dataset_path.exists():
+        pytest.skip(
+            f"{dataset_path} does not exist. Please run the calculation.",
+            allow_module_level=True,
+        )
+
+
 def get_struct_info(
     *,
     calc_path: Path,
@@ -853,6 +1223,7 @@ def get_struct_info(
     info_keys: list[str] | None = None,
     write_info: bool = True,
     write_structs: bool = True,
+    struct_name_key: str | None = None,
     out_path: Path | None = None,
     include_filenames: bool = False,
     include_dirs: bool = False,
@@ -885,6 +1256,10 @@ def get_struct_info(
     write_structs
         Whether to write out structure files for each system. Default is `True` if
         `out_path` is specified.
+    struct_name_key
+        If set (and `write_structs` is `True`), write one file per frame named by this
+        info key (e.g. a material ID) instead of one combined file per input file.
+        Default is None.
     out_path
         Path to write out info for each system. Required if `write_info` is `True`.
     include_filenames
@@ -920,12 +1295,16 @@ def get_struct_info(
 
     model_dir = calc_path / model_name
     if not model_dir.exists():
-        raise ValueError(f"{model_dir} does not exist. Please run mock calculation.")
+        pytest.skip(
+            f"{model_dir} does not exist. Please run mock calculation.",
+            allow_module_level=True,
+        )
 
     files = sorted(model_dir.glob(glob_pattern), key=sort_key)
     if not files:
-        raise ValueError(
-            f"No file matches in {model_dir}. Please run mock calculation."
+        pytest.skip(
+            f"No file matches in {model_dir}. Please run mock calculation.",
+            allow_module_level=True,
         )
 
     for file in files:
@@ -950,7 +1329,14 @@ def get_struct_info(
             info["elements"].append(sorted(set(struct.get_chemical_symbols())))
         if write_structs:
             (out_path / model_name).mkdir(parents=True, exist_ok=True)
-            write(out_path / model_name / file.name, structs)
+            if struct_name_key is None:
+                write(out_path / model_name / file.name, structs)
+            else:
+                for struct in structs:
+                    write(
+                        out_path / model_name / f"{struct.info[struct_name_key]}.xyz",
+                        struct,
+                    )
 
     if write_info:
         out_path.mkdir(parents=True, exist_ok=True)
@@ -960,6 +1346,26 @@ def get_struct_info(
             json.dump(info, f, indent=1)
 
     return info
+
+
+def write_element_info(elements: list[list[str]], out_path: Path) -> None:
+    """
+    Write out element info for benchmarks with a known, fixed set of elements.
+
+    Allows elemental info to be saved for filtering without reading mock
+    calculation outputs, which may be expensive to generate for little benefit,
+    such as for molecular dynamics benchmarks.
+
+    Parameters
+    ----------
+    elements
+        Elements in each system of the benchmark.
+    out_path
+        Path to write out info.
+    """
+    out_path.mkdir(parents=True, exist_ok=True)
+    with (out_path / "info.json").open("w", encoding="utf8") as f:
+        json.dump({"elements": elements}, f, indent=1)
 
 
 def write_struct_info(
@@ -987,7 +1393,10 @@ def write_struct_info(
 
     for path in data_path:
         if not path.exists():
-            raise ValueError(f"{path} does not exist. Please run mock calculation.")
+            pytest.skip(
+                f"{path} does not exist. Please run mock calculation.",
+                allow_module_level=True,
+            )
 
         structs = read(path, index=index)
         if isinstance(structs, Atoms):

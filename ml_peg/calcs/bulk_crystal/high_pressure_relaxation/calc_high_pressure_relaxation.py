@@ -35,6 +35,9 @@ ALEXANDRIA_BASE_URL = "https://alexandria.icams.rub.de/data/pbe/benchmarks/press
 DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
+# Bumped when a change here would change the results produced
+CALC_VERSION = 1
+
 # Pressure conditions in GPa
 PRESSURES = [0, 25, 50, 75, 100, 125, 150]
 PRESSURE_LABELS = ["P000", "P025", "P050", "P075", "P100", "P125", "P150"]
@@ -196,10 +199,8 @@ def relax_with_pressure(
             )
             geom_opt.run()
             relaxed = geom_opt.struct
-            # asses forces to determine convergence
-            max_force = max(relaxed.get_forces().flatten(), key=abs)
-            if max_force < fmax:
-                converged = True
+            # Taken from the optimizer, so the cell is included under pressure
+            converged = geom_opt.dyn.converged()
             counter += 1
             atoms = relaxed
     except Exception as exc:

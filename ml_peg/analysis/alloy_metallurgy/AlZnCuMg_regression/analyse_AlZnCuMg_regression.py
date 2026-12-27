@@ -13,7 +13,12 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import (
+    build_table,
+    get_model_colour,
+    merge_saved_traces,
+    plot_parity,
+)
 from ml_peg.analysis.utils.utils import load_metrics_config, mae
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -691,9 +696,9 @@ def write_parity_plot(
     title
         Plot title.
     x_label
-        Predicted-value axis label.
-    y_label
         Reference-value axis label.
+    y_label
+        Predicted-value axis label.
     hoverdata
         Hover labels for the plot points.
     """
@@ -775,7 +780,7 @@ def write_pure_element_plot(filename: Path) -> None:
             row=row,
             col=1,
         )
-        for color_index, model_name in enumerate(model_names):
+        for model_name in model_names:
             labels = []
             deviations = []
             hover_values = []
@@ -832,7 +837,7 @@ def write_pure_element_plot(filename: Path) -> None:
                     customdata=hover_values,
                     mode="lines+markers",
                     name=model_name,
-                    line={"color": colors[color_index % len(colors)], "width": 1.5},
+                    line={"color": get_model_colour(model_name, colors), "width": 1.5},
                     marker={"size": 7},
                     showlegend=(row == 1),
                     hovertemplate=(
@@ -861,6 +866,10 @@ def write_pure_element_plot(filename: Path) -> None:
     )
     fig.update_xaxes(tickangle=-35, showgrid=True)
     fig.update_yaxes(title_text="Deviation from DFT / %", zeroline=False)
+
+    # Preserve traces for models not being analysed
+    fig = merge_saved_traces(fig, filename, list(PURE_ELEMENT_PROPERTY_SPECS))
+
     fig.write_json(filename)
 
 
@@ -927,7 +936,7 @@ def write_custom_solute_solute_plot(records_by_model: dict, filename: Path):
                 col=col,
             )
 
-        for c_idx, (model_name, model_records) in enumerate(records_by_model.items()):
+        for model_name, model_records in records_by_model.items():
             if reference_key in model_records:
                 model_vals = model_records[reference_key].get("binding_energies")
                 if not isinstance(model_vals, list):
@@ -940,7 +949,7 @@ def write_custom_solute_solute_plot(records_by_model: dict, filename: Path):
                         mode="lines+markers",
                         name=model_name,
                         marker={
-                            "color": colors[c_idx % len(colors)],
+                            "color": get_model_colour(model_name, colors),
                             "symbol": "circle",
                         },
                         showlegend=(i == 0),
@@ -956,6 +965,9 @@ def write_custom_solute_solute_plot(records_by_model: dict, filename: Path):
     for i in range(1, num_keys + 1):
         fig.layout[f"yaxis{i}"].title = "Binding energy / meV"
         fig.layout[f"xaxis{i}"].title = "Nearest-neighbor index"
+
+    # Preserve traces for models not being analysed, matching them to their panel
+    fig = merge_saved_traces(fig, filename, common_keys)
 
     fig.write_json(filename)
 
@@ -1013,7 +1025,7 @@ def write_custom_gsf_plot(records_by_model: dict, filename: Path):
                 col=col,
             )
 
-        for c_idx, (model_name, model_records) in enumerate(records_by_model.items()):
+        for model_name, model_records in records_by_model.items():
             if reference_key in model_records["gsf"]:
                 model_vals = model_records["gsf"][reference_key].get("norm_energies")
                 if not isinstance(model_vals, list):
@@ -1026,7 +1038,7 @@ def write_custom_gsf_plot(records_by_model: dict, filename: Path):
                         mode="lines+markers",
                         name=model_name,
                         marker={
-                            "color": colors[c_idx % len(colors)],
+                            "color": get_model_colour(model_name, colors),
                             "symbol": "circle",
                         },
                         showlegend=(i == 0),
@@ -1042,6 +1054,9 @@ def write_custom_gsf_plot(records_by_model: dict, filename: Path):
     for i in range(1, num_keys + 1):
         fig.layout[f"yaxis{i}"].title = "Normalized GSF energy / mJ m⁻²"
         fig.layout[f"xaxis{i}"].title = "Site index"
+
+    # Preserve traces for models not being analysed, matching them to their panel
+    fig = merge_saved_traces(fig, filename, common_keys)
 
     fig.write_json(filename)
 
@@ -1100,7 +1115,7 @@ def write_custom_solute_sf_plot(records_by_model: dict, filename: Path):
                 col=col,
             )
 
-        for c_idx, (model_name, model_records) in enumerate(records_by_model.items()):
+        for model_name, model_records in records_by_model.items():
             if reference_key in model_records["solute_stacking_faults"]:
                 model_vals = model_records["solute_stacking_faults"][reference_key].get(
                     "interaction_energies"
@@ -1115,7 +1130,7 @@ def write_custom_solute_sf_plot(records_by_model: dict, filename: Path):
                         mode="lines+markers",
                         name=model_name,
                         marker={
-                            "color": colors[c_idx % len(colors)],
+                            "color": get_model_colour(model_name, colors),
                             "symbol": "circle",
                         },
                         showlegend=(i == 0),
@@ -1130,6 +1145,9 @@ def write_custom_solute_sf_plot(records_by_model: dict, filename: Path):
     for i in range(1, num_keys + 1):
         fig.layout[f"yaxis{i}"].title = "Interaction energy / meV"
         fig.layout[f"xaxis{i}"].title = "SF index"
+
+    # Preserve traces for models not being analysed, matching them to their panel
+    fig = merge_saved_traces(fig, filename, common_keys)
 
     fig.write_json(filename)
 
@@ -1421,8 +1439,8 @@ def fault_surface_metrics() -> dict[str, dict[str, float]]:
             surface_values,
             filename=OUT_PATH / "figure_surface_energies.json",
             title="Surface energies",
-            x_label="Predicted surface energy / mJ m^-2",
-            y_label="DFT surface energy / mJ m^-2",
+            x_label="DFT surface energy / mJ m^-2",
+            y_label="Predicted surface energy / mJ m^-2",
             hoverdata={"Surface": surface_labels},
         )
         metrics["Surface Energy MAE"] = errors_from_values(surface_values)
@@ -1437,8 +1455,8 @@ def fault_surface_metrics() -> dict[str, dict[str, float]]:
             stacking_values,
             filename=OUT_PATH / "figure_stacking_fault_energies.json",
             title="Stacking-fault energies",
-            x_label="Predicted stacking-fault energy / mJ m^-2",
-            y_label="DFT stacking-fault energy / mJ m^-2",
+            x_label="DFT stacking-fault energy / mJ m^-2",
+            y_label="Predicted stacking-fault energy / mJ m^-2",
             hoverdata={"Fault": stacking_labels},
         )
         metrics["Stacking Fault Energy MAE"] = errors_from_values(stacking_values)
@@ -1482,15 +1500,15 @@ def elastic_metrics() -> dict[str, dict[str, float]]:
             "Bulk Modulus MAE",
             OUT_PATH / "figure_bulk_modulus.json",
             "Bulk moduli",
-            "Predicted bulk modulus / GPa",
             "DFT bulk modulus / GPa",
+            "Predicted bulk modulus / GPa",
         ),
         "g_voigt": (
             "Shear Modulus MAE",
             OUT_PATH / "figure_shear_modulus.json",
             "Shear moduli",
-            "Predicted shear modulus / GPa",
             "DFT shear modulus / GPa",
+            "Predicted shear modulus / GPa",
         ),
     }
     for property_name, plot_spec in plot_specs.items():
@@ -1517,8 +1535,8 @@ def elastic_metrics() -> dict[str, dict[str, float]]:
             elastic_constant_values,
             filename=OUT_PATH / "figure_elastic_constants.json",
             title="Elastic constants",
-            x_label="Predicted elastic constant / GPa",
-            y_label="DFT elastic constant / GPa",
+            x_label="DFT elastic constant / GPa",
+            y_label="Predicted elastic constant / GPa",
             hoverdata={
                 "Elastic constant": multi_property_labels_from_records(
                     records_by_model,
@@ -1540,8 +1558,8 @@ BETA_STRUCTURE_IDS = get_property_structure_ids("angle_beta")
 @plot_parity(
     filename=OUT_PATH / "figure_solute_formation_energy.json",
     title="Solute-referenced formation energies",
-    x_label="Predicted solute-referenced formation energy / eV atom^-1",
-    y_label="DFT solute-referenced formation energy / eV atom^-1",
+    x_label="DFT solute-referenced formation energy / eV atom^-1",
+    y_label="Predicted solute-referenced formation energy / eV atom^-1",
     hoverdata={"OQMD ID": STRUCTURE_IDS},
 )
 def solute_formation_energies() -> dict[str, list[float]]:
@@ -1560,8 +1578,8 @@ def solute_formation_energies() -> dict[str, list[float]]:
 @plot_parity(
     filename=OUT_PATH / "figure_volume_peratom.json",
     title="Volumes per atom",
-    x_label="Predicted volume / Angstrom^3 atom^-1",
-    y_label="DFT volume / Angstrom^3 atom^-1",
+    x_label="DFT volume / Angstrom^3 atom^-1",
+    y_label="Predicted volume / Angstrom^3 atom^-1",
     hoverdata={"OQMD ID": STRUCTURE_IDS},
 )
 def volumes_per_atom() -> dict[str, list[float]]:
@@ -1580,8 +1598,8 @@ def volumes_per_atom() -> dict[str, list[float]]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_constants.json",
     title="Lattice constants",
-    x_label="Predicted lattice constant / Angstrom",
-    y_label="DFT lattice constant / Angstrom",
+    x_label="DFT lattice constant / Angstrom",
+    y_label="Predicted lattice constant / Angstrom",
     hoverdata={"Structure axis": LATTICE_COMPONENT_LABELS},
 )
 def lattice_constants() -> dict[str, list[float]]:
@@ -1600,8 +1618,8 @@ def lattice_constants() -> dict[str, list[float]]:
 @plot_parity(
     filename=OUT_PATH / "figure_beta_angle.json",
     title="Beta angles",
-    x_label="Predicted beta angle / degrees",
-    y_label="DFT beta angle / degrees",
+    x_label="DFT beta angle / degrees",
+    y_label="Predicted beta angle / degrees",
     hoverdata={"OQMD ID": BETA_STRUCTURE_IDS},
 )
 def beta_angles() -> dict[str, list[float]]:
