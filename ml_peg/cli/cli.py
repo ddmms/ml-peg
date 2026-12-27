@@ -275,6 +275,10 @@ def run_calcs(
         D3Backend | None,
         Option(help="Backend for added D3 corrections (default: torch-dftd)."),
     ] = None,
+    backend: Annotated[
+        Literal["native", "symmetrix", "symmetrix-foundation"] | None,
+        Option(help="Override the model backend. Unsupported models are skipped."),
+    ] = None,
     category: Annotated[
         CalcCategories,
         Option(
@@ -338,6 +342,8 @@ def run_calcs(
         Path to model definitions YAML file. Default is models.yml in models directory.
     d3_backend
         Backend for separate D3 corrections. Defaults to torch-dftd.
+    backend
+        Override the backend for this calculation, or use the registry setting.
     category
         Category to run calculations for. Default is `*`, corresponding to all
         categories.
@@ -406,10 +412,15 @@ def run_calcs(
     if test_suite != "*":
         options.extend(["--test-suite", test_suite])
 
+    if backend:
+        options.extend(["--backend", backend])
+
     # Parse any custom options to pytest
     options.extend(ctx.args)
 
-    pytest.main(options)
+    status = pytest.main(options)
+    if backend and status:
+        raise Exit(code=int(status))
 
 
 @app.command(name="analyse", help="Run analysis")

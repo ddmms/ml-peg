@@ -10,7 +10,7 @@ import sys
 from typing import TYPE_CHECKING, get_args
 from warnings import catch_warnings, simplefilter
 
-from pytest import Config, Item, MonkeyPatch, Parser, fixture, hookimpl, mark
+from pytest import Config, Item, MonkeyPatch, Parser, fixture, hookimpl, mark, skip
 
 from ml_peg import models
 from ml_peg.calcs.utils.run_log import (
@@ -94,6 +94,11 @@ def pytest_addoption(parser: Parser) -> None:
         "--d3-backend",
         choices=get_args(models.D3Backend),
         help="Backend for added D3 corrections (default: torch-dftd).",
+    )
+    parser.addoption(
+        "--backend",
+        choices=("native", *models.SYMMETRIX_BACKENDS),
+        help="Override the inference backend for this calculation.",
     )
     parser.addoption(
         "--run-slow",
@@ -445,11 +450,15 @@ def pytest_configure(config: Config) -> None:
         "markers", "multi_day: mark test as requiring multiple GPU days"
     )
 
-    if backend := config.getoption("--d3-backend"):
-        # DVC subprocesses inherit the choice. Restore it after in-process pytest.
-        patch = MonkeyPatch()
-        patch.setenv(models.D3_BACKEND_ENV_VAR, backend)
-        config.add_cleanup(patch.undo)
+    # DVC subprocesses inherit both overrides. Restore them after pytest.
+    patch = MonkeyPatch()
+    for option, variable in (
+        ("--backend", models.BACKEND_ENV_VAR),
+        ("--d3-backend", models.D3_BACKEND_ENV_VAR),
+    ):
+        if backend := config.getoption(option):
+            patch.setenv(variable, backend)
+    config.add_cleanup(patch.undo)
 
     # Set mock options from CLI input
     models.run_mock = config.getoption("--run-mock")
@@ -462,6 +471,35 @@ def pytest_configure(config: Config) -> None:
 
     if not logging_disabled():
         config.pluginmanager.register(RunLogger())
+
+
+@hookimpl(wrapper=True)
+def pytest_runtest_call(item: Item) -> Generator[None, None, None]:
+    """
+    Skip custom checkpoints whose architecture is known only on extraction.
+
+    Parameters
+    ----------
+    item
+        Calculation being run.
+
+    Yields
+    ------
+    None
+        Control to the calculation.
+    """
+    try:
+        yield
+    except models.UnsupportedSymmetrixModelError as exc:
+        skip(f"Symmetrix cannot run {item.name}: {exc}")
+
+    # Resolve the per-model backend after CLI overrides, including registry-only runs.
+    if target := _target(item):
+        from ml_peg.models.get_models import _load_models_yaml
+
+        config = _load_models_yaml().get(target[1], {})
+        if config.get("backend") == "symmetrix":
+            item.user_properties.append(("backend", "symmetrix"))
 
 
 def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
@@ -480,7 +518,21 @@ def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
     skip_very_slow = mark.skip(reason="need --run-very-slow option to run")
     skip_multi_day = mark.skip(reason="need --run-multi-day option to run")
     resuming = config.getoption("--skip-completed")
+    unsupported = set()
+    if config.getoption("--backend") in models.SYMMETRIX_BACKENDS:
+        from ml_peg.models.get_models import _load_models_yaml, supports_symmetrix
+
+        unsupported = {
+            name
+            for name, cfg in _load_models_yaml().items()
+            if not supports_symmetrix(cfg)
+        }
     for item in items:
+        if unsupported and hasattr(item, "callspec"):
+            name = _model_name(item.callspec.params)
+            if name in unsupported:
+                item.add_marker(mark.skip(reason=f"Symmetrix does not support {name}"))
+                continue
         # Checked first, as a completed calculation is worth skipping whatever
         # speed tier it belongs to
         if resuming and already_completed(item):

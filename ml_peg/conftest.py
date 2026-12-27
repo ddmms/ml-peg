@@ -97,6 +97,7 @@ class CitationReporter:
         """
         self.rootpath = Path(config.rootpath)
         self.script_paths: set[Path] = set()
+        self.used_symmetrix = False
         self.test_suite_ids: dict[Path, set[str]] = {}
 
     def pytest_collection_modifyitems(self, items: list[Item]) -> None:
@@ -134,6 +135,8 @@ class CitationReporter:
         path = self.rootpath / report.fspath
         if _is_calculation(path):
             self.script_paths.add(path)
+            if ("backend", "symmetrix") in report.user_properties:
+                self.used_symmetrix = True
 
     def pytest_terminal_summary(self, terminalreporter: TerminalReporter) -> None:
         """
@@ -155,6 +158,7 @@ class CitationReporter:
             summary = build_run_citations(
                 self.script_paths,
                 test_suite_ids_by_script=self.test_suite_ids,
+                used_symmetrix=self.used_symmetrix,
             )
         except CitationMetadataError as err:
             terminalreporter.write_line("")

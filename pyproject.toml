@@ -133,6 +133,12 @@ Documentation = "https://ddmms.github.io/ml-peg/"
 
 [dependency-groups]
 nvalchemi = ["nvalchemi-toolkit-ops[torch]>=0.3.0,<=0.6.0"]
+
+# Experimental Foundation ASE calculators, installed alongside either mace or nequip.
+symmetrix = [
+    "symmetrix @ git+https://github.com/wcwitt/symmetrix.git@f82a095252e4a43e789e4a486f6f560ce5a2f4ba#subdirectory=symmetrix",
+]
+
 # The WTE plugin is only available from GitHub, so use a uv group rather than
 # a pip extra whose source override would be ignored.
 thermal-conductivity = [

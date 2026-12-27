@@ -693,6 +693,8 @@ def format_citation_summary(
     benchmarks: Mapping[str, BenchmarkCredits],
     missing_benchmarks: Iterable[str] = (),
     test_suites: Mapping[str, Citation | None] | None = None,
+    *,
+    used_symmetrix: bool = False,
 ) -> str:
     """
     Format citation guidance as a self-contained block for the terminal.
@@ -706,6 +708,8 @@ def format_citation_summary(
     test_suites
         Mapping of source test suite label to its citation, or None where not yet
         supplied.
+    used_symmetrix
+        Include the papers requested by the Symmetrix developers.
 
     Returns
     -------
@@ -769,6 +773,22 @@ def format_citation_summary(
                 else ["    ! citation to be added"]
             )
 
+    if used_symmetrix:
+        # https://github.com/wcwitt/symmetrix#citing-symmetrix
+        listed = [c for credits in benchmarks.values() for c in credits.citations]
+        listed.extend(c for c in test_suites.values() if c)
+        backend_lines = []
+        for key in ("mace-off", "batatia2025foundation"):
+            try:
+                citation = Citation(**citation_fields(key))
+            except ValueError as err:
+                raise CitationMetadataError(str(err)) from err
+            if not any(_same_citation(citation, other) for other in listed):
+                backend_lines.extend(_citation_lines(citation, "  "))
+        if backend_lines:
+            lines.extend(_section("SYMMETRIX BACKEND"))
+            lines.extend(backend_lines)
+
     unfilled_test_suites = sum(1 for c in test_suites.values() if not c)
     incomplete, files = [], []
     if unfilled_benchmarks:
@@ -798,6 +818,8 @@ def build_run_citations(
     script_paths: Iterable[str | Path],
     test_suite_ids: Iterable[str] = (),
     test_suite_ids_by_script: Mapping[Path, Iterable[str]] | None = None,
+    *,
+    used_symmetrix: bool = False,
 ) -> str:
     """
     Build citation guidance for the benchmarks of a run.
@@ -811,6 +833,8 @@ def build_run_citations(
     test_suite_ids_by_script
         Test suite identifiers belonging to each calculation script. These references
         are added to the corresponding benchmark, excluding duplicate citations.
+    used_symmetrix
+        Whether any calculation used the Symmetrix backend.
 
     Returns
     -------
@@ -842,6 +866,7 @@ def build_run_citations(
         benchmarks,
         missing,
         test_suites,
+        used_symmetrix=used_symmetrix,
     )
 
 

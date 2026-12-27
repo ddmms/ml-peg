@@ -76,6 +76,7 @@ METADATA_FIELDS = frozenset(
         "datasets",
         "additional_supported_elements",
         "device",
+        "backend",
         "performance_kwargs",
     )
 )
