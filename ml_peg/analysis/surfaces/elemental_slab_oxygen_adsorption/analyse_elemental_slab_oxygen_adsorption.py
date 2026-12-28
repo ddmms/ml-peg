@@ -13,7 +13,6 @@ from functools import cache
 from pathlib import Path
 
 from ase.io import read
-import numpy as np
 import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_periodic_table
@@ -32,6 +31,10 @@ MODELS = get_model_names(current_models)
 CALC_PATH = CALCS_ROOT / "surfaces" / "elemental_slab_oxygen_adsorption" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "surfaces" / "elemental_slab_oxygen_adsorption"
 VALUES_PATH = OUT_PATH / "adsorption_energies.json"
+
+# Colour range of the periodic tables, in eV. This is fixed, so that models with
+# unphysical energies saturate instead of washing out the colours of the others
+COLOUR_LIMIT = 50.0
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
@@ -191,19 +194,6 @@ def periodic_tables(adsorption_energies: dict[str, list]) -> None:
         for model_name in MODELS
     }
 
-    # Share one colour scale across models, wide enough that no error is clipped.
-    # Failed single points are NaN, which max() propagates if seen before any finite
-    # value, so drop non-finite errors first
-    all_errors = np.abs(
-        [error for errors in model_errors.values() for error in errors.values()]
-    )
-    finite_errors = all_errors[np.isfinite(all_errors)]
-    limit = (
-        np.max(finite_errors)
-        if finite_errors.size
-        else DEFAULT_THRESHOLDS["MAE"]["bad"]
-    )
-
     ref_hover = {
         element: f"{energy:.3f}"
         for element, energy in zip(elements, ref_energies, strict=True)
@@ -231,8 +221,8 @@ def periodic_tables(adsorption_energies: dict[str, list]) -> None:
                 OUT_PATH / model_name / "adsorption_error_periodic_table.json"
             ),
             colorscale="RdBu",
-            zmin=-limit,
-            zmax=limit,
+            zmin=-COLOUR_LIMIT,
+            zmax=COLOUR_LIMIT,
             # Errors within the "good" threshold stay near the midpoint colour,
             # so outliers remain distinguishable rather than saturating the scale
             symlog_scale=DEFAULT_THRESHOLDS["MAE"]["good"],

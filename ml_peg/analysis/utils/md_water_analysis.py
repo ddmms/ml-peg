@@ -22,12 +22,78 @@ import numpy as np
 import pytest
 
 from ml_peg.analysis.utils import aml_md_analysis as aml
+from ml_peg.calcs.utils.water_md import md_calc_version
 
 # ASE writes/reads positions and velocities in Å; mdtraj stores them in nm.
 ANG_TO_NM = 0.1
 
 # Marks a model whose MD raised, so it scores as NaN instead of being dropped.
 FAILED = "failed"
+
+# Longest VACF lag compared, in fs. This is the one-sided width of the window the
+# VDOS is computed from (`aml.compute_all_vdos`, 2000 fs in total), so both metrics
+# see the same part of the correlation function. Beyond it the VACF has decayed
+# into estimator noise, which grows with lag as fewer samples contribute, and
+# would otherwise dominate the score.
+VACF_MAX_LAG = 1000.0
+
+
+def truncate_curves(
+    curves: dict[str, tuple[np.ndarray, np.ndarray]], max_x: float
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """
+    Keep the part of each curve whose abscissa does not exceed a limit.
+
+    Parameters
+    ----------
+    curves
+        Curves keyed by name, each given as a tuple of abscissa and ordinate arrays.
+    max_x
+        Largest abscissa to keep, in the units of the curves.
+
+    Returns
+    -------
+    dict[str, tuple[np.ndarray, np.ndarray]]
+        Truncated curves, with the same names and order as the input.
+    """
+    truncated = {}
+    for name, (x, y) in curves.items():
+        x_values = np.asarray(x)
+        keep = x_values <= max_x
+        truncated[name] = (x_values[keep], np.asarray(y)[keep])
+    return truncated
+
+
+def is_outdated(model_dir: Path, calc_version: int | None) -> bool:
+    """
+    Check whether a model's trajectory comes from another protocol version.
+
+    Scoring it would compare models run under different protocols, so the model is
+    reported as needing a rerun instead.
+
+    Parameters
+    ----------
+    model_dir
+        Directory containing the model's MD output.
+    calc_version
+        Protocol version the analysis expects, or `None` to accept any.
+
+    Returns
+    -------
+    bool
+        Whether the trajectory must not be scored.
+    """
+    if calc_version is None or not (model_dir / "md-traj.extxyz").is_file():
+        return False
+    found = md_calc_version(model_dir)
+    if found == calc_version:
+        return False
+    warn(
+        f"{model_dir.name} must be rerun: its MD used protocol v{found}, not "
+        f"v{calc_version}",
+        stacklevel=2,
+    )
+    return True
 
 
 def require_reference_data(data_path: Path) -> None:
@@ -161,6 +227,7 @@ def create_rdfs(
     curve_path: Path,
     *,
     expected_frames: int,
+    calc_version: int | None = None,
 ) -> dict[str, dict]:
     """
     Create RDFs for all models.
@@ -178,6 +245,9 @@ def create_rdfs(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
 
     Returns
     -------
@@ -213,7 +283,7 @@ def create_rdfs(
         traj_file = model_dir / "md-traj.extxyz"
         # "md-failed" is written by the calc when MD raised. Flag the model so it
         # scores NaN, rather than dropping out of the table as if never run.
-        if (model_dir / "md-failed").exists():
+        if (model_dir / "md-failed").exists() or is_outdated(model_dir, calc_version):
             rdfs[model_name] = FAILED
             continue
         if not traj_file.is_file():
@@ -255,6 +325,7 @@ def create_vdos(
     dt: float = 1,
     *,
     expected_frames: int,
+    calc_version: int | None = None,
 ) -> dict[str, dict]:
     """
     Create VDOS for all models.
@@ -275,6 +346,9 @@ def create_vdos(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
 
     Returns
     -------
@@ -310,7 +384,7 @@ def create_vdos(
         traj_file = model_dir / "md-traj.extxyz"
         # "md-failed" is written by the calc when MD raised. Flag the model so it
         # scores NaN, rather than dropping out of the table as if never run.
-        if (model_dir / "md-failed").exists():
+        if (model_dir / "md-failed").exists() or is_outdated(model_dir, calc_version):
             vdos[model_name] = FAILED
             continue
         if not traj_file.is_file():
@@ -343,6 +417,8 @@ def create_vacf(
     dt: float = 1,
     *,
     expected_frames: int,
+    calc_version: int | None = None,
+    max_lag: float = VACF_MAX_LAG,
 ) -> dict[str, dict]:
     """
     Create VACF for all models.
@@ -363,6 +439,12 @@ def create_vacf(
 
     expected_frames
         Minimum number of production frames required for a valid run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
+    max_lag
+        Longest lag kept, in fs, for both the reference and the model VACFs.
+        Default is `VACF_MAX_LAG`.
 
     Returns
     -------
@@ -374,7 +456,7 @@ def create_vacf(
 
     # Load reference VACF
     with open(f"{data_path}/vacf_reference.pkl", "rb") as f_in:
-        vacf["ref"] = pickle.load(f_in)
+        vacf["ref"] = truncate_curves(pickle.load(f_in), max_lag)
 
     # Load topology
     ref_topology = f"{data_path}/init.pdb"
@@ -398,7 +480,7 @@ def create_vacf(
         traj_file = model_dir / "md-traj.extxyz"
         # "md-failed" is written by the calc when MD raised. Flag the model so it
         # scores NaN, rather than dropping out of the table as if never run.
-        if (model_dir / "md-failed").exists():
+        if (model_dir / "md-failed").exists() or is_outdated(model_dir, calc_version):
             vacf[model_name] = FAILED
             continue
         if not traj_file.is_file():
@@ -412,9 +494,12 @@ def create_vacf(
 
             # Reference and model VACFs are compared by interpolation onto a common
             # time axis (see aml.compute_all_errors_vacf), so trajectory lengths need
-            # not match: the precomputed reference is used directly for every model.
+            # not match: the precomputed reference, cut at the same `max_lag`, is
+            # used directly for every model.
             vacf[f"ref_{model_name}"] = vacf["ref"]
-            vacf[model_name] = aml.compute_all_vacfs(test_vel, dt)
+            vacf[model_name] = truncate_curves(
+                aml.compute_all_vacfs(test_vel, dt), max_lag
+            )
         except Exception as exc:
             warn(f"Unable to analyse {model_name}: {exc}", stacklevel=2)
             vacf[model_name] = FAILED

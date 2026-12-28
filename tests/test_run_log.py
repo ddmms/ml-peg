@@ -100,6 +100,35 @@ def test_tmp_run_log_slow(mlip):
 '''
 
 
+PER_CASE_SCRIPT = '''
+"""Temporary benchmark writing each case's results to its own directory."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+OUT_PATH = Path(r"{out_path}")
+
+CALC_VERSION = 1
+
+
+def RESULT_PATHS(params):
+    """Get the results directory of one case."""
+    return [OUT_PATH / params["system"]]
+
+
+@pytest.mark.parametrize("system", ["A", "B"])
+@pytest.mark.parametrize("mlip", [("model", None)])
+def test_tmp_per_case(mlip, system):
+    """Write a fake result for one system."""
+    write_dir = OUT_PATH / system / mlip[0]
+    write_dir.mkdir(parents=True, exist_ok=True)
+    (write_dir / "result.xyz").write_text("result", encoding="utf8")
+'''
+
+
 def new_temporary_benchmark() -> None:
     """Create the temporary benchmark directory, clearing any left by a crash."""
     shutil.rmtree(TEMPORARY_BENCHMARK.parent, ignore_errors=True)
@@ -1698,3 +1727,31 @@ def test_logged_options(benchmark):
     # A run made with another value is not what is being asked for
     default = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
     assert "already completed" not in default.stdout
+
+
+def test_skip_completed_reruns_only_the_case_with_deleted_outputs(tmp_path):
+    """
+    Test that per-case result paths rerun only the case whose results went.
+
+    With one results directory per system, deleting one system's results must not
+    rerun the others.
+
+    Parameters
+    ----------
+    tmp_path
+        Pytest temporary directory fixture.
+    """
+    out_path = tmp_path / "outputs"
+    new_temporary_benchmark()
+    TEMPORARY_SCRIPT.write_text(
+        PER_CASE_SCRIPT.format(out_path=out_path), encoding="utf8"
+    )
+    try:
+        run_benchmark(TEMPORARY_SCRIPT)
+        shutil.rmtree(out_path / "B")
+        resumed = run_benchmark(TEMPORARY_SCRIPT, "--skip-completed", "-rs")
+        assert "SKIPPED [1] " in resumed.stdout
+        assert "1 passed" in resumed.stdout
+        assert (out_path / "B" / "model" / "result.xyz").is_file()
+    finally:
+        shutil.rmtree(TEMPORARY_BENCHMARK.parent)

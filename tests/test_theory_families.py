@@ -178,6 +178,13 @@ def test_invalid_metric_reference(level):
     ("benchmark", "metrics", "old_level", "level", "category"),
     [
         (
+            "bulk_crystal/materials_discovery",
+            ("Stability F1", "DAF", "Energy above hull MAE", "Failed relaxations"),
+            "PBE",
+            "PBE(+U)",
+            "GGA + U",
+        ),
+        (
             "physicality/water_slab_dipoles",
             ("σ",),
             None,

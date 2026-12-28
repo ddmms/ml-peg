@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
+from copy import copy
 from pathlib import Path
 from typing import Any
 
@@ -132,26 +132,26 @@ def test_relax_and_calculate_energy(mlip: tuple[str, Any]):
                         for initial_atoms, ref_atoms in zip(
                             atoms_list, ref_atoms_list, strict=True
                         ):
-                            atoms = deepcopy(initial_atoms)
+                            atoms = initial_atoms.copy()
                             # some calculators (e.g. UMA) reject non-integer charge.
                             atoms.info["charge"] = int(
                                 initial_atoms.info["ref_total_charge"]
                             )
                             atoms.info["spin"] = 1
 
-                            atoms.calc = deepcopy(calc)
+                            atoms.calc = copy(calc)
                             atoms.info["initial_energy"] = atoms.get_potential_energy()
 
                             # single-point MLIP energy at the (fixed) DFT-relaxed
                             # geometry -- isolates energy-ranking (spearmans) agreement
                             # from whether the MLIP's own relaxation finds a
                             # good structure
-                            ref_eval_atoms = deepcopy(ref_atoms)
+                            ref_eval_atoms = ref_atoms.copy()
                             ref_eval_atoms.info["charge"] = int(
                                 ref_atoms.info["ref_total_charge"]
                             )
                             ref_eval_atoms.info["spin"] = 1
-                            ref_eval_atoms.calc = deepcopy(calc)
+                            ref_eval_atoms.calc = copy(calc)
                             atoms.info["ref_structure_mlip_energy"] = (
                                 ref_eval_atoms.get_potential_energy()
                             )

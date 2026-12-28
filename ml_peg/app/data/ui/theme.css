@@ -572,6 +572,11 @@ a:hover {
   box-shadow: none !important;
 }
 
+/* Matbench Discovery supplies a white SVG with a transparent background. */
+html:not([data-theme="dark"]) #sidebar-nav a[href$="/test-suite/matbench-discovery"] img {
+  filter: brightness(0.2);
+}
+
 /* ---- Inline documentation link (replaces the old disclosure widget) ---- */
 .mlpeg-doc-link {
   display: inline-block;

@@ -21,6 +21,7 @@ from ml_peg.analysis.physicality.diatomics.analyse_diatomics import (
 )
 from ml_peg.calcs.physicality.diatomics import calc_diatomics
 from ml_peg.calcs.physicality.diatomics.prepare_reference import reference_curves
+from ml_peg.models.models import FairChemCalc
 
 
 def morse_curve(
@@ -170,6 +171,23 @@ class OffAxisCalculator(Calculator):
             raise ValueError("too close")
         force = np.array([distance, -2.0, 3.0])
         self.results = {"energy": 1.0, "forces": np.array([-force, force])}
+
+
+@pytest.mark.parametrize("checkpoint", ["uma-s-1p2", "uma-s-1p2p1"])
+def test_uma_diatomics_element_limit(tmp_path, monkeypatch, checkpoint):
+    """Skip unsupported pairs before inference, even for a custom registry name."""
+    monkeypatch.setattr(calc_diatomics, "OUT_PATH", tmp_path)
+    monkeypatch.setattr(calc_diatomics, "ELEMENTS", ["X", "H", "Es", "Fm", "Og"])
+    monkeypatch.setattr(calc_diatomics, "MIN_DISTANCE", 1.0)
+    monkeypatch.setattr(calc_diatomics, "N_POINTS", 2)
+    model = FairChemCalc(model_name=checkpoint, task_name="omat")
+    monkeypatch.setattr(model, "get_calculator", lambda **_: OffAxisCalculator())
+
+    calc_diatomics.run_diatomics("custom", model)
+
+    metadata = json.loads((tmp_path / "custom/metadata.json").read_text())
+    assert metadata["supported_pairs"] == ["Es-Es", "Es-H", "H-H"]
+    assert not metadata["failed_pairs"]
 
 
 @pytest.mark.filterwarnings("ignore:Error calculating energy")

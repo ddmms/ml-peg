@@ -17,6 +17,7 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.aqueous_solutions.ice_ih.calc_ice_ih import (
+    CALC_VERSION,
     RUN_STEPS,
     TIMESTEP,
     TRAJ_EVERY,
@@ -68,6 +69,7 @@ def created_rdfs() -> dict[str, dict]:
         CALC_PATH,
         RDF_CURVE_PATH,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 
@@ -169,6 +171,7 @@ def created_vdos() -> dict[str, dict]:
         VDOS_CURVE_PATH,
         dt=TIMESTEP * TRAJ_EVERY,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 
@@ -270,6 +273,7 @@ def created_vacf() -> dict[str, dict]:
         VACF_CURVE_PATH,
         dt=TIMESTEP * TRAJ_EVERY,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 

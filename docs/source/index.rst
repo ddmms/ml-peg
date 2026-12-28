@@ -13,6 +13,7 @@ may be contributed back to ML-PEG, or you can host your own version of the appli
 
    user_guide/index
    developer_guide/index
+   contributors
    API documentation <apidoc/ml_peg>
 
 ML-PEG is released under the `GNU General Public License version 3 <https://opensource.org/license/gpl-3-0>`_.

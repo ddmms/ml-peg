@@ -10,20 +10,20 @@ metrics:
     good: 0.5
     bad: 50.0
     unit: kcal/mol
-    tooltip: Mean Absolute Error for all systems
+    tooltip: Mean Absolute Error for systems where both the protein fragment and ligand have non-zero charges
     level_of_theory: CCSD(T)
-    weight: 1
+    weight: 0
   Ion-Neutral MAE:
     good: 0.5
     bad: 50.0
     unit: kcal/mol
-    tooltip: Mean Absolute Error for all systems
+    tooltip: Mean Absolute Error for systems where one fragment (protein or ligand) has a non-zero charge, and the other is neutral
     level_of_theory: CCSD(T)
-    weight: 1
+    weight: 0
   R²:
     good: 1
     bad: 0.5
     unit: null
-    tooltip: Mean Absolute Error for neutral systems
+    tooltip: Squared Pearson correlation coefficient for all systems
     level_of_theory: CCSD(T)
     weight: 1

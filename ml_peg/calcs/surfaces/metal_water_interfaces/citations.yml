@@ -1,0 +1,16 @@
+implementers:
+  - name: "Cheuk Hin Ho"
+    github: "CheukHinHoJerry"
+
+contributors: []
+
+citations:
+  - bibtex_key: dominguezflores2024metal
+    role: reference_data
+    detail: RPBE-D3(0) AIMD of metal/water interfaces
+  - bibtex_key: sahoo2025insights
+    role: inspired_by
+    detail: ML water density profiles at metal surfaces
+  - bibtex_key: schran2021machine
+    role: reference_method
+    detail: RDF analysis

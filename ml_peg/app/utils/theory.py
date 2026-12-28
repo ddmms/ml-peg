@@ -18,7 +18,7 @@ REFERENCE_CATEGORIES = {
         "PW91",
         "Perdew-Wang",
     },
-    "GGA + U": {"PBE+U"},
+    "GGA + U": {"PBE+U", "PBE(+U)"},
     "Meta-GGA": {"RSCAN", "SCAN", "r²SCAN", "TPSS"},
     "Hybrid DFT": {"B3LYP", "ωB97M-D3(BJ)", "B3LYP-D3(BJ)", "wB97X-D3", "ωB97M-V"},
     "Double-hybrid DFT": {"DSD-BLYP+D3(BJ)"},
@@ -54,6 +54,7 @@ _REFERENCE_GROUPS = {
         "PBE-D4",
         "PBE+D4",
     ),
+    "RPBE": ("RPBE", "RPBE+D3", "RPBE-D3", "RPBE-D3(0)", "RPBE+D3(0)"),
     "r²SCAN": ("r2SCAN", "r²SCAN", "r2SCAN-3c", "r²SCAN-3c"),
 }
 _ALIASES = {

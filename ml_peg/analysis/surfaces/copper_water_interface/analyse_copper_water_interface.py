@@ -31,6 +31,7 @@ from ml_peg.analysis.utils.utils import (
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.calcs.surfaces.copper_water_interface.calc_copper_water_interface import (  # noqa: E501
+    CALC_VERSION,
     RUN_STEPS,
     TIMESTEP,
     TRAJ_EVERY,
@@ -102,6 +103,7 @@ def created_rdfs() -> dict[str, dict]:
         CALC_PATH,
         RDF_CURVE_PATH,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 
@@ -203,6 +205,7 @@ def created_vdos() -> dict[str, dict]:
         VDOS_CURVE_PATH,
         dt=TIMESTEP * TRAJ_EVERY,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 
@@ -309,7 +312,9 @@ def stdev_dipole_z_deviation() -> dict[str, dict]:
     ref_dipole_stdev = np.std(ref_dipoles)
 
     for model_name in MODELS:
-        frames = read_production_frames(CALC_PATH / model_name, RUN_STEPS // TRAJ_EVERY)
+        frames = read_production_frames(
+            CALC_PATH / model_name, RUN_STEPS // TRAJ_EVERY, CALC_VERSION
+        )
         if not frames:
             dipole_results[model_name] = np.nan
             continue
@@ -478,6 +483,7 @@ def created_vacf() -> dict[str, dict]:
         VACF_CURVE_PATH,
         dt=TIMESTEP * TRAJ_EVERY,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 
@@ -580,6 +586,7 @@ def created_density() -> dict[str, dict]:
         CALC_PATH,
         DENSITY_CURVE_PATH,
         expected_frames=RUN_STEPS // TRAJ_EVERY,
+        calc_version=CALC_VERSION,
     )
 
 
@@ -688,7 +695,9 @@ def created_dipole_profile() -> dict[str, dict]:
         profiles["ref"] = pickle.load(f_in)
 
     for model_name in MODELS:
-        frames = read_production_frames(CALC_PATH / model_name, RUN_STEPS // TRAJ_EVERY)
+        frames = read_production_frames(
+            CALC_PATH / model_name, RUN_STEPS // TRAJ_EVERY, CALC_VERSION
+        )
         if not frames:
             profiles[model_name] = md.FAILED
             continue

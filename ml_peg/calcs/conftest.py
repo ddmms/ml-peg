@@ -234,13 +234,16 @@ def already_completed(item: Item) -> bool:
     Notes
     -----
     Results are looked for in ``OUT_PATH/<model>``, or in each directory listed in
-    the calculation module's ``RESULT_PATHS``, if it writes them elsewhere.
+    the calculation module's ``RESULT_PATHS``, if it writes them elsewhere. That may
+    instead be a function of the case's parameters other than the model.
     """
     target = _target(item)
     if target is None:
         return False
     out_path, model_name, _, params = target
     result_paths = getattr(item.module, "RESULT_PATHS", [out_path])
+    if callable(result_paths):  # Per case, from its parameters other than the model
+        result_paths = result_paths(params)
 
     case = read_cases(out_path, model_name).get(case_id(_case(item), params))
     return (
