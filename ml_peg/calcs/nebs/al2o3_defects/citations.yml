@@ -1,0 +1,10 @@
+implementers:
+  - name: "Tamás K. Stenczel"
+    github: "stenczelt"
+    email: "tks32@cam.ac.uk"
+
+contributors: []
+
+citations:
+  - bibtex_key: batatia2025foundation
+    role: reference_data

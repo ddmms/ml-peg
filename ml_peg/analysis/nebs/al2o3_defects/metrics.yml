@@ -1,0 +1,26 @@
+metrics:
+  Force MAE:
+    good: 0.05
+    bad: 0.5
+    unit: eV/Å
+    tooltip: "MAE between MLIP and DFT (PBE) single-point force components across all atoms and images."
+    level_of_theory: PBE
+  Force RMSE:
+    good: 0.05
+    bad: 0.5
+    unit: eV/Å
+    weight: 0
+    tooltip: "RMSE between MLIP and DFT (PBE) single-point force components across all atoms and images."
+    level_of_theory: PBE
+  Relative Energy MAE:
+    good: 0.1
+    bad: 0.5
+    unit: eV
+    tooltip: "MAE between MLIP and DFT (PBE) relative single-point energies along each dopant NEB path (image 0 shifted to 0 eV, evaluated over images i > 0)."
+    level_of_theory: PBE
+  Barrier MAE:
+    good: 0.1
+    bad: 0.5
+    unit: eV
+    tooltip: "MAE between MLIP and DFT (PBE) forward barrier heights (max(E) - E_0) across all dopant NEB paths."
+    level_of_theory: PBE
