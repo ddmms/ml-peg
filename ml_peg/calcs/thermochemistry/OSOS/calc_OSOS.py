@@ -123,6 +123,10 @@ def test_osos(mlip: tuple[str, Any]) -> None:
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
 
+    # The full set of molecule IDs in this benchmark, stored for analysis
+    with open(OUT_PATH / "mol_ids.json", "w") as f:
+        json.dump([atoms.info["mol_id"] for atoms in structs], f, indent=2)
+
     results = {}
     n_failed = 0
     for atoms in tqdm(structs, desc=f"Calculating TAE using {model_name}"):
@@ -139,14 +143,14 @@ def test_osos(mlip: tuple[str, Any]) -> None:
             )
             pred = np.nan
 
-        # A NaN e0 propagates into pred without raising, so count NaNs not exceptions
-        if np.isnan(pred):
-            n_failed += 1
-
         atoms.info["tae_pred"] = pred
         results[atoms.info["mol_id"]] = pred
 
         write(write_dir / f"{atoms.info['mol_id']}.xyz", atoms)
+
+        # A NaN e0 propagates into pred without raising, so count NaNs not exceptions
+        if np.isnan(pred):
+            n_failed += 1
 
     with open(write_dir / "e0s.json", "w") as f:
         json.dump(e0s, f, indent=2)
