@@ -11,9 +11,15 @@ from dash.dcc import Link, Store
 from dash.html import Div, Label, Span
 
 from ml_peg.app.utils.speed import SPEED_LEVELS
-from ml_peg.app.utils.theory import summarise_theory, theory_families
+from ml_peg.app.utils.theory import (
+    REFERENCE_CATEGORIES,
+    reference_category,
+    summarise_theory,
+    theory_families,
+)
 
 MAX_RESULTS = 8
+_CATEGORY_NAMES = {name.casefold() for name in REFERENCE_CATEGORIES}
 
 #: Levels of theory shown as badges on one result, before the speed badge.
 MAX_THEORY_BADGES = 2
@@ -84,8 +90,8 @@ def build_search_box() -> Div:
                 className="mlpeg-search-hint",
                 title=(
                     "Searching matches names, descriptions, metrics and levels "
-                    "of theory. Restrict a term to one field by prefixing it "
-                    "with the field name, quoting values that contain spaces: "
+                    "of theory. Try theory:GGA or theory:Meta-GGA. "
+                    "Quote names with spaces, for example "
                     'theory:"coupled cluster" metric:MAE speed:fast'
                 ),
             ),
@@ -279,6 +285,7 @@ def _entry(
         "kind": kind,
         "href": href,
         "badges": badges or [],
+        "theory_terms": [term.casefold() for term in fragments.get("theory", [])],
         "fields": {
             field: " ".join(fragments.get(field, [])).casefold()
             for field in SEARCH_FIELDS
@@ -341,6 +348,14 @@ def build_search_entries(
         for test in category_view["tests"]:
             metadata = test.get("metric_metadata") or {}
             speed = test.get("speed")
+            levels = metadata.get("theory_labels", [])
+            categories = sorted(
+                {
+                    category
+                    for level in levels
+                    if (category := reference_category(level))
+                }
+            )
             entries.append(
                 _entry(
                     test["name"],
@@ -355,8 +370,7 @@ def build_search_entries(
                             + metadata.get("metric_docs", [])
                         ),
                         "theory": (
-                            metadata.get("theory_labels", [])
-                            + metadata.get("theory_families", [])
+                            levels + metadata.get("theory_families", []) + categories
                         ),
                         "speed": _speed_terms(speed),
                     },
@@ -447,12 +461,17 @@ def match_entries(
             Whether the entry matches all terms.
         """
         fields = entry["fields"]
-        return all(
-            value in fields.get(field, "")
-            if field
-            else any(value in fields[bare] for bare in _BARE_FIELDS)
-            for field, value in terms
-        )
+        for field, value in terms:
+            # Match whole category names so GGA excludes Meta-GGA and GGA + U.
+            if field == "theory" and value in _CATEGORY_NAMES:
+                if value not in entry["theory_terms"]:
+                    return False
+            elif field:
+                if value not in fields.get(field, ""):
+                    return False
+            elif not any(value in fields[bare] for bare in _BARE_FIELDS):
+                return False
+        return True
 
     # Only unrestricted terms are typed to reach a known name, so the
     # starts-with boost ignores field-restricted ones.

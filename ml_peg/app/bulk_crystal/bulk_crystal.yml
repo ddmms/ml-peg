@@ -5,5 +5,6 @@ benchmark_weights:
   elasticity: 0
   high_pressure_relaxation: 0
   low_dimensional_relaxation: 0
+  materials_discovery: 0
   phonons: 0
   thermal_conductivity: 0

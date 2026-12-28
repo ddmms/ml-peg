@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from dash import no_update
 from dash.dash_table import DataTable
 import pytest
@@ -15,7 +17,7 @@ from ml_peg.app.utils.build_collections import (
     resolve_query,
     update_members,
 )
-from ml_peg.app.utils.search import build_search_entries
+from ml_peg.app.utils.search import build_search_entries, match_entries, metric_metadata
 
 
 def _table(name: str) -> DataTable:
@@ -216,3 +218,39 @@ def test_rescore_rows_drops_columns_the_table_no_longer_has() -> None:
     rescored = rescore_rows(rows, {"A Score": 1.0}, ["A Score"])
 
     assert rescored == [{"MLIP": "m", "id": "m", "A Score": 0.2, "Score": 0.2}]
+
+
+@pytest.mark.parametrize(
+    ("query", "matches"),
+    [
+        ("theory:GGA", ["Mixed", "PBE"]),
+        ("theory:meta-GGA", ["Mixed", "SCAN"]),
+        ('theory:"GGA + U"', ["Hubbard"]),
+        ('theory:"Hybrid DFT"', ["Hybrid"]),
+        ("theory:hybrid", ["Hybrid"]),
+        ("theory:DFT", ["Hubbard", "Hybrid", "Mixed", "PBE", "SCAN"]),
+        ("theory:Reference-free", ["Stability"]),
+        ("theory:GGA theory:Meta-GGA", ["Mixed"]),
+    ],
+)
+def test_reference_family_search(query, matches):
+    """Sidebar and collection searches share the registry and match any metric."""
+    levels = {
+        "PBE": ["PBE+D3"],
+        "Mixed": ["PBEsol", "r2SCAN"],
+        "SCAN": ["SCAN"],
+        "Hybrid": ["B3LYP/def2-TZVP"],
+        "Hubbard": ["PBE+U"],
+        "Stability": ["Reference-free"],
+    }
+    views = _views({"Test": list(levels)})
+    for test in views["Test"]["tests"]:
+        table = SimpleNamespace(
+            metric_levels_of_theory={
+                f"Metric {i}": level for i, level in enumerate(levels[test["name"]])
+            }
+        )
+        test["metric_metadata"] = metric_metadata(table)
+    entries = build_search_entries({"Test": "/test"}, {}, {}, views)
+    assert [item["label"] for item in match_entries(entries, query)] == matches
+    assert resolve_query(entries, query) == matches

@@ -19,7 +19,7 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 CASES = ct.load_cases()
 ORDERINGS = ct.load_orderings()
 
@@ -55,7 +55,7 @@ def test_brittle_crack(mlip: tuple[str, Any]) -> None:
         Tuple of ``(model_name, model)`` as provided by ``MODELS.items()``.
     """
     model_name, model = mlip
-    calc = model.get_calculator(precision="high")
+    calc = ct.vacuum_padded(model.get_calculator(precision="high"))
     out = OUT_PATH / model_name
     out.mkdir(parents=True, exist_ok=True)
     symbols = {case["symbol"] for case in CASES.values()}

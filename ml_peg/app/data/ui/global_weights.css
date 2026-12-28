@@ -58,6 +58,7 @@
 .mlpeg-global-weight-category[open] > summary::before { transform: rotate(45deg); }
 .mlpeg-global-weight-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0; min-width: 0; }
 .mlpeg-global-weight-category > summary > .mlpeg-global-weight-row { flex: 1; }
+.mlpeg-benchmark-references { display: block; color: var(--mlpeg-muted); font-size: 12px; }
 .mlpeg-global-weight-row label { overflow-wrap: anywhere; }
 .mlpeg-global-weight-row > div { flex-shrink: 0; }
 .mlpeg-global-weight-benchmarks { margin-left: 22px; padding-bottom: 10px; }

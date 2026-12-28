@@ -58,7 +58,9 @@ def get_surface_z(
     return float(np.mean(atoms.get_positions()[surface_idx_1:surface_idx_2, 2]))
 
 
-def read_production_frames(model_dir: Path, expected_frames: int) -> list[Atoms]:
+def read_production_frames(
+    model_dir: Path, expected_frames: int, calc_version: int | None = None
+) -> list[Atoms]:
     """
     Read a model's copper–water production trajectory.
 
@@ -68,15 +70,20 @@ def read_production_frames(model_dir: Path, expected_frames: int) -> list[Atoms]
         Directory containing the model's MD output.
     expected_frames
         Minimum number of frames required for analysis.
+    calc_version
+        Protocol version required of the trajectory. Default is `None`, which accepts
+        any.
 
     Returns
     -------
     list[Atoms]
         Production frames, or an empty list if the run is marked failed or its
-        trajectory is missing, unreadable, or incomplete.
+        trajectory is missing, outdated, unreadable, or incomplete.
     """
     trajectory = model_dir / "md-traj.extxyz"
     if (model_dir / "md-failed").exists() or not trajectory.is_file():
+        return []
+    if md.is_outdated(model_dir, calc_version):
         return []
     try:
         frames = read(trajectory, ":")
@@ -145,6 +152,7 @@ def create_density_profiles(
     elements: tuple[str, ...] = ("O", "H"),
     *,
     expected_frames: int,
+    calc_version: int | None = None,
 ) -> dict[str, dict]:
     """
     Create density profiles for the reference and all models.
@@ -168,6 +176,9 @@ def create_density_profiles(
         Chemical symbols to build a profile for. Default is ("O", "H").
     expected_frames
         Minimum production frame count required for a successful model run.
+    calc_version
+        Protocol version required of the trajectories. Default is `None`, which
+        accepts any.
 
     Returns
     -------
@@ -187,7 +198,7 @@ def create_density_profiles(
     for model_name in models:
         model_dir = calc_path / model_name
 
-        frames = read_production_frames(model_dir, expected_frames)
+        frames = read_production_frames(model_dir, expected_frames, calc_version)
         if not frames:
             profiles[model_name] = md.FAILED
             continue

@@ -137,6 +137,9 @@ Help for this command can be found by running ``ml_peg analyse --help``:
     │ --test                        TEXT  Test to run analysis for. Default is all tests. [default: *]               │
     │ --update      --no-update           Whether to update saved tables and plots, preserving results for models    │
     │                                     not being analysed, rather than overwriting them. [default: no-update]     │
+    │ --metadata-only  --no-metadata-only Whether to only update metadata (thresholds, weights, tooltips) of saved   │
+    │                                     tables from metrics.yml, recalculating scores without re-running the       │
+    │                                     analysis. [default: no-metadata-only]                                      │
     │ --verbose     --no-verbose          Whether to run pytest with verbose and stdout printed. [default: verbose]  │
     │ --help                              Show this message and exit.                                                │
     ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -197,6 +200,76 @@ lines are likewise recalculated across preserved and new traces.
     therefore removes the saved results of every other model. Pass a models file that
     defines all models to be shown, and a warning naming the models whose results are
     about to be removed is raised otherwise.
+
+
+Updating metadata only
+~~~~~~~~~~~~~~~~~~~~~~
+
+Changing a benchmark's thresholds or weights changes its scores, but not its metric
+values, so the analysis does not need to be rerun. To apply the current
+``metrics.yml`` of each benchmark to its saved tables, use ``--metadata-only``:
+
+.. code-block:: bash
+
+    ml_peg analyse --category surfaces --test OC157 --metadata-only
+
+Thresholds, weights, tooltips, and levels of theory are reloaded from
+``ml_peg/analysis/<category>/<benchmark>/metrics.yml``, and scores are recalculated
+from the metric values already saved in the table. All other saved data, including
+figures, is left untouched. Benchmarks selected by ``--category`` and ``--test`` that
+have not been analysed yet are skipped.
+
+This does not run ``pytest``, so ``--models``, ``--models-file``, and ``--update``
+have no effect, and ``--test-suite`` is not supported.
+
+.. note::
+
+    Metrics that are no longer defined in ``metrics.yml``, such as those with
+    thresholds defined in the analysis script itself, keep their saved metadata, and a
+    warning naming them is raised.
+
+.. warning::
+
+    Figures are not rebuilt. Benchmarks that set their colour scales or axis limits
+    from their thresholds, such as ``equation_of_state_acwf``, keep figures drawn with
+    the thresholds in force when they were last analysed.
+
+
+.. _metadata-only-opt-out:
+
+Benchmarks that cannot be updated on their own
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Updating metadata on its own assumes that a benchmark's metric values do not depend
+on its thresholds. This is not true of every benchmark: ``brittle_crack`` counts the
+uncovered part of the DFT load window at the bad threshold, so a saved value is only
+meaningful against the thresholds it was calculated with. Rescoring such values would
+silently give a model credit it has not earned.
+
+Metrics like these must be declared ``threshold_dependent`` in ``metrics.yml``:
+
+.. code-block:: yaml
+
+    metrics:
+      Si (110)[1-10] K error:
+        good: 0.0803
+        bad: 0.2409
+        unit: "K/K_G"
+        tooltip: "..."
+        level_of_theory: PBE
+        # The uncovered part of the DFT window is counted at the bad threshold
+        threshold_dependent: true
+
+``--metadata-only`` then skips every table of that benchmark, raising a warning that
+its analysis must be rerun in full, rather than saving scores that do not match its
+current ``metrics.yml``. The declaration is also saved with the metric's thresholds in
+the benchmark's table, and is ignored by the app.
+
+.. note::
+
+    The same limitation applies to thresholds edited in the app, and to rows preserved
+    by ``--update`` for models that are not being reanalysed. Changing the thresholds
+    of a benchmark that has opted out means rerunning its analysis for every model.
 
 
 Updating bespoke figures

@@ -7,10 +7,10 @@ from collections.abc import Iterator
 from os import environ
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 from warnings import catch_warnings, simplefilter
 
-from pytest import Config, Item, Parser, fixture, hookimpl, mark
+from pytest import Config, Item, MonkeyPatch, Parser, fixture, hookimpl, mark
 
 from ml_peg import models
 from ml_peg.calcs.utils.run_log import (
@@ -90,6 +90,11 @@ def pytest_addoption(parser: Parser) -> None:
     parser
         Pytest parser object.
     """
+    parser.addoption(
+        "--d3-backend",
+        choices=get_args(models.D3Backend),
+        help="Backend for added D3 corrections (default: torch-dftd).",
+    )
     parser.addoption(
         "--run-slow",
         action="store_true",
@@ -229,13 +234,16 @@ def already_completed(item: Item) -> bool:
     Notes
     -----
     Results are looked for in ``OUT_PATH/<model>``, or in each directory listed in
-    the calculation module's ``RESULT_PATHS``, if it writes them elsewhere.
+    the calculation module's ``RESULT_PATHS``, if it writes them elsewhere. That may
+    instead be a function of the case's parameters other than the model.
     """
     target = _target(item)
     if target is None:
         return False
     out_path, model_name, _, params = target
     result_paths = getattr(item.module, "RESULT_PATHS", [out_path])
+    if callable(result_paths):  # Per case, from its parameters other than the model
+        result_paths = result_paths(params)
 
     case = read_cases(out_path, model_name).get(case_id(_case(item), params))
     return (
@@ -436,6 +444,12 @@ def pytest_configure(config: Config) -> None:
     config.addinivalue_line(
         "markers", "multi_day: mark test as requiring multiple GPU days"
     )
+
+    if backend := config.getoption("--d3-backend"):
+        # DVC subprocesses inherit the choice. Restore it after in-process pytest.
+        patch = MonkeyPatch()
+        patch.setenv(models.D3_BACKEND_ENV_VAR, backend)
+        config.add_cleanup(patch.undo)
 
     # Set mock options from CLI input
     models.run_mock = config.getoption("--run-mock")

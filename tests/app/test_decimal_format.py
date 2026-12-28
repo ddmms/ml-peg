@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 from dash.dash_table import DataTable
 import pytest
 
@@ -137,16 +135,10 @@ def test_summary_table_columns_share_one_precision() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "trigger", ["B1-table-normalized-toggle", "B1-table-weight-store"]
-)
 def test_benchmark_columns_share_one_precision_when_normalized(
-    benchmark_callback, monkeypatch, trigger: str
+    benchmark_callback,
 ) -> None:
-    """Normalised metrics are all 3 dp; raw metrics keep their own decimals."""
-    monkeypatch.setattr(
-        register_callbacks, "ctx", SimpleNamespace(triggered_id=trigger)
-    )
+    """Normalised metrics are all 3 dp. Raw metrics keep their own decimals."""
 
     def columns_for(toggle_value: list[str] | None) -> dict[str, str]:
         result = benchmark_callback(
@@ -155,7 +147,6 @@ def test_benchmark_columns_share_one_precision_when_normalized(
             toggle_value,
             None,
             None,
-            [dict(row) for row in RAW_ROWS],
             [dict(row) for row in RAW_ROWS],
             None,
             [dict(column) for column in COLUMNS],

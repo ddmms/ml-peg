@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-import time
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import dash
 from dash import (
     ALL,
     MATCH,
     ClientsideFunction,
-    Dash,
     Input,
     Output,
     Patch,
@@ -25,7 +23,6 @@ from dash import (
 )
 from dash.dash_table import DataTable
 from dash.exceptions import PreventUpdate
-import pandas as pd
 
 from ml_peg.analysis.utils.utils import (
     calc_metric_scores,
@@ -34,15 +31,18 @@ from ml_peg.analysis.utils.utils import (
     update_score_style,
 )
 from ml_peg.app.utils.model_order import order_model_rows, register_model_order_reset
+from ml_peg.app.utils.reference_weights import ReferenceSelection, reference_weights
 from ml_peg.app.utils.utils import (
     DEFAULT_COLORMAP,
     HIDE_COLUMN_ID,
     SCORE_TABLE_DECIMALS,
     SUMMARY_TABLE_ID,
     Thresholds,
+    add_uncertainty_tooltips,
     apply_column_decimals,
     build_level_of_theory_warnings,
     build_run_state_warnings,
+    build_table_csv_frame,
     build_threshold_input_style,
     clean_thresholds,
     drop_empty_model_rows,
@@ -62,6 +62,9 @@ from ml_peg.models.get_models import get_model_names
 
 # The implicit selection before the model filter is first touched.
 MODELS = get_model_names(current_models)
+
+if TYPE_CHECKING:
+    from ml_peg.app.base_app import BaseApp
 
 THRESHOLD_INPUT_STEP = 0.0001
 THRESHOLD_ROUND_DIGITS = 10
@@ -462,6 +465,7 @@ def register_category_table_callbacks(
     model_levels: dict[str, str | None] | None = None,
     metric_levels: dict[str, str | None] | None = None,
     model_configs: dict[str, Any] | None = None,
+    uncertainties: dict[str, Any] | None = None,
     scores_store_id: str = "summary-table-scores-store",
     summary_suffix: str = "-summary-table",
     run_states: dict[str, dict[str, str]] | None = None,
@@ -483,6 +487,8 @@ def register_category_table_callbacks(
         Mapping of metric name -> level of theory metadata.
     model_configs
         Optional configuration metadata for each model.
+    uncertainties
+        Optional metric uncertainties, keyed by model name then metric name.
     scores_store_id
         ID of the global scores store this summary table writes into. Default is
         "summary-table-scores-store" (the overall summary's inputs).
@@ -498,99 +504,6 @@ def register_category_table_callbacks(
     register_model_order_reset(table_id)
     register_hide_model_callbacks(table_id)
 
-    @callback(
-        Output(table_id, "data", allow_duplicate=True),
-        Output(table_id, "style_data_conditional", allow_duplicate=True),
-        Output(table_id, "tooltip_data", allow_duplicate=True),
-        Input(f"{table_id}-raw-data-store", "data"),
-        State(f"{table_id}-computed-store", "data"),
-        State(f"{table_id}-weight-store", "data"),
-        State(f"{table_id}-thresholds-store", "data"),
-        State(f"{table_id}-normalized-toggle", "value"),
-        State("selected-models-store", "data"),
-        State("cmap-store", "data"),
-        State(f"{table_id}-raw-tooltip-store", "data"),
-        State(table_id, "columns"),
-        State("model-order-store", "data", allow_optional=True),
-        prevent_initial_call=True,
-        optional=True,
-        **COMPRESS_STORES,
-    )
-    def update_table_from_store(
-        stored_raw_data: list[dict] | None,
-        stored_computed_data: list[dict] | None,
-        weights: dict[str, float] | None,
-        thresholds: dict | None,
-        toggle_value: list[str] | None,
-        selected_models: list[str] | None,
-        cmap_name: str | None,
-        raw_tooltips: dict[str, str] | None,
-        current_columns: list[dict] | None,
-        model_order: dict | None = None,
-    ) -> tuple[list[dict], list[dict], list[dict]]:
-        """
-        Update visible table from cached data when the raw data store changes.
-
-        Parameters
-        ----------
-        stored_raw_data
-            Stored raw table data.
-        stored_computed_data
-            Stored computed table data.
-        weights
-            Stored weights for the table.
-        thresholds
-            Stored thresholds for the table.
-        toggle_value
-            Value of toggle to show normalised values.
-        selected_models
-            List of model names currently selected in the model filter.
-        cmap_name
-            Colourmap name from the cmap store.
-        raw_tooltips
-            Stored raw tooltip text for the table.
-        current_columns
-            Current table columns.
-        model_order
-            Global alphabetical/random ordering mode and stable random seed.
-
-        Returns
-        -------
-        tuple[list[dict], list[dict], list[dict]]
-            Updated rows, styles and aligned tooltips for the visible table.
-        """
-        display_rows = get_scores(
-            stored_raw_data, stored_computed_data, thresholds, toggle_value
-        )
-        scored_rows = calc_metric_scores(stored_raw_data, thresholds=thresholds)
-        filtered_rows = order_model_rows(
-            filter_rows_by_models(display_rows, selected_models), model_order
-        )
-        filtered_scores = order_model_rows(
-            filter_rows_by_models(scored_rows, selected_models), model_order
-        )
-        style = (
-            get_table_style(
-                filtered_rows,
-                scored_data=filtered_scores,
-                cmap_name=cmap_name or DEFAULT_COLORMAP,
-                weights=weights,
-                score_rows=display_rows,
-            )
-            if filtered_rows
-            else []
-        )
-        style, tooltip_data = apply_level_of_theory_warnings(
-            filtered_rows,
-            style,
-            model_levels=model_levels,
-            metric_levels=metric_levels,
-            model_configs=model_configs,
-            selected_models=selected_models,
-            run_states=run_states,
-        )
-        return filtered_rows, style, tooltip_data
-
     # Benchmark tables
     if use_thresholds:
 
@@ -600,24 +513,17 @@ def register_category_table_callbacks(
             Output(table_id, "tooltip_data", allow_duplicate=True),
             Output(table_id, "columns", allow_duplicate=True),
             Output(table_id, "tooltip_header", allow_duplicate=True),
-            Output(f"{table_id}-computed-store", "data", allow_duplicate=True),
-            Output(f"{table_id}-raw-data-store", "data", allow_duplicate=True),
             Input(f"{table_id}-weight-store", "data"),
             Input(f"{table_id}-thresholds-store", "data"),
             Input(f"{table_id}-normalized-toggle", "value"),
             Input("selected-models-store", "data"),
             Input("cmap-store", "data"),
-            State(f"{table_id}-raw-data-store", "data"),
-            State(f"{table_id}-computed-store", "data"),
+            Input(f"{table_id}-raw-data-store", "data"),
             State(f"{table_id}-raw-tooltip-store", "data"),
             State(table_id, "columns"),
             Input("model-order-store", "data", allow_optional=True),
-            # "initial_duplicate" (not True): a benchmark table re-mounted on
-            # navigation must re-derive its scores from the persisted weight/
-            # threshold stores, otherwise it shows the build-time default and a
-            # user's edits appear to reset when they return to the page (review:
-            # weight-persistence race). The cost is a redundant initial recompute
-            # per off-screen benchmark — accepted as the original, correct value.
+            # Excluding a column can leave every score unchanged.
+            Input("reference-filter", "data", allow_optional=True),
             prevent_initial_call="initial_duplicate",
             optional=True,
             **COMPRESS_STORES,
@@ -629,21 +535,19 @@ def register_category_table_callbacks(
             selected_models: list[str] | None,
             cmap_name: str | None,
             stored_raw_data: list[dict] | None,
-            stored_computed_data: list[dict] | None,
             raw_tooltips: dict[str, str] | None,
             current_columns: list[dict] | None,
             model_order: dict | None = None,
+            references: ReferenceSelection = None,
         ) -> tuple[
             list[dict],
             list[dict],
             list[dict],
             list[dict],
             dict[str, str] | None,
-            list[dict],
-            list[dict],
         ]:
             """
-            Update table when stored weights/threshold change, or page is changed.
+            Render the benchmark without writing back to its score stores.
 
             Parameters
             ----------
@@ -657,88 +561,26 @@ def register_category_table_callbacks(
                 List of model names currently selected in the model filter.
             stored_raw_data
                 Table data.
-            stored_computed_data
-                Latest table rows emitted by the table.
             model_order
                 Global alphabetical/random ordering mode and stable random seed.
+            references
+                Reference groups selected for scoring.
             """
             if not stored_raw_data or current_columns is None:
                 raise PreventUpdate
 
             thresholds = clean_thresholds(stored_threshold)
-            show_normalized = bool(toggle_value) and toggle_value[0] == "norm"
-            trigger_id = ctx.triggered_id
-
-            # Page changes and toggle flips reuse the cached scored rows rather than
-            # recalculating scores, we only re-score when weights/thresholds change.
-            if (
-                trigger_id in (f"{table_id}-normalized-toggle", "cmap-store")
-                and stored_computed_data
-            ):
-                # Colour/normalise flips don't change scores, but the computed-store
-                # is only warmed to calc_metric_scores(raw, thresholds) by the
-                # weights/thresholds branch below, which does not fire on the very
-                # first paint (initial_duplicate) — so before the user's first weight
-                # edit the store still holds the raw baked rows. Recompute the scores
-                # here so colouring and the normalised view are correct on the very
-                # first colour/toggle flip (get_table_style colouring stays memoized).
-                scored_rows = calc_metric_scores(stored_raw_data, thresholds=thresholds)
-                display_rows = get_scores(
-                    stored_raw_data, scored_rows, thresholds, toggle_value
-                )
-                filtered_rows = order_model_rows(
-                    filter_rows_by_models(display_rows, selected_models), model_order
-                )
-                filtered_scores = order_model_rows(
-                    filter_rows_by_models(scored_rows, selected_models), model_order
-                )
-                style = (
-                    get_table_style(
-                        filtered_rows,
-                        scored_data=filtered_scores,
-                        cmap_name=cmap_name or DEFAULT_COLORMAP,
-                        weights=stored_weights,
-                        score_rows=display_rows,
-                    )
-                    if filtered_rows
-                    else []
-                )
-                style, tooltip_data = apply_level_of_theory_warnings(
-                    filtered_rows,
-                    style,
-                    model_levels=model_levels,
-                    metric_levels=metric_levels,
-                    model_configs=model_configs,
-                    selected_models=selected_models,
-                    run_states=run_states,
-                )
-                columns = apply_column_decimals(
-                    format_metric_columns(current_columns, thresholds, show_normalized),
-                    filtered_rows,
-                    decimals=SCORE_TABLE_DECIMALS if show_normalized else None,
-                )
-                tooltips = format_tooltip_headers(
-                    raw_tooltips, thresholds, show_normalized
-                )
-                return (
-                    filtered_rows,
-                    style,
-                    tooltip_data,
-                    columns,
-                    tooltips,
-                    stored_computed_data,
-                    stored_raw_data,
-                )
-
-            # Update overall table score for new weights and thresholds
-            metrics_data = calc_table_scores(
-                stored_raw_data, stored_weights, thresholds
+            stored_weights = reference_weights(
+                stored_weights,
+                (column["id"] for column in current_columns),
+                metric_levels,
+                references,
             )
-            # Update stored scores per metric
+            show_normalized = bool(toggle_value) and toggle_value[0] == "norm"
+            # The initial computed store can still contain unnormalised rows.
             scored_rows = calc_metric_scores(stored_raw_data, thresholds)
-            # Select between unitful and unitless data
             display_rows = get_scores(
-                metrics_data, scored_rows, thresholds, toggle_value
+                stored_raw_data, scored_rows, thresholds, toggle_value
             )
             filtered_rows = order_model_rows(
                 filter_rows_by_models(display_rows, selected_models), model_order
@@ -766,6 +608,13 @@ def register_category_table_callbacks(
                 selected_models=selected_models,
                 run_states=run_states,
             )
+            tooltip_data = add_uncertainty_tooltips(
+                filtered_rows,
+                tooltip_data,
+                uncertainties,
+                thresholds,
+                show_normalized=show_normalized,
+            )
             columns = apply_column_decimals(
                 format_metric_columns(current_columns, thresholds, show_normalized),
                 filtered_rows,
@@ -779,8 +628,6 @@ def register_category_table_callbacks(
                 tooltip_data,
                 columns,
                 tooltips,
-                scored_rows,
-                metrics_data,
             )
 
     else:
@@ -1314,11 +1161,14 @@ def register_plot_download_callbacks() -> None:
     )
 
 
-def register_download_callbacks(table_id: str) -> None:
+def register_download_callbacks(
+    table_id: str, uncertainties: dict[str, Any] | None = None
+) -> None:
     """
     Register minimal table download callbacks for CSV, PNG, and SVG.
 
-    CSV exports are generated from the table's Dash data payload. PNG/SVG exports
+    CSV exports are generated from the table's Dash data payload, with columns for
+    any metric uncertainties shown in the cell tooltips. PNG/SVG exports
     are different: Python sends a small request to the browser, then the browser
     captures the table exactly as it has already been drawn on the page. That is
     what preserves conditional colours, warning styles, current column headers, and
@@ -1328,6 +1178,8 @@ def register_download_callbacks(table_id: str) -> None:
     ----------
     table_id
         ID of table to export.
+    uncertainties
+        Optional metric uncertainties, keyed by model name then metric name.
     """
 
     @callback(
@@ -1337,6 +1189,8 @@ def register_download_callbacks(table_id: str) -> None:
         State(f"{table_id}-download-format", "value"),
         State(table_id, "data"),
         State(table_id, "columns"),
+        # Summary tables have no toggle
+        State(f"{table_id}-normalized-toggle", "value", allow_optional=True),
         prevent_initial_call=True,
         optional=True,
         **COMPRESS_STORES,
@@ -1346,6 +1200,7 @@ def register_download_callbacks(table_id: str) -> None:
         download_format: str,
         table_data: list[dict] | None,
         columns: list[dict] | None,
+        toggle_value: list[str] | None,
     ) -> tuple[dict | Any, dict | Any]:
         """
         Dispatch table download request.
@@ -1360,6 +1215,8 @@ def register_download_callbacks(table_id: str) -> None:
             Currently visible table rows.
         columns
             Current table column metadata.
+        toggle_value
+            Value of the normalised toggle, if the table has one.
 
         Returns
         -------
@@ -1382,11 +1239,12 @@ def register_download_callbacks(table_id: str) -> None:
         ]
 
         if fmt == "csv":
-            if table_data:
-                frame = pd.DataFrame(table_data)
-                frame = frame.reindex(columns=export_cols)
-            else:
-                frame = pd.DataFrame(columns=export_cols)
+            frame = build_table_csv_frame(
+                table_data,
+                export_cols,
+                uncertainties,
+                show_normalized=bool(toggle_value) and toggle_value[0] == "norm",
+            )
             return (
                 dcc.send_data_frame(
                     frame.to_csv,
@@ -1421,136 +1279,91 @@ def register_download_callbacks(table_id: str) -> None:
     )
 
 
-def register_filter_tables_callback(apps: dict[str, Dash]) -> None:
+def _register_benchmark_scores(app: BaseApp) -> None:
     """
-    Update all tables when filter dropdown value changes.
+    Register a single score writer for filters and settings edits.
 
     Parameters
     ----------
-    apps
-        Dictionary of test apps to register callbacks for.
+    app
+        Benchmark whose session stores must update even when its page is hidden.
     """
-    app_entries = []
-    for app in apps.values():
-        app_entries.append(
-            {
-                "app": app,
-                "weight_state": State(f"{app.table_id}-weight-store", "data"),
-                "threshold_state": State(f"{app.table_id}-thresholds-store", "data"),
-                "computed_state": State(f"{app.table_id}-computed-store", "data"),
-                "raw_state": State(f"{app.table_id}-raw-data-store", "data"),
-            }
-        )
-
-    outputs = []
-    for entry in app_entries:
-        app = entry["app"]
-        outputs.extend(
-            [
-                Output(f"{app.table_id}-computed-store", "data"),
-                Output(f"{app.table_id}-raw-data-store", "data", allow_duplicate=True),
-            ]
-        )
-    # Always-set "done" tick so the filter-loading overlay can hide once the
-    # recompute has finished, regardless of which table stores actually changed.
-    outputs.append(Output("filter-recompute-done", "data"))
-    states = []
-    for entry in app_entries:
-        states.extend(
-            [
-                entry["weight_state"],
-                entry["threshold_state"],
-                entry["computed_state"],
-                entry["raw_state"],
-            ]
-        )
+    table_id = app.table_id
 
     @callback(
-        outputs,
+        Output(f"{table_id}-computed-store", "data"),
+        Output(f"{table_id}-raw-data-store", "data"),
         Input("element-filter", "data"),
-        states,
+        Input("reference-filter", "data"),
+        Input(f"{table_id}-weight-store", "data"),
+        Input(f"{table_id}-thresholds-store", "data"),
+        State(f"{table_id}-computed-store", "data"),
+        State(f"{table_id}-raw-data-store", "data"),
         prevent_initial_call=True,
-        # Four stores per table across every app: the largest payload in the app.
         **COMPRESS_STORES,
     )
-    def recompute_tables(elements, *args):
+    def recompute_table(elements, references, weights, thresholds, computed, raw):
         """
-        Recompute all benchmark tables when element filter is applied.
+        Score the latest settings together, even for an unmounted table.
 
         Parameters
         ----------
         elements
-            List of selected elements to filter by.
-        *args
-            Weight and threshold states for each app.
+            Excluded elements.
+        references
+            Selected reference methods.
+        weights
+            User weights before applying the reference selection.
+        thresholds
+            Current normalisation bounds.
+        computed
+            Previous normalised rows.
+        raw
+            Previous rows in the original metric units.
 
         Returns
         -------
-        list
-            Callback outputs ordered as two entries per benchmark app: the
-            rescored table rows used for normalised display, followed by the
-            filtered metric rows used as the raw table source. Unchanged outputs
-            are returned as ``dash.no_update``. The final entry is the
-            ``filter-recompute-done`` tick that tells the loading overlay to hide.
+        tuple
+            Normalised and raw rows, skipping unchanged stores.
         """
-        start = time.monotonic()
+        effective = reference_weights(
+            weights, app.metrics, app.table.metric_levels_of_theory, references
+        )
+        # Some benchmarks return shared rows. Scoring mutates the Score column.
+        rows = [row.copy() for row in app.filter_table(elements)]
+        metrics = calc_table_scores(rows, effective, thresholds)
+        scores = calc_metric_scores(metrics, thresholds)
+        return (
+            no_update if store_data_equal(scores, computed) else scores,
+            no_update if store_data_equal(metrics, raw) else metrics,
+        )
 
-        # Rebuild inputs for each app
-        per_app_state = {}
-        iterator = iter(args)
 
-        for entry in app_entries:
-            app = entry["app"]
-            per_app_state[app.table_id] = {
-                "weights": next(iterator),
-                "thresholds": next(iterator),
-                "computed": next(iterator),
-                "raw": next(iterator),
-            }
+def register_filter_tables_callback(apps: dict[str, BaseApp]) -> None:
+    """
+    Register benchmark scoring and signal completion after element filtering.
 
-        results = []
+    Parameters
+    ----------
+    apps
+        Loaded benchmark apps.
+    """
+    for app in apps.values():
+        _register_benchmark_scores(app)
 
-        for entry in app_entries:
-            app = entry["app"]
-            state = per_app_state[app.table_id]
-            weights = state["weights"]
-            thresholds = state["thresholds"]
-            current_scored_rows = state["computed"]
-            current_metrics_data = state["raw"]
-
-            updated_data = app.filter_table(elements)
-
-            # Update overall table score for new weights and thresholds
-            metrics_data = calc_table_scores(updated_data, weights, thresholds)
-
-            # Update stored scores per metric
-            scored_rows = calc_metric_scores(updated_data, thresholds)
-
-            # Only update stores whose filtered data changed. This prevents
-            # downstream table callbacks from re-running after no-op filter events.
-            if store_data_equal(scored_rows, current_scored_rows):
-                results.append(no_update)
-            else:
-                results.append(scored_rows)
-
-            if store_data_equal(metrics_data, current_metrics_data):
-                results.append(no_update)
-            else:
-                results.append(metrics_data)
-
-        # Hold the result until a minimum time has elapsed so the loading overlay
-        # stays visible long enough to read instead of flashing on fast recomputes.
-        min_loading_s = 0.15
-        remaining = min_loading_s - (time.monotonic() - start)
-        if remaining > 0:
-            time.sleep(remaining)
-
-        # Final output drives the filter-recompute-done store. It is a timestamp
-        # so the value changes on every recompute: hide_filter_loading
-        # fires only when filter-recompute-done changes, so a constant value would
-        # stop hiding the overlay after the first apply.
-        results.append(time.monotonic())
-        return results
+    # Dash waits for all dependent score callbacks before running this locally.
+    # Do not send the tables back to the server just to hide the overlay.
+    clientside_callback(
+        """function() {
+            const changes = dash_clientside.callback_context.triggered;
+            return changes.some(item => item.prop_id === 'element-filter.data')
+                ? Date.now() : dash_clientside.no_update;
+        }""",
+        Output("filter-recompute-done", "data"),
+        Input("element-filter", "data"),
+        [Input(f"{app.table_id}-computed-store", "data") for app in apps.values()],
+        prevent_initial_call=True,
+    )
 
 
 def register_filter_loading_callback() -> None:
@@ -1558,20 +1371,18 @@ def register_filter_loading_callback() -> None:
     Drive the filter-loading overlays and disable the "Apply" button during a recompute.
 
     Clicking the "Apply" button is the only action that commits ``element-filter``
-    and kicks off the (slow) table recompute. Show and hide are split into two
-    independent callbacks on purpose: ``show`` is triggered by ``element-filter``
-    only, so Dash can run it immediately and in parallel with ``recompute_tables``
-    rather than gating it behind the recompute's output. ``hide`` is triggered by
-    the ``filter-recompute-done`` tick that ``recompute_tables`` sets when it
-    finishes, reverting overlays to ``"auto"`` (so their ``target_components``
-    cover the brief post-recompute render) and re-enabling the "Apply" button.
+    and starts recomputing the tables. Show the overlay immediately and return it
+    to ``"auto"`` once every benchmark has finished, including unchanged tables.
 
     Pattern-matching ``ALL`` only targets overlays present in the current layout,
     so the spinner is automatically scoped to the visible table. ``element-filter``
     only changes after "Apply", so the show callback does not run on initial load.
     """
-
-    @callback(
+    # A late server response could show the overlay after completion.
+    clientside_callback(
+        """function(filterData, overlayIds) {
+            return [overlayIds.map(() => "show"), true];
+        }""",
         Output(
             {"type": "filter-overlay", "index": ALL}, "display", allow_duplicate=True
         ),
@@ -1580,24 +1391,6 @@ def register_filter_loading_callback() -> None:
         State({"type": "filter-overlay", "index": ALL}, "id"),
         prevent_initial_call=True,
     )
-    def show_filter_loading(_filter_data, overlay_ids):
-        """
-        Show overlays and disable the "Apply" button when a filter is committed.
-
-        Parameters
-        ----------
-        _filter_data
-            Committed element filter; its change triggers this callback.
-        overlay_ids
-            Ids of the filter overlays currently in the layout.
-
-        Returns
-        -------
-        tuple
-            ``"show"`` for every present overlay and ``True`` to disable the
-            "Apply" button.
-        """
-        return ["show"] * len(overlay_ids), True
 
     @callback(
         Output(
@@ -1615,7 +1408,7 @@ def register_filter_loading_callback() -> None:
         Parameters
         ----------
         _done
-            Recompute completion tick from ``recompute_tables``; its change
+            Recompute completion tick from the benchmark callbacks; its change
             triggers this callback.
         overlay_ids
             Ids of the filter overlays currently in the layout.

@@ -217,8 +217,9 @@ The common fields are:
 ``dispersion_kwargs``
    Optional settings used by ``add_d3_calculator`` when a benchmark adds a
    separate dispersion correction, i.e. when ``trained_on_dispersion`` is
-   ``false``. The correction is always a ``TorchDFTD3Calculator``, and the
-   accepted keys are:
+   ``false``. Select the implementation at run time with
+   ``ml_peg calc --d3-backend`` (default ``torch-dftd``). See :ref:`nvalchemi-d3`
+   for the optional CUDA backend. The accepted keys are:
 
    ``xc``
       Functional whose published D3 damping parameters are used, e.g.

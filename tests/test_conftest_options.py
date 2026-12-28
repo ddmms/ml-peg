@@ -427,6 +427,14 @@ def test_calc_cli_mock_and_slow(pytest_args, cli_options, expected, unexpected):
         assert option not in pytest_args
 
 
+@pytest.mark.parametrize("backend", ["torch-dftd", "nvalchemi"])
+def test_calc_d3_backend(pytest_args, backend):
+    """The calculation CLI forwards only supported D3 backends."""
+    run_calc_cli("--d3-backend", backend)
+    assert pytest_args[pytest_args.index("--d3-backend") + 1] == backend
+    assert runner.invoke(app, ["calc", "--d3-backend", "typo"]).exit_code == 2
+
+
 @pytest.mark.parametrize("command", ("calc", "analyse"))
 def test_cli_model_options(pytest_args, command, tmp_path):
     """

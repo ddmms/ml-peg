@@ -409,9 +409,11 @@ Metrics
 -------
 
 Each model is used to run Langevin NVT molecular dynamics at 330 K with a 1 fs
-timestep. Hydrogen atoms are given the mass of deuterium and the bottom two Cu layers
-are held fixed. The first 50 ps are discarded as equilibration, and the following
-300 ps are used for analysis, with frames stored every 2 fs.
+timestep and a friction coefficient of 5 ps\ :sup:`-1`. The thermostat damps the
+velocity correlations that the VDOS and VACF scores compare, so it is kept weak.
+Hydrogen atoms are given the mass of deuterium and the bottom two Cu layers are held
+fixed. The first 50 ps are discarded as equilibration, and the following 300 ps are used
+for analysis, with frames stored every 2 fs.
 
 The cell and the bottom two Cu layers are fixed at the reference geometry, so the
 in-plane Cu lattice constant is imposed rather than chosen by the model. The top two
@@ -437,8 +439,9 @@ transform of the velocity autocorrelation function.
 3. VACF score
 
 Velocity autocorrelation function for each element (Cu, O and H), normalised to one at
-zero time. As VACFs can be negative, absolute values are used in the denominator of the
-score.
+zero time, and compared up to a lag of 1 ps, the half-width of the window from which the
+VDOS is computed. Longer lags are increasingly dominated by statistical noise. As VACFs
+can be negative, absolute values are used in the denominator of the score.
 
 4. Density score
 
@@ -497,3 +500,188 @@ Reference data:
     "Machine learning potentials for complex aqueous systems made simple," Proc. Natl.
     Acad. Sci. U.S.A., vol. 118, e2110077118, Sept. 2021.
     https://doi.org/10.1073/pnas.2110077118
+
+
+Surface Alloy Reorganisation
+============================
+
+Summary
+-------
+
+Performance in predicting reaction energies and barriers for mechanisms involving metal dopants at terraces and step edge defects.
+
+Metrics
+-------
+
+1. Reaction energy MAE
+
+   Mean Absolute Error (compared to PBE DFT reference data) for the reaction energy of all reactions not involving identical initial and final states (up to symmetry)
+   Reaction energies are calculated as the energy of the final state minus the energy of the initial state for each mechanism.
+
+2. Reaction barrier MAE
+
+   Mean Absolute Error (compared to PBE DFT reference data) for the reaction barrier of all reactions.
+   Reaction barriers are calculated as the energy of the transition state minus the energy of the initial state for each mechanism.
+
+Thresholds
+----------
+
+The barriers and energies are assessed to identify the contribution of each mechanism to
+the overall surface reorganisation, following
+`Nanoscale (2026) 18(18), 9709-9722 <https://doi.org/10.1039/d5nr05517b>`_.
+
+The diffusion barrier is itself on the order of 5 kJ/mol, so an error of that magnitude
+is expected to make little difference to the frequency at which a mechanism occurs, and
+is taken as the ``good`` threshold. An error of 40 kJ/mol in a barrier, by contrast,
+substantially changes how often the mechanism occurs and is likely to lead to incorrect
+conclusions about the structure of the surface, and is taken as the ``bad`` threshold.
+Reaction energies are assessed against the same thresholds; note that reaction energies
+and barriers have different magnitudes and different error distributions, so this is a
+choice of a common scale rather than a separately derived one.
+
+Benchmark speed
+---------------
+
+Fast: tests are likely to take roughly a minute (about 20 seconds on a NVIDIA GeForce RTX 5080 for mace-mh-1-omat).
+
+Data availability
+-----------------
+
+Input data:
+
+* Structures for local minima and transition states, optimised with optB86b-vdW as a reference method.
+
+  * Karageorgiou I., Michaelides A., Berger F. "Mechanisms for the formation of active sites in single-atom alloys." Nanoscale, 2026, 18(18), 9709-22. https://doi.org/10.1039/d5nr05517b
+
+Reference data:
+
+* PBE single-point DFT calculations are performed using VASP, with a plane-wave energy cutoff of 400 eV.
+
+
+Metal Water Interfaces
+======================
+
+Summary
+-------
+
+Performance in reproducing the structure of liquid water at five fcc(111) metal
+surfaces (Ag, Au, Pd, Pt and Rh), compared to the ab initio molecular dynamics of
+Domínguez-Flores et al. [1], the reference for the density and RDF scores. A similar
+comparison of ML water density profiles against this AIMD appears in [2]. Each system
+is a 6x6, five-layer slab (180 metal atoms) in contact with a film of 144 water
+molecules (612 atoms in total), with 15 Å of vacuum above the water, periodic in the
+surface plane only.
+
+Metrics
+-------
+
+For each system, each model is used to run Langevin NVT molecular dynamics with a 1 fs
+timestep, at the reference temperature (298 K) and friction (5 ps⁻¹), with the bottom
+two metal layers held fixed. The reference AIMD did not deposit its hydrogen mass
+(POMASS) or timestep (POTIM), so the standard hydrogen mass (1.008 u) is assumed, and
+the 1 fs timestep is inferred from the trajectory length and the reported 40 ps of
+production. The first 50 ps are discarded as equilibration, and the following 300 ps
+are used for analysis, with frames stored every 10 fs. These lengths follow the copper
+water interface benchmark, as shorter runs may not converge the density profiles; the
+model runs are therefore longer than the 40 ps reference trajectories.
+
+The first two metrics are curve similarity scores, as for the copper water interface.
+For each curve ``f``, the model curve is interpolated onto the reference grid and the
+score is ``100 * (1 - sum|f_ref - f_model| / (sum f_ref + sum f_model))``, so 100
+corresponds to perfect agreement. Each is the mean score over all curves of that type
+and all five systems, so a model whose MD fails on any system scores NaN for both. A
+run fails if its MD raises, if its final positions are not finite, or if its atoms
+spread over more than the cell height along z (atoms escaping across the vacuum). A run
+counts as complete only if its run log records it as completed, or it has no run log
+(results from before run logging) and no failure marker, and its trajectory holds every
+stored production step (one frame every 10 steps, including the first). A model with
+any run that is missing, still running, stale or could not start (for example, its
+calculator could not be set up) is left blank rather than scored. The mock calculation
+runs no MD: it stages the reference files, and the analysis skips until it has
+completed.
+
+1. Density score
+
+Distributions of O and H atoms along the surface normal, measured from the mean height
+of the top metal layer in each frame (0.1 Å bins from -2 to 35 Å, each normalised to
+sum to one), compared to the same profiles computed from the AIMD of [1].
+
+2. RDF score
+
+Radial distribution functions for every element pair (metal-metal, metal-O, metal-H,
+O-O, O-H and H-H), computed up to half the shortest cell length, compared to the same
+RDFs computed from the AIMD of [1].
+
+3. Stable runs
+
+Percentage of the five systems whose MD completed. This metric is reference-free, and
+has zero weight: it is shown alongside the scores, but does not change them. It is
+blank under the same conditions as the scores.
+
+Thresholds
+----------
+
+The thresholds are provisional:
+
+* Density and RDF scores. ``good`` is 100 (identical curves). The sampling noise of the
+  40 ps reference trajectories has not been measured yet, so ``good`` does not yet allow
+  for it. ``bad`` is 80, a 20% normalised curve error, as for the copper water
+  interface: at that level, peak positions or layer populations are visibly wrong.
+* Stable runs. ``good`` is 100. ``bad`` is 60: a model that fails on two of the five
+  surfaces cannot be relied on for MD of metal/water interfaces.
+
+Once the reference noise is measured (scoring one half of each AIMD trajectory against
+the other), ``good`` will be set to that noise floor.
+
+Computational cost
+------------------
+
+Very slow: 50,000 MD steps (50 ps at a 1 fs timestep) of a 612-atom system, for each of
+the five systems.
+
+Estimated runtime with ``mace-mh-1-omat`` plus D3 on one H200 GPU is approximately 3.6 h
+per system (0.26 s per step), with D3 on the same device as the model.
+
+Data availability
+-----------------
+
+Input data:
+
+* Initial structures and topologies for each surface, prepared from the reference
+  AIMD data of [1].
+
+Reference data:
+
+* AIMD of [1], run with VASP at the RPBE-D3 level (zero damping), 400 eV cutoff,
+  Γ-point sampling and a dipole correction. Each trajectory has at least 5 ps of
+  thermalisation followed by 40 ps of production at 298 K. The O and H density
+  profiles and RDFs are computed from these trajectories with the same analysis as
+  the models. The AIMD data are available under CC BY 4.0 at
+  https://doi.org/10.23729/f700b740-e5a3-4c6c-a636-2d52b74b99b5.
+
+  * [1] F. Domínguez-Flores, T. Kiljunen, A. Groß, S. Sakong, and M. M. Melander,
+    "Metal–water interface formation: Thermodynamics from ab initio molecular dynamics
+    simulations," J. Chem. Phys., vol. 161, 044705, 2024.
+    https://doi.org/10.1063/5.0220576
+  * [2] S. J. Sahoo, M. Maraschin, J. B. Varley, D. S. Levine, Z. Ulissi, C. L. Zitnick,
+    W. Takemura, J. A. Gauthier, N. Govindarajan, and M. Shuaibi, "Insights into CO
+    dimerization at electrified Cu interfaces from large-scale machine learning
+    simulations," arXiv preprint arXiv:2509.17862, 2025 (v2, 2026).
+    https://doi.org/10.48550/arXiv.2509.17862
+
+Caveats
+-------
+
+* Ru(0001), also shown in [2], is excluded, as its reference data could not be traced.
+* The Rh(111) reference trajectory contains one OH⁻/H₃O⁺ pair formed by water
+  splitting. It is kept, so this reference is not pure water.
+* The reference is RPBE with D3 zero damping. Most models are trained on PBE-level
+  data, and models trained without dispersion have D3 added at runtime with BJ damping
+  and PBE parameters by default, so neither the functional nor the D3 damping matches
+  the reference. Water structure at metal surfaces is sensitive to both. The D3 setup
+  also differs: [1] used a 10 Å cutoff and excluded metal atoms below the top layer,
+  while ML-PEG applies D3 to every atom with a 40 Bohr (about 21 Å) cutoff.
+* The cell and the bottom two metal layers are fixed at the reference geometry, so the
+  in-plane lattice constant is imposed rather than chosen by the model.
+* The reference trajectories are 40 ps long, against 300 ps for the models, so the
+  scores include the statistical noise of the reference profiles.

@@ -572,6 +572,11 @@ a:hover {
   box-shadow: none !important;
 }
 
+/* Matbench Discovery supplies a white SVG with a transparent background. */
+html:not([data-theme="dark"]) #sidebar-nav a[href$="/test-suite/matbench-discovery"] img {
+  filter: brightness(0.2);
+}
+
 /* ---- Inline documentation link (replaces the old disclosure widget) ---- */
 .mlpeg-doc-link {
   display: inline-block;
@@ -768,6 +773,15 @@ a:hover {
 .mlpeg-controls-panel .mlpeg-scoring-grid > .mlpeg-scoring-label {
   box-sizing: border-box;
   padding-left: var(--sp-4) !important;
+}
+
+.mlpeg-reference-note {
+  color: var(--mlpeg-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  padding: 3px 4px 0;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Scoring grids: column separators + ghost reset ------------------- */
@@ -1873,4 +1887,72 @@ input[type="number"] {
 /* keep a card scrolled to from search clear of the sticky topbar */
 .mlpeg-bench-card {
   scroll-margin-top: calc(var(--header-h) + var(--sp-4));
+}
+
+
+.mlpeg-reference-instructions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--mlpeg-ink);
+}
+
+.mlpeg-filter-apply {
+  padding: 4px 12px;
+  font-size: 12px;
+  background-color: var(--mlpeg-accent);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mlpeg-filter-apply.is-pending {
+  box-shadow: 0 0 0 3px rgba(34, 139, 230, 0.35);
+}
+
+.mlpeg-filter-apply:hover:not(:disabled) {
+  background-color: var(--mlpeg-accent-strong);
+}
+
+.mlpeg-reference-footer {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mlpeg-muted);
+}
+
+.mlpeg-reference-count {
+  color: var(--mlpeg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Section headings are siblings of the selectable method rows. */
+.mlpeg-content .mlpeg-reference-heading {
+  display: flex;
+  align-items: center;
+  min-height: 2.5em;
+  margin: 0;
+  font-size: 1em;
+  font-weight: 700;
+  color: var(--mlpeg-muted);
+  padding: 0 0.6em;
+}
+
+/* A tall reference menu can open upwards across the sticky header. Let only
+   its floating panel rise above the header so the search and actions work. */
+.mlpeg-content:has(#reference-picker[aria-expanded="true"]) {
+  z-index: auto;
+}
+.dash-dropdown-wrapper:has(> #reference-picker) [data-radix-popper-content-wrapper] {
+  z-index: 1601 !important;
+}
+.dash-dropdown-wrapper:has(> #reference-picker) .dash-dropdown-content {
+  max-height: min(600px, var(--radix-popover-content-available-height)) !important;
+  overflow-y: auto;
 }

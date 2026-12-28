@@ -28,3 +28,20 @@ On Linux with an NVIDIA GPU, install MACE with cuEq::
 In the model YAML, set ``device: "cuda"`` and add ``enable_cueq: true`` under
 ``kwargs``, preserving the existing checkpoint settings. Restart running
 calculations to apply the change.
+
+.. _nvalchemi-d3:
+
+NVIDIA ALCHEMI D3
+-----------------
+
+For benchmarks that add a separate D3 correction, install the optional
+`ALCHEMI kernels <https://github.com/NVIDIA/nvalchemi-toolkit-ops>`_
+alongside the model dependencies. For example, with MACE::
+
+   uv sync --extra mace --extra d3 --group nvalchemi
+
+   uv run --no-sync ml_peg calc --models mace-mp-0b3 --d3-backend nvalchemi
+
+The default is ``torch-dftd``. The ``nvalchemi`` backend requires CUDA, float32,
+BJ damping and a cutoff of at most 40 Bohr. Both backends use the model's
+functional settings and skip additional D3 for models trained with dispersion.
