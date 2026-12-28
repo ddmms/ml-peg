@@ -708,6 +708,69 @@ Reference data (PBE):
   https://doi.org/10.1002/mgea.58
 
 
+.. _equation-of-state-extreme:
+
+Equation of state (compression and tension)
+===========================================
+
+Summary
+-------
+
+Equation-of-state pressure-volume evaluation across elemental solids of the ACWF
+verification set (BCC, FCC, SC, and diamond phases) extended deep into compression
+and tension (:math:`0.70\text{--}1.30\,V_0`, typically sampled at
+:math:`0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30\,V_{\text{ref}}`).
+Unlike near-equilibrium EOS tests (:math:`0.94\text{--}1.06\,V_0`), this benchmark
+probes short-range repulsion and medium-range tensile stability where some
+foundation MLIPs exhibit pressure rollover (:math:`\mathrm{d}P/\mathrm{d}V > 0`,
+negative pressure under strong compression) or severe high-pressure blowups.
+
+Each model is evaluated via single-point hydrostatic stress predictions without
+structural or cell relaxation against converged PBE and r²SCAN DFT references
+(GPAW plane-wave mode, :math:`E_{\text{cut}} = 700\text{ eV}`,
+:math:`12\times 12\times 12` :math:`\Gamma`-centered :math:`k`-points).
+
+Metrics
+-------
+
+1. Compression P MAE (PBE) and Compression P MAE (r2SCAN)
+
+   Median absolute hydrostatic pressure error (GPa) over compressed volumes
+   (:math:`0.70\text{--}0.90\,V_0`) relative to DFT PBE and r²SCAN references.
+
+2. Unphysical Turning Points
+
+   Percentage of evaluated elemental solids exhibiting non-monotonic compression
+   pressure (:math:`\mathrm{d}P/\mathrm{d}V > 0`) below :math:`1.00\,V_0`.
+
+3. Tensile Limit Error (PBE) and Tensile Limit Error (r2SCAN)
+
+   Median absolute error (GPa) in the minimum (most negative) tensile pressure
+   across :math:`1.00\text{--}1.30\,V_0` (diagnostic, zero weight).
+
+Benchmark speed
+------------------
+
+Fast: single-point evaluations on 1–2 atom unary cells (~9 volumes per crystal).
+
+Data availability
+-----------------
+
+Input structures:
+
+* PBE input structures of the ACWF unary verification set
+  (``xsfs-unaries-verification-PBE-v1``) from
+  https://github.com/aiidateam/acwf-verification-scripts.
+
+Reference data:
+
+* Converged PBE and r²SCAN hydrostatic pressures and energies stored in
+  ``reference_data/extreme_eos_reference.json`` (GPAW ``PW(700)``, validated
+  against ACWF all-electron PBE :math:`V_0`/`B_0` references and 800 eV pilots).
+* A. Loew *et al.*, Universal Machine Learning Potentials under Pressure,
+  https://arxiv.org/abs/2508.17792 (2025).
+
+
 High-Pressure Relaxation
 ========================
 
