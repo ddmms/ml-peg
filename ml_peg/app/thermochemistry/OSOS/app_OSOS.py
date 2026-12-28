@@ -43,18 +43,13 @@ class OSOSTAEApp(BaseApp):
             cell_to_plot=density_plots,
         )
 
+        struct_template = "/assets/thermochemistry/OSOS/mock/{id}.xyz"
         for model in MODELS:
-            structs_dir = DATA_PATH / model
-            structs = [
-                f"/assets/thermochemistry/OSOS/{model}/{struct_file.stem}.xyz"
-                for struct_file in sorted(structs_dir.glob("*.xyz"))
-            ]
-
             struct_from_scatter(
                 scatter_id=f"{BENCHMARK_NAME}-{model}-figure",
                 struct_id=f"{BENCHMARK_NAME}-struct-placeholder",
-                structs=structs,
                 mode="struct",
+                struct_template=struct_template,
             )
 
 
