@@ -148,7 +148,7 @@ def single_point(atoms: Atoms, calc: Any, model_name: str) -> Atoms:
     return atoms
 
 
-@pytest.mark.slow
+@pytest.mark.medium
 @pytest.mark.parametrize("mlip", MODELS.items())
 def test_nucleic_acids_qm(mlip: tuple[str, Any]) -> None:
     """
