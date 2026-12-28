@@ -8,12 +8,34 @@ import pytest
 from ml_peg.analysis.amorphous_materials.AM26.metrics import (
     SYSTEM_LABELS,
     SYSTEM_ORDER,
+    align_elemental_energies,
     calculate_am26_metrics,
     calculate_system_metrics,
     mean_system_metrics,
     reference_normalisers,
     relrmse_from_rmse,
 )
+
+
+def test_elemental_alignment_handles_unequal_sizes_and_rank_deficiency():
+    """Fit per-configuration fractions and accept the minimum-norm rank-1 fit."""
+    symbols = [["C"], ["C", "O", "O"], ["O"]]
+    counts = [1, 3, 1]
+    reference = [0.0, 0.0, 0.0]
+    # Per-atom errors follow elemental offsets C=2 and O=-1.
+    predicted = [2.0, 0.0, -1.0]
+    aligned, offsets, rank = align_elemental_energies(
+        predicted, reference, counts, symbols
+    )
+    assert rank == 2
+    assert aligned == pytest.approx([0.0, 0.0, 0.0])
+    assert offsets[0] == pytest.approx(2.0)
+    assert offsets[3] == pytest.approx(-1.0)
+    rank_deficient, _, deficient_rank = align_elemental_energies(
+        [1.0, 1.0], [0.0, 0.0], [1, 1], [["C"], ["C"]]
+    )
+    assert deficient_rank == 1
+    assert rank_deficient == pytest.approx([0.0, 0.0])
 
 
 @pytest.fixture

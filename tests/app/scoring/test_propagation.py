@@ -6,6 +6,8 @@ overall=.65. All expected values below are independent of production scoring.
 
 from __future__ import annotations
 
+import re
+
 from conftest import set_model_visible
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
@@ -243,6 +245,40 @@ def test_excluded_failure_can_reenter_summary(ready_page, page_errors):
     score(page, "summary-table", 0.85, "mace-mpa-0")
 
 
+def test_element_apply_waits_for_scores(ready_page, page_errors):
+    """Apply must disable locally even if the server cannot respond yet."""
+    page = ready_page
+    visit(page, "/")
+    page.locator("#element-filter-details summary").click()
+    page.get_by_role("button", name="O", exact=True).click()
+    held = []
+
+    def hold_filter(route):
+        """Hold one benchmark response and any server-side show request."""
+        data = route.request.post_data_json
+        if "element-filter.data" in data.get("changedPropIds", []) and (
+            "B1-table-computed-store.data" in data["output"]
+            or "element-filter-apply.disabled" in data["output"]
+        ):
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route("**/_dash-update-component*", hold_filter)
+    apply = page.locator("#element-filter-apply")
+    apply.click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held
+    expect(apply).to_be_disabled()
+    for route, response in held:
+        route.fulfill(response=response)
+    score(page, "summary-table", 0.7)
+    expect(apply).to_be_enabled()
+
+
 def test_element_filter_round_trip(ready_page, page_errors):
     """Excluding B2's element changes scoring, then clearing restores edits."""
     page = ready_page
@@ -355,6 +391,9 @@ def test_global_weights_sync_and_propagate(ready_page, page_errors):
         has=page.locator('label[for="global-summary-table-Alpha Score-input"]')
     )
     category.locator("summary").click()
+    expect(
+        category.locator('label[for="global-Alpha-summary-table-B1 Score-input"]')
+    ).to_have_text("B1 References: PBE+D3, r2SCAN-3c")
     edit(page, "global-Alpha-summary-table-B1 Score-input", 3)
     stored_score(page, "Alpha-summary-table", 0.45)
     score(page, "summary-table", 0.675)
@@ -901,3 +940,206 @@ def test_first_edit_commits_on_blur(ready_page, page_errors, kind):
     page.locator(f'[id="{field}"]').fill(value)
     page.locator("#page-content h1").first.click()
     score(page, table, expected)
+
+
+def toggle_reference(page, group):
+    """Toggle one method in the open reference controls."""
+    page.locator("#reference-picker").click()
+    page.get_by_role("option", name=re.compile(rf"^{re.escape(group)} \(")).get_by_role(
+        "checkbox"
+    ).press("Space")
+    page.keyboard.press("Escape")
+
+
+def test_reference_apply_pending(ready_page, page_errors):
+    """Flag unapplied changes and clear the flag on undo or Apply."""
+    page = ready_page
+    page.locator("#reference-summary").click()
+    button = page.locator("#reference-apply")
+    expect(button).to_have_text("Apply")
+    picker = page.locator("#reference-picker")
+    box = button.bounding_box()
+    assert box["y"] + box["height"] <= picker.bounding_box()["y"]
+    picker.click()
+    expect(page.locator(".dash-dropdown-search:visible")).to_be_visible()
+    button.hover()
+    page.keyboard.press("Escape")
+    picker.hover()
+    background = button.evaluate("el => getComputedStyle(el).backgroundColor")
+    button.hover()
+    expect(button).not_to_have_css("background-color", background)
+    toggle_reference(page, "PBE")
+    expect(button).to_have_text("Apply •")
+    expect(button).not_to_have_css("box-shadow", "none")
+    toggle_reference(page, "PBE")
+    expect(button).to_have_text("Apply")
+    toggle_reference(page, "PBE")
+    button.click()
+    expect(button).to_have_text("Apply")
+    toggle_reference(page, "PBE")
+    expect(button).to_have_text("Apply •")
+
+
+def test_reference_change_restyles_equal_scores(ready_page, page_errors):
+    """B3's two columns have identical scores, so only their styles change."""
+    page = ready_page
+    visit(page, "/category/beta")
+    score(page, "B3-table", 0.9)
+    cell = page.locator('#B3-table td[data-dash-column="M2"]').first
+    expect(cell).to_have_css("opacity", "1")
+    page.locator("#reference-summary").click()
+    note = page.locator("#B3-table-M2-reference-note")
+    expect(note).to_have_text("Excluded by reference filter")
+    for opacity in ("0.4", "1"):
+        toggle_reference(page, "Unspecified")
+        page.locator("#reference-apply").click()
+        expect(cell).to_have_css("opacity", opacity)
+        expect(note).to_be_visible(visible=opacity == "0.4")
+        score(page, "B3-table", 0.9)
+
+
+def test_threshold_edit_wins_over_delayed_reference_filter(ready_page, page_errors):
+    """An older PBE-only response must not revert a newer threshold edit."""
+    page = ready_page
+    visit(page, "/category/alpha")
+    score(page, "B1-table", 0.5)
+    page.locator("#reference-summary").click()
+    page.locator("#reference-picker").click()
+    page.get_by_role("button", name="Deselect All", exact=True).click()
+    page.keyboard.press("Escape")
+    toggle_reference(page, "PBE")
+    held = []
+
+    def delay_filter(route):
+        """Hold B1's response with the old bad threshold of 10."""
+        payload = route.request.post_data_json
+        if (
+            not held
+            and "reference-filter.data" in payload.get("changedPropIds", [])
+            and "B1-table-computed-store.data" in payload["output"]
+        ):
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route("**/_dash-update-component*", delay_filter)
+    page.locator("#reference-apply").click()
+    for _ in range(50):
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held
+    edit(page, "B1-table-M1-bad-threshold", 20)
+    stored_score(page, "B1-table", 0.9)
+    route, response = held[0]
+    route.fulfill(response=response)
+    page.unroute("**/_dash-update-component*", delay_filter)
+    page.wait_for_function("""() => Object.entries(window.store.getState().callbacks)
+        .every(([key, value]) => ['stored', 'completed'].includes(key) ||
+            (Array.isArray(value) && value.length === 0))""")
+    # Only B1 M1 contributes to either summary. Its score is 1 - 2/20.
+    stored_score(page, "B1-table", 0.9)
+    stored_score(page, "Alpha-summary-table", 0.9)
+    score(page, "B1-table", 0.9)
+    visit(page, "/")
+    score(page, "summary-table", 0.9)
+    score(page, "test-suite-summary-table", 0.9)
+
+
+def test_reference_search_headings(ready_page, page_errors):
+    """Filtering out trailing families removes their headings too."""
+    page = ready_page
+    page.locator("#reference-summary").click()
+    page.locator("#reference-picker").click()
+    headings = page.locator(".mlpeg-reference-heading")
+    families = ["GGA", "GGA + U", "Meta-GGA", "Unspecified"]
+    expect(headings).to_have_text(families)
+    search = page.locator(".dash-dropdown-search:visible")
+    search.fill("PBE")
+    expect(headings).to_have_text(["GGA", "GGA + U"])
+    search.clear()
+    expect(headings).to_have_text(families)
+
+
+def test_reference_selection(ready_page, page_errors):
+    """Mask off-screen benchmarks and retain manual weights across selection changes."""
+    page = ready_page
+    visit(page, "/category/alpha")
+    edit(page, "B1-table-M1-input", 3)
+    score(page, "B1-table", 0.65)
+    visit(page, "/")
+    page.locator("#reference-summary").click()
+
+    picker = page.locator("#reference-picker")
+    picker.click()
+    for family in ("GGA", "GGA + U", "Meta-GGA"):
+        heading = page.get_by_role("heading", name=family, exact=True)
+        expect(heading).to_be_visible()
+        assert not heading.evaluate("el => Boolean(el.closest('label, [role=option]'))")
+    page.get_by_role("heading", name="GGA", exact=True).click()
+    for group in ("PBE", "r²SCAN", "PBE+U", "PBEsol", "Unspecified"):
+        expect(
+            page.get_by_role("option", name=re.compile(rf"^{re.escape(group)} \("))
+        ).to_have_attribute("aria-selected", "true")
+    page.get_by_role("button", name="Deselect All", exact=True).click()
+    page.keyboard.press("Escape")
+    page.locator("#reference-apply").click()
+    expect(page.locator("#reference-summary")).to_have_text(
+        "Filter metrics by reference method · None"
+    )
+    page.wait_for_function("""() => JSON.parse(sessionStorage.getItem(
+        'B1-table-computed-store')).every(row => row.Score === null)""")
+    toggle_reference(page, "PBE")
+    page.locator("#reference-apply").click()
+    score(page, "summary-table", 0.8)
+    score(page, "test-suite-summary-table", 0.8)
+    stored_score(page, "B1-table", 0.8)
+    toggle_reference(page, "r²SCAN")
+    page.locator("#reference-apply").click()
+    score(page, "summary-table", 0.775)
+    page.get_by_text("Weight presets", exact=True).click()
+    page.get_by_role("button", name="Test Beta", exact=True).click()
+    page.locator("#weight-preset-apply").click()
+    score(page, "summary-table", 0.9)
+    page.locator("#weight-preset-reset").click()
+    score(page, "summary-table", 0.775)
+    visit(page, "/category/alpha")
+    score(page, "B1-table", 0.65)
+    expect(page.locator('[id="B1-table-M1-input"]')).to_have_value("3")
+    visit(page, "/")
+    picker.click()
+    page.get_by_role("button", name="Select All", exact=True).click()
+    page.keyboard.press("Escape")
+    page.locator("#reference-apply").click()
+    expect(page.locator("#reference-summary")).to_have_text(
+        "Filter metrics by reference method"
+    )
+    stored_score(page, "B2-table", 0.3)
+    stored_score(page, "Alpha-summary-table", 0.475)
+    score(page, "summary-table", 0.6875)
+
+
+def test_reference_counts_include_zero_weights(ready_page, page_errors):
+    """Zero weights count as matches but do not contribute to benchmark scores."""
+    page = ready_page
+    visit(page, "/category/alpha")
+    edit(page, "B1-table-M1-input", 0)
+    score(page, "B1-table", 0.2)
+    page.locator("#reference-summary").click()
+    expect(page.locator(".mlpeg-reference-footer")).to_have_text(
+        "Numbers in brackets show the metric count per method."
+    )
+    page.locator("#reference-picker").click()
+    expect(page.get_by_role("option", name="PBE (1)", exact=True)).to_be_visible()
+    expect(page.get_by_role("option", name="r²SCAN (2)", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Deselect All", exact=True).click()
+    page.keyboard.press("Escape")
+    toggle_reference(page, "PBE")
+    expect(page.locator("#B1-table-M2-reference-note")).to_be_hidden()
+    page.locator("#reference-apply").click()
+    expect(page.locator("#B1-table-M2-reference-note")).to_be_visible()
+    expect(page.locator("#B1-table-M1-reference-note")).to_be_hidden()
+    expect(page.locator("#B1-table-M1-input")).to_have_value("0")
+    expect(page.locator("#B1-table-M2-input")).to_have_value("1")
+    edit(page, "B1-table-M1-input", 2)
+    score(page, "B1-table", 0.8)

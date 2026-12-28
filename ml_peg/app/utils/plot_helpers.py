@@ -30,6 +30,63 @@ PARITY_LINE_NAME = "__parity_line__"
 PARITY_PAD_FRACTION = 0.05
 
 
+def _is_finite_number(value: Any) -> bool:
+    """
+    Check whether a value is a finite real number.
+
+    Parameters
+    ----------
+    value
+        Value to check.
+
+    Returns
+    -------
+    bool
+        Whether ``value`` is a finite real number.
+    """
+    return isinstance(value, Real) and bool(np.isfinite(value))
+
+
+def _trace_extent_values(trace: Any) -> list[float]:
+    """
+    Get the finite coordinates of a trace, and the ends of its error bars.
+
+    Only symmetric error bars given as data arrays are included, which is what the
+    plotting decorators write. Matches ``visibleExtent`` in
+    ``parity_line_autorange.js``.
+
+    Parameters
+    ----------
+    trace
+        Plotly trace.
+
+    Returns
+    -------
+    list[float]
+        Finite x and y coordinates, and the ends of any error bars.
+    """
+    values = []
+    for axis in ("x", "y"):
+        coordinates = getattr(trace, axis, None)
+        if coordinates is None:
+            continue
+        values.extend(float(value) for value in coordinates if _is_finite_number(value))
+
+        error = getattr(trace, f"error_{axis}", None)
+        if error is None or error.visible is False or error.type not in (None, "data"):
+            continue
+        half_widths = error.array
+        # Arrays reloaded from binary-encoded JSON are dicts, so cannot be paired
+        if half_widths is None or isinstance(half_widths, Mapping):
+            continue
+        for value, half_width in zip(coordinates, half_widths, strict=False):
+            if _is_finite_number(value) and _is_finite_number(half_width):
+                values.extend(
+                    (float(value) - float(half_width), float(value) + float(half_width))
+                )
+    return values
+
+
 def parity_limits(
     fig: go.Figure, *, log: bool = False, pad: float = PARITY_PAD_FRACTION
 ) -> list[float]:
@@ -39,8 +96,9 @@ def parity_limits(
     Parameters
     ----------
     fig
-        Figure whose traces set the limits. Any existing parity line is ignored,
-        as are non-numeric and non-finite coordinates.
+        Figure whose traces set the limits, including the ends of any error bars.
+        Any existing parity line is ignored, as are non-numeric and non-finite
+        coordinates and error bar half-widths.
     log
         Whether the limits are for log axes, in which case only positive values
         are considered and padding is applied in decades. Default is False.
@@ -52,18 +110,11 @@ def parity_limits(
     list[float]
         Lower and upper limit, shared by both axes.
     """
-    coordinates = [
+    finite = [
         value
         for trace in fig.data
         if trace.name != PARITY_LINE_NAME
-        for values in (trace.x, trace.y)
-        if values is not None
-        for value in values
-    ]
-    finite = [
-        float(value)
-        for value in coordinates
-        if isinstance(value, Real) and np.isfinite(value)
+        for value in _trace_extent_values(trace)
     ]
     if log:
         finite = [value for value in finite if value > 0]

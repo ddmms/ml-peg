@@ -5,7 +5,7 @@ metrics:
     unit: null
     weight: 1
     tooltip: Fraction of NEB reaction simulations that converged below the final force threshold.
-    level_of_theory: null
+    level_of_theory: Reference-free
   Barrier Height MAE:
     good: 1.0
     bad: 10.0

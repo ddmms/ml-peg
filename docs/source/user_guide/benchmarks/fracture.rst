@@ -23,6 +23,13 @@ its own lattice constant, cubic elastic constants and surface energy (computed i
 benchmark; a model whose strained-cell relaxations do not converge is not scored), so K is measured in units of the model's own Griffith value K_G. Three crack
 systems are included: (110)[1-10], (110)[001] and (111)[1-10].
 
+The clusters are periodic along the crack front only. Some models reject structures
+that are periodic along a subset of axes. Only for such a model is the cluster passed as
+a fully periodic cell, with 20 Å of vacuum between images along the other two axes; a
+model that accepts the partly periodic cluster is given it unchanged. A trace whose first step
+lands below the start load, and which then runs down to the bottom of the load window
+without meeting a fold, is retraced once with a first step in the load alone.
+
 Metrics
 -------
 

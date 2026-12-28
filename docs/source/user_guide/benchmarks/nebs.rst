@@ -45,7 +45,7 @@ Input structure:
 Reference data:
 
 * Manually taken from https://doi.org/10.1149/1.1633511.
-* Meta-GGA (Perdew-Wang) exchange correlation functional
+* GGA (Perdew-Wang) exchange correlation functional
 
 Si defects
 ==========

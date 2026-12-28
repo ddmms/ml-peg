@@ -90,6 +90,8 @@ def memory_files(monkeypatch):
     original_glob = Path.glob
     original_mkdir = Path.mkdir
     original_is_file = Path.is_file
+    original_replace = Path.replace
+    original_unlink = Path.unlink
 
     def is_virtual(path):
         return isinstance(path, (str, Path)) and Path(path).is_relative_to(root)
@@ -137,11 +139,28 @@ def memory_files(monkeypatch):
             return None
         return original_mkdir(path, *args, **kwargs)
 
+    def replace(path, target):
+        if is_virtual(path):
+            if path not in files:
+                raise FileNotFoundError(path)
+            files[Path(target)] = files.pop(path)
+            return Path(target)
+        return original_replace(path, target)
+
+    def unlink(path, missing_ok=False):
+        if is_virtual(path):
+            if files.pop(path, None) is None and not missing_ok:
+                raise FileNotFoundError(path)
+            return None
+        return original_unlink(path, missing_ok=missing_ok)
+
     monkeypatch.setattr(builtins, "open", opening)
     monkeypatch.setattr(io, "open", opening)
     monkeypatch.setattr(Path, "exists", exists)
     monkeypatch.setattr(Path, "glob", glob)
     monkeypatch.setattr(Path, "mkdir", mkdir)
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", unlink)
     monkeypatch.setattr(
         Path, "is_file", lambda p: p in files if is_virtual(p) else original_is_file(p)
     )
@@ -174,26 +193,26 @@ def pipeline(monkeypatch, fake_models, memory_files, reference_frames, output_fr
     return files
 
 
-def test_phase2_fields_raw_bias_and_five_system_metrics(
+def test_phase2_fields_aligned_energy_and_five_system_metrics(
     reference_frames, output_frames
 ):
-    """Consume stored fields and preserve raw per-atom/component errors."""
+    """Fit energy offsets globally while leaving force errors untouched."""
     result = am26.analyse_output(reference_frames, output_frames)
     assert result["status"] == "aligned"
     assert tuple(result["systems"]) == am26.SYSTEM_ORDER
     for index, system in enumerate(am26.SYSTEM_ORDER):
         values = result["systems"][system]
         bias = (index + 1) / 10
-        assert values["energy_rmse"] == pytest.approx(bias)
+        assert values["energy_rmse"] == pytest.approx(0, abs=1e-12)
         assert values["force_rmse"] == pytest.approx(bias)
-        assert values["Energy RelRMSE"] == pytest.approx(bias * 100)
+        assert values["Energy RelRMSE"] == pytest.approx(0, abs=1e-10)
         assert values["Force RelRMSE"] == pytest.approx(bias / np.sqrt(2 / 3) * 100)
         assert values["energy_std"] == pytest.approx(1.0)
         assert values["force_std"] == pytest.approx(np.sqrt(2 / 3))
         assert values["expected_structure_count"] == 2
         assert values["valid_energy_count"] == values["valid_force_count"] == 2
         assert values["failed_energy_count"] == values["failed_force_count"] == 0
-    assert result["overall"]["Mean Energy RelRMSE"] == pytest.approx(30)
+    assert result["overall"]["Mean Energy RelRMSE"] == pytest.approx(0, abs=1e-10)
     assert result["overall"]["Mean Force RelRMSE"] == pytest.approx(30 / np.sqrt(2 / 3))
 
 
@@ -217,6 +236,10 @@ def test_independent_failures_propagate(
     assert np.isnan(result["systems"]["silica"][f"{metric} RelRMSE"])
     assert np.isnan(result["overall"][f"Mean {metric} RelRMSE"])
     assert np.isfinite(result["overall"][f"Mean {other} RelRMSE"])
+    if property_name == "energy":
+        for system in am26.SYSTEM_ORDER:
+            assert np.isnan(result["systems"][system]["Energy RelRMSE"])
+            assert np.isfinite(result["systems"][system]["Force RelRMSE"])
     assert result["systems"]["silica"][f"valid_{count_key}_count"] == 1
     assert result["systems"]["silica"][f"failed_{count_key}_count"] == 1
 
@@ -326,7 +349,7 @@ def test_standard_table_config_and_visible_columns(pipeline):
         "Mean Energy RelRMSE [%]",
         "Mean Force RelRMSE [%]",
     ]
-    expected_score = ((1 - 30 / 100) + (1 - (30 / np.sqrt(2 / 3)) / 100)) / 2
+    expected_score = (1 + (1 - (30 / np.sqrt(2 / 3)) / 100)) / 2
     assert saved["data"][0]["Score"] == pytest.approx(expected_score)
 
 
@@ -371,7 +394,7 @@ def test_diagnostic_artifact_values_counts_and_units(pipeline):
     assert bundle["units"]["RelRMSE"] == "%"
     for data in bundle["models"].values():
         assert data["status"] == "aligned"
-        assert data["overall"]["Mean Energy RelRMSE"] == pytest.approx(30)
+        assert data["overall"]["Mean Energy RelRMSE"] == pytest.approx(0, abs=1e-10)
         assert set(data["systems"]) == set(am26.SYSTEM_ORDER)
         for record in data["systems"].values():
             assert set(record) == {
@@ -443,11 +466,11 @@ def test_incremental_update_preserves_table_and_diagnostics(
     assert after_bundle["models"]["model_1"] == before_bundle["models"]["model_1"]
     assert after_bundle["models"]["model_2"]["overall"][
         "Mean Energy RelRMSE"
-    ] == pytest.approx(70)
+    ] == pytest.approx(0, abs=1e-10)
     before_rows = {r["id"]: r for r in before_table["data"]}
     after_rows = {r["id"]: r for r in after_table["data"]}
     assert after_rows["model_1"] == before_rows["model_1"]
-    assert after_rows["model_2"]["Mean Energy RelRMSE"] == pytest.approx(70)
+    assert after_rows["model_2"]["Mean Energy RelRMSE"] == pytest.approx(0, abs=1e-10)
 
 
 def test_analysis_rejects_live_calculators(reference_frames, output_frames):

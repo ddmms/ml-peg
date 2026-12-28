@@ -12,8 +12,8 @@ from ml_peg.app.utils.build_callbacks import (
 )
 from ml_peg.app.utils.load import read_plot
 
-BENCHMARK_NAME = "Elemental Transition Metal Vacancy Formation Energies"
-DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/bulk_crystal.html#elemental-tm-vacancy-formation-energies"
+BENCHMARK_NAME = "Elemental Transition Metal Vacancy Formation Enthalpies"
+DOCS_URL = "https://ddmms.github.io/ml-peg/user_guide/benchmarks/bulk_crystal.html#elemental-tm-vacancy-formation-enthalpies"
 DATA_PATH = APP_ROOT / "data" / "bulk_crystal" / "elemental_tm_vacancies"
 INFO_PATH = DATA_PATH / "info.json"
 
@@ -60,7 +60,7 @@ def get_app() -> ElementalTMVacanciesApp:
     """
     return ElementalTMVacanciesApp(
         name=BENCHMARK_NAME,
-        description="Vacancy formation energies for 42 elemental TM structures.",
+        description="Vacancy formation enthalpies for 42 elemental TM structures.",
         docs_url=DOCS_URL,
         table_path=DATA_PATH / "vacancy_formation_energies_metrics_table.json",
         extra_components=[

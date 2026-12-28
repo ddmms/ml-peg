@@ -126,6 +126,124 @@ Metrics
    positive correlation, so a value of +1, indicating that as atoms get closer together, the
    energy increases.
 
+Metrics 6-10 compare the homonuclear curves of H to U with PBE reference curves and are
+averaged over those pairs. Metric 11 compares the forces of a model with its own energies
+for the same pairs. They are defined as in Matbench Discovery [1], whose values
+differ slightly because it samples the models at different separations. Both leave out
+Po, At, Rn, Fr and Ra, which the Materials Project and models trained on its elements do
+not cover, so that all models are averaged over the same pairs.
+
+Pairs for which a model returns no energy at all are skipped as unsupported elements. If
+a model fails at only some of the compared separations of a pair, or its curve ends
+early, the affected metrics are NaN for that model, rather than averages over the pairs
+that worked.
+
+Energies are set to zero at 6 Å, the largest reference separation. PBE is not fully
+dissociated there (the energy still changes by 0.08 eV between 5 and 6 Å for the median
+pair, and by up to 0.36 eV), so part of each energy error is a constant offset, which a
+model with a cutoff of 6 Å or less cannot avoid.
+
+Metrics 6-9 and 11 leave out the repulsive wall by starting at the first reference separation at
+which the PBE energy is at most 5 eV. Without such a cap, six pairs with steep walls (He,
+Ne, Ar, Kr, Xe and F) contribute about a third of the energy MAE of the median model on
+Matbench Discovery, and 6% with it. The 5 eV is a convention: caps of 2 and 10 eV give
+nearly the same rankings of the 59 models there (Spearman correlations above 0.97).
+
+6. Energy MAE vs PBE
+
+   Mean absolute energy error at 200 evenly spaced separations of the compared range, to
+   which both curves are interpolated linearly.
+
+7. Force MAE vs PBE
+
+   Mean absolute error of the force on an atom, averaged in the same way. It is the
+   absolute error along the bond plus the absolute values of the two components
+   perpendicular to it, which are zero by symmetry but not for all non-equivariant
+   models. The sum is not divided by three, as that would dilute the error along the
+   bond.
+
+8. Bond length error
+
+   Absolute error of the equilibrium bond length, from a quadratic fit to the five points
+   around the lowest one of each curve. Only pairs bound by at least 0.05 eV in PBE are
+   included, which leaves out the noble gases and Hg\ :sub:`2`. The lowest point is
+   searched over the whole compared range, so a model that does not bind a pair has its
+   minimum at an end of the range and an error of several Å (as for F\ :sub:`2` with some
+   models), and a few such pairs can dominate the mean.
+
+9. Well depth error
+
+   Absolute error of the depth of the lowest point relative to the energy at 6 Å, for the
+   same pairs.
+
+10. Wall distance error
+
+    Mean absolute error of the separations at which the repulsive wall is 1, 5, 10, 20,
+    50 and 100 eV above the well minimum, skipping the energies that the PBE curve does
+    not reach. Each curve is followed inwards from its own minimum in the compared range
+    to its shortest separation (0.18 Å for the models), and the separation at which it
+    first reaches each energy is interpolated linearly between the two points around it.
+    A model has no wall at an energy that it never reaches, or before which it falls that
+    far below the well (a hole) or returns no energy. That counts as a wall at zero
+    separation, an error of the full reference separation.
+
+11. Force-energy mismatch
+
+    Mean absolute difference between the force along the bond and the negative slope of the
+    model's own energy curve. The energy change between neighbouring separations is compared
+    with the work done by the forces, interpolated with a cubic spline, and the absolute
+    differences are summed and divided by the length of the compared range. It is near zero
+    for models that derive their forces from the energy, unless their energy jumps between
+    sampled separations, for instance at the cutoff. Unlike for the other metrics, the median
+    over the pairs is reported, as single exploding curves would otherwise decide the value.
+
+The good and bad thresholds of metrics 6-11 do not depend on any MLIP. Good is the mean
+error of r\ :sup:`2`\ SCAN curves from the same source as the PBE ones [1], as a model that
+close to PBE differs from it no more than another density functional does. Bad is the mean
+error of a guess that ignores the elements: no interaction at all for the energy and
+force, and the median PBE value for every pair for the bond length, well depth and wall
+distance. For the force-energy mismatch, good is that of the r\ :sup:`2`\ SCAN curves
+themselves, and bad that of the PBE energies combined with zero forces. All are rounded:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Metric
+     - r\ :sup:`2`\ SCAN
+     - Good
+     - Guess
+     - Bad
+   * - Energy MAE (eV)
+     - 0.19
+     - 0.2
+     - 0.82
+     - 0.8
+   * - Force MAE (eV/Å)
+     - 0.26
+     - 0.25
+     - 2.07
+     - 2.0
+   * - Bond length (Å)
+     - 0.13
+     - 0.15
+     - 0.67
+     - 0.7
+   * - Well depth (eV)
+     - 0.42
+     - 0.4
+     - 1.51
+     - 1.5
+   * - Wall distance (Å)
+     - 0.026
+     - 0.03
+     - 0.26
+     - 0.25
+   * - Force-energy mismatch (eV/Å)
+     - 0.028
+     - 0.03
+     - 1.89
+     - 2.0
+
 Benchmark speed
 ------------------
 
@@ -134,7 +252,16 @@ Slow: expected to take hours to run on GPU, or around one day for slower MLIPs.
 Data availability
 -----------------
 
-None required; diatomics are generated in ASE.
+Click a metric to select its model and plot. The gallery shows model predictions as solid lines and PBE as dashed lines for scored homonuclear pairs. Click a pair to compare the curves at full size. Switch between energy and the force on the second atom projected along the bond. Clear the pair selection to return to the table.
+
+PNG and SVG export the selected plot. CSV and JSON include both quantities on each source's original distance grid. Each pair's ``view`` is ``homonuclear`` or ``heteronuclear``. The top-level JSON ``view`` is ``mixed`` when both occur. CSV labels the reference rows as ``PBE`` in the ``model`` column. JSON nests the reference under ``pbe`` for each matching pair. When updating an existing deployment, rerun the diatomics analysis to generate ``curves/pbe.json`` alongside the model curves.
+
+Diatomics are generated in ASE. The PBE reference curves were computed with VASP for
+Matbench Discovery [1]: 48 to 50 separations from about 0.8 covalent radii to 6 Å in a 15 Å box,
+taking the lowest energy over constrained spin states at each separation.
+
+[1] Riebesell, J. et al. "A framework to evaluate machine learning crystal stability
+predictions." Nature Machine Intelligence 7, 836-847 (2025).
 
 
 Oxidation States
@@ -643,6 +770,113 @@ Data availability
 
 None required; all structures are generated in ASE, and the glucose coordinates are
 included in the test (taken from the Glucose205 benchmark).
+
+
+Stress Consistency
+==================
+
+Summary
+-------
+
+Consistency of the predicted stress with the energy of the same model, following the
+stress-gradient probe of the reference-free certification of Hänseroth and Dreßler [1].
+For a conservative model the stress is the strain derivative of one scalar energy
+:math:`E(\boldsymbol{\varepsilon})`. Models that predict the stress with a separate
+output head, rather than by differentiating the energy, need not satisfy this. A stress
+that disagrees with the energy drives inconsistent cell dynamics in variable-cell
+relaxations and NPT simulations. No reference calculation is needed: every target is
+exactly zero.
+
+Six boxes of 27 water molecules at 1 g/cm³ are evaluated, each packed with packmol
+from a different seed. Water is within the training domain of models for molecules
+and for materials alike, so every model is tested on chemistry it was trained on, and
+several boxes average over where individual atom pairs happen to sit, for example
+relative to a model's cutoff. Each box is deformed by a fixed random strain (up to 2%)
+and its atoms are rattled (standard deviation 0.03 Å), both seeded. The strain makes
+the stress sizeable and every cell triclinic; the rattle removes any residual order.
+Packmol places molecules differently across versions even with the same seed, so the
+prepared boxes are generated once and stored in the ML-PEG S3 bucket, and every
+calculation downloads the stored boxes. The calculation writes a copy of the boxes to
+its outputs, which the analysis reads, so the analysis downloads nothing. A model's
+outputs of a different structure are left unscored.
+
+Energy and stress are evaluated at each box and at strains of :math:`\pm\delta`
+and :math:`\pm 2\delta` (:math:`\delta = 3 \times 10^{-3}`) along each of the six Voigt
+components, with the atoms scaled with the cell. Strain derivatives use the
+fourth-order central difference.
+
+.. note::
+
+    The structures are not relaxed, so every model is evaluated on identical
+    geometries. The identities below therefore keep the term in the stress that
+    vanishes at a relaxed, stress-free configuration, which makes them exact at any
+    configuration.
+
+Metrics
+-------
+
+Models are run in float64 where they support it. For a model that obtains its stress
+from the energy, both deviations are then below about 1e-4, set by the finite
+differences; models that only run in float32 have a floor of about 1e-3 from round-off.
+
+Each metric is a relative deviation, averaged over the six boxes. A model only
+receives scores if its calculation completed and every frame of all six boxes has a
+finite energy and stress; otherwise both metrics are left blank. A model without a
+stress output is therefore not scored.
+
+Both metrics share the thresholds good 0 and bad 0.01. Since they are relative and
+share the same numerical floors, one cutoff serves both: 0.01 is ten times the
+largest floor (float32 round-off): numerical error alone lowers a score by up to
+0.1, and only deviations above the floors indicate an inconsistency of the model. A
+model whose stress is off by 1% of its magnitude scores 0.
+
+Each deviation is measured relative to a reference response, and a response below a
+floor counts as degenerate and is given a deviation of 1 (a score of 0). This
+prevents a model that predicts a constant energy and zero stress, which is trivially
+consistent, from scoring full marks. The floors are 1e-4 eV/Å³ for the stress and
+1e-3 eV for the strain-strain block, far below the responses of real models on these
+boxes (at least 5e-2 eV/Å³ and 1e3 eV for MACE-MP-0b3).
+
+1. Stress-energy deviation
+
+The stress must be the strain derivative of the energy,
+:math:`\sigma_m = V^{-1}\,\partial E / \partial \varepsilon_m`, with shear strains taken
+as engineering strains. The stress is rebuilt from finite differences of the energy and
+compared with the predicted stress,
+:math:`\lVert \sigma^{\text{pred}} - \sigma^{\text{FD}} \rVert / \lVert \sigma^{\text{FD}} \rVert`,
+with Frobenius norms of the 3×3 stress tensors, or 1 if
+:math:`\lVert \sigma^{\text{FD}} \rVert < 10^{-4}` eV/Å³.
+
+Besides a stress that is not the energy derivative, this metric also flags an energy
+that is not smooth on the scale of the strain step: an energy that jumps when an atom
+pair crosses the model cutoff. This is a physical defect, but it is found only where
+a crossing falls within the finite-difference stencil.
+
+2. Strain-strain asymmetry
+
+The strain gradient of the energy at a strained cell is
+:math:`g_m = (V \boldsymbol{\sigma} \mathsf{F}^{-1}) : \mathsf{S}_m`, with
+:math:`\mathsf{F} = \mathsf{I} + \boldsymbol{\varepsilon}` the deformation gradient and
+:math:`\mathsf{S}_m` the unit strain of Voigt component :math:`m`. Its strain Jacobian
+:math:`B_{mn} = \partial g_m / \partial \varepsilon_n` is the second strain derivative
+of an energy, so it must be symmetric if the stress is the gradient of any energy at
+all. The metric is :math:`\lVert B - B^\top \rVert / \lVert B \rVert`, with Frobenius
+norms of the 6×6 block (in eV), or 1 if :math:`\lVert B \rVert < 10^{-3}` eV. It tests
+the stress output on its own, independently of the predicted energy.
+
+Benchmark speed
+---------------
+
+Fast: about 20 seconds for MACE-MP-0b3 in float64 on a CPU (AMD Ryzen 9 9900X,
+including model loading), from 25 evaluations per box, 150 evaluations in total.
+
+Data availability
+-----------------
+
+The water boxes are downloaded from the ML-PEG S3 bucket.
+
+[1] Hänseroth, Jonas, and Christian Dreßler. "Reference-free certification of
+machine-learning interatomic potentials." arXiv preprint arXiv:2610.00585 (2026).
 
 
 NVE energy conservation

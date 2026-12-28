@@ -17,6 +17,7 @@ from ml_peg.analysis.amorphous_materials.AM26.heatmaps import write_heatmaps
 from ml_peg.analysis.amorphous_materials.AM26.metrics import (
     SYSTEM_LABELS,
     SYSTEM_ORDER,
+    align_elemental_energies,
     calculate_am26_metrics,
     reference_normalisers,
 )
@@ -170,11 +171,18 @@ def analyse_output(
         force_valid.append(bool(valid_force))
 
     systems = [a.info["system"] for a in references]
+    atom_counts = [len(a) for a in references]
+    aligned_energy_per_atom, _, _ = align_elemental_energies(
+        energies,
+        [a.get_potential_energy() for a in references],
+        atom_counts,
+        [a.get_chemical_symbols() for a in references],
+    )
     system_metrics, overall = calculate_am26_metrics(
         systems,
         [a.get_potential_energy() for a in references],
-        energies,
-        [len(a) for a in references],
+        aligned_energy_per_atom * np.asarray(atom_counts),
+        atom_counts,
         [a.get_forces() for a in references],
         forces,
     )

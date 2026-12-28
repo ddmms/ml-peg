@@ -17,6 +17,71 @@ SYSTEM_LABELS = {
     "lips": "a-LiPS",
 }
 SYSTEM_ORDER = tuple(SYSTEM_LABELS)
+ELEMENT_ORDER = ("C", "Ge", "Li", "O", "P", "S", "Sb", "Si", "Te")
+
+
+def align_elemental_energies(
+    predicted_energies: ArrayLike,
+    reference_energies: ArrayLike,
+    atom_counts: ArrayLike,
+    symbols: Sequence[Sequence[str]],
+) -> tuple[np.ndarray, np.ndarray, int | None]:
+    """
+    Fit full-dataset elemental energy references and return aligned energies.
+
+    Invalid predictions or non-finite least-squares results produce NaN aligned
+    energies; this function does not modify force data.
+
+    Parameters
+    ----------
+    predicted_energies
+        Predicted total energies in eV, one per configuration.
+    reference_energies
+        Reference total energies in eV, aligned with ``predicted_energies``.
+    atom_counts
+        Positive atom count for each configuration.
+    symbols
+        Element symbols for each configuration, in atom order.
+
+    Returns
+    -------
+    tuple of np.ndarray, np.ndarray, int or None
+        Aligned predicted energies in eV/atom, elemental offsets in
+        ``ELEMENT_ORDER``, and the least-squares rank. Aligned energies and
+        offsets are NaN, with rank ``None``, when fitting is unavailable.
+    """
+    predicted = np.asarray(predicted_energies, dtype=float)
+    reference = np.asarray(reference_energies, dtype=float)
+    counts = np.asarray(atom_counts, dtype=float)
+    if (
+        predicted.ndim != 1
+        or reference.shape != predicted.shape
+        or counts.shape != predicted.shape
+        or len(symbols) != len(predicted)
+    ):
+        raise ValueError("Energy and composition inputs must be aligned vectors.")
+    fractions = np.zeros((len(symbols), len(ELEMENT_ORDER)), dtype=float)
+    for row, (composition, count) in enumerate(zip(symbols, counts, strict=True)):
+        if count <= 0 or not np.isfinite(count):
+            raise ValueError("Atom counts must be finite and positive.")
+        for element in composition:
+            if element not in ELEMENT_ORDER:
+                raise ValueError(f"Unexpected AM26 element: {element}")
+            fractions[row, ELEMENT_ORDER.index(element)] += 1 / count
+    unavailable = np.full(predicted.shape, np.nan)
+    if not np.isfinite(predicted).all() or not np.isfinite(reference).all():
+        return unavailable, np.full(len(ELEMENT_ORDER), np.nan), None
+    raw_errors = predicted / counts - reference / counts
+    try:
+        offsets, _, rank, _ = np.linalg.lstsq(fractions, raw_errors, rcond=None)
+    except np.linalg.LinAlgError:
+        return unavailable, np.full(len(ELEMENT_ORDER), np.nan), None
+    if not np.isfinite(offsets).all():
+        return unavailable, offsets, int(rank)
+    aligned = predicted / counts - fractions @ offsets
+    if not np.isfinite(aligned).all():
+        return unavailable, offsets, int(rank)
+    return aligned, offsets, int(rank)
 
 
 def _per_atom_energies(energies: ArrayLike, atom_counts: ArrayLike) -> np.ndarray:
@@ -137,14 +202,14 @@ def calculate_system_metrics(
     predicted_forces: Sequence[ArrayLike],
 ) -> dict[str, float]:
     """
-    Calculate raw energy and component-wise force errors for one AM26 system.
+    Calculate aligned energy and component-wise force errors for one AM26 system.
 
     Parameters
     ----------
     reference_energies
         DFT total energies in eV, one per structure.
     predicted_energies
-        Raw, unshifted predicted total energies in eV, aligned to the references.
+        Predicted total energies in eV, elemental-reference aligned before use.
     atom_counts
         Atom counts aligned with both energy vectors and force sequences.
     reference_forces
@@ -156,7 +221,7 @@ def calculate_system_metrics(
     -------
     dict[str, float]
         RMSEs (eV/atom and eV/angstrom), reference standard deviations in the
-        same units, and Energy/Force RelRMSEs in percent. No offsets are fitted.
+        same units, and Energy/Force RelRMSEs in percent.
     """
     normalisers = reference_normalisers(
         reference_energies, atom_counts, reference_forces

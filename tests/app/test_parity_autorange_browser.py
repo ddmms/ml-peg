@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import plotly.graph_objects as go
+import pytest
 
 from ml_peg.app.utils.plot_helpers import add_parity_line, parity_limits
 
@@ -163,3 +164,30 @@ def test_single_valued_plot_leaves_the_guide_alone(page):
         )
         == lims
     )
+
+
+def test_hiding_a_model_keeps_error_bars_visible(page):
+    """Error bars of the models left visible stay inside the guide and the clip."""
+    fig = go.Figure(
+        [
+            go.Scatter(
+                name="model_a",
+                x=[0.0, 10.0],
+                y=[0.0, 10.0],
+                error_y={"array": [1.0, 2.0]},
+                mode="markers",
+            ),
+            go.Scatter(name="model_b", x=[0.0, 100.0], y=[0.0, 100.0], mode="markers"),
+        ]
+    )
+    add_parity_line(fig)
+    render(page, fig)
+
+    # Must agree with the Python helper, which includes the error bar ends
+    expected = parity_limits(go.Figure([fig.data[0]]))
+    # Error bar ends at -1 and 12, padded by 5 % of the span
+    assert expected == pytest.approx([-1.65, 12.65])
+
+    hide_model_b(page, expected)
+    for axis in ("xaxis", "yaxis"):
+        assert axis_range(page, axis) == expected

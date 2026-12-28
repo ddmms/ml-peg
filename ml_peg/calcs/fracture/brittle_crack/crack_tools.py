@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 import shutil
+from warnings import warn
 
 from ase import Atoms
 from ase.units import GPa, J, m
@@ -17,6 +19,9 @@ REFERENCE_DIR = "reference"  # DFT references copied into each model's outputs
 # step limit of the bulk and ordering relaxations (a model that cannot relax in this
 # many steps fails the constants, or leaves that ordering frame unscored)
 MAX_STEPS = 500
+# vacuum between periodic images when a partly periodic cluster has to be passed to a
+# model as fully periodic (A); larger than twice the cutoff of the models that need it
+VACUUM = 20.0
 TRACE = {
     "ftol": 2e-3,
     "dr_cap": 0.05,
@@ -83,6 +88,126 @@ def pair_distance_z(atoms: Atoms, i: int, j: int) -> float:
     fz = float(atoms.cell[2, 2])
     v[2] -= fz * np.round(v[2] / fz)
     return float(np.linalg.norm(v))
+
+
+def vacuum_padded(calc, vacuum: float = VACUUM):
+    """
+    Wrap a calculator so a model that needs full periodicity can run the clusters.
+
+    Some models reject structures that are periodic along a subset of axes. The wrapped
+    calculator first hands a partly periodic structure to the model as it is. Only if
+    the model raises is the structure passed with all axes periodic and each
+    non-periodic cell vector lengthened to the extent of the atoms plus ``vacuum``, so
+    that periodic images along it do not interact; the model is then given padded
+    cells from there on, with a warning. A model that accepts partial periodicity,
+    and any fully periodic or non-periodic structure, is evaluated unchanged.
+
+    Parameters
+    ----------
+    calc
+        ASE calculator of the model.
+    vacuum
+        Vacuum between periodic images along each non-periodic axis (A).
+
+    Returns
+    -------
+    Calculator
+        Calculator giving the model's energy and forces.
+    """
+    from ase.calculators.calculator import Calculator, all_changes
+
+    def padded_copy(atoms: Atoms) -> Atoms:
+        """
+        Return a fully periodic copy with vacuum along the non-periodic axes.
+
+        Parameters
+        ----------
+        atoms
+            Partly periodic structure in an orthorhombic cell.
+
+        Returns
+        -------
+        Atoms
+            The fully periodic copy.
+        """
+        if not np.allclose(atoms.cell, np.diag(np.diag(atoms.cell)), atol=1e-8):
+            raise NotImplementedError("vacuum padding needs an orthorhombic cell")
+        padded = atoms.copy()
+        cell = np.array(padded.cell)
+        for axis in np.flatnonzero(~padded.pbc):
+            cell[axis, axis] = np.ptp(padded.positions[:, axis]) + vacuum
+        padded.set_cell(cell, scale_atoms=False)
+        padded.set_pbc(True)
+        return padded
+
+    def evaluate(atoms: Atoms) -> dict:
+        """
+        Return the model's energy and forces on a structure.
+
+        Parameters
+        ----------
+        atoms
+            Structure to evaluate.
+
+        Returns
+        -------
+        dict
+            Results with ``energy`` and ``forces``.
+        """
+        return {
+            "energy": float(calc.get_potential_energy(atoms)),
+            "forces": np.array(calc.get_forces(atoms)),
+        }
+
+    class VacuumPadded(Calculator):
+        """Energy and forces of ``calc``, on a padded structure if it needs one."""
+
+        implemented_properties = ["energy", "forces", "stress"]
+        # None until the model has seen a partly periodic structure
+        needs_padding: bool | None = None
+
+        def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+            """
+            Evaluate the wrapped calculator, padding ``atoms`` only if it must.
+
+            Parameters
+            ----------
+            atoms
+                Structure to evaluate.
+            properties
+                Properties requested (energy and forces are always computed; no
+                stress for a padded structure).
+            system_changes
+                Changes since the last call.
+            """
+            super().calculate(atoms, properties, system_changes)
+            structure = self.atoms.copy()
+            structure.set_constraint()
+            partly = bool(structure.pbc.any() and not structure.pbc.all())
+            padded = partly and self.needs_padding is True
+            if padded:
+                self.results = evaluate(padded_copy(structure))
+            elif partly and self.needs_padding is None:
+                try:
+                    self.results = evaluate(structure)
+                    self.needs_padding = False
+                except Exception as exc:
+                    # raises again if the padded structure fails too
+                    self.results = evaluate(padded_copy(structure))
+                    self.needs_padding = padded = True
+                    warn(
+                        f"model rejected a partly periodic structure ({exc}); "
+                        f"using fully periodic cells with {vacuum:g} A of vacuum",
+                        stacklevel=2,
+                    )
+            else:
+                self.results = evaluate(structure)
+            if "stress" in (properties or []):
+                if padded:
+                    raise NotImplementedError("no stress for a vacuum-padded structure")
+                self.results["stress"] = np.array(calc.get_stress(structure))
+
+    return VacuumPadded()
 
 
 def ordering_relaxations(
@@ -468,6 +593,86 @@ def precon_calculator(name: str):
     raise ValueError(f"unknown preconditioner potential {name!r}")
 
 
+def _ran_down_from_start(frames: list[Atoms], status: str, start_k: float) -> bool:
+    """
+    Return whether a trace left the load window downwards without meeting a fold.
+
+    Parameters
+    ----------
+    frames
+        Traced frames (info ``K_over_KG``, ``branch``).
+    status
+        Trace status.
+    start_k
+        Start load of the trace (K/K_G).
+
+    Returns
+    -------
+    bool
+        True if the trace only moved down in load along its starting branch.
+    """
+    return (
+        status == "window"
+        and len(frames) > 1
+        and frames[-1].info["K_over_KG"] < start_k
+        and all(f.info["branch"] == "stable" for f in frames)
+        and max(f.info["K_over_KG"] for f in frames) < start_k + 0.01
+    )
+
+
+@contextmanager
+def _first_step_in_load(cont):
+    """
+    Make the tracer's first predictor step a step in the load alone.
+
+    ``trace_s_curve`` takes its first tangent from one ``bordered_solve`` call with the
+    surrogate Jacobian; within this context that first call returns the unit load
+    direction it was asked for, and later calls (the correctors') are unchanged.
+
+    Parameters
+    ----------
+    cont
+        The ``matscipy.fracture_mechanics.continuation`` module.
+
+    Yields
+    ------
+    None
+        Control, with the first tangent replaced.
+    """
+    original, first = cont.bordered_solve, [True]
+
+    def bordered_solve(jac, tangent, rhs_f, rhs_g):
+        """
+        Return the requested direction on the first call, else the bordered solve.
+
+        Parameters
+        ----------
+        jac
+            Jacobian of the residual.
+        tangent
+            Tangent bordering the system (on the first call, the load direction).
+        rhs_f
+            Right-hand side of the residual rows.
+        rhs_g
+            Right-hand side of the border row.
+
+        Returns
+        -------
+        np.ndarray
+            The load direction on the first call, else the solution.
+        """
+        if first[0]:
+            first[0] = False
+            return np.array(tangent, float)
+        return original(jac, tangent, rhs_f, rhs_g)
+
+    cont.bordered_solve = bordered_solve
+    try:
+        yield
+    finally:
+        cont.bordered_solve = original
+
+
 def trace_case(case: dict, calc, consts: dict, **settings) -> tuple[list[Atoms], str]:
     """
     Trace a model's S-curve on a case.
@@ -498,6 +703,19 @@ def trace_case(case: dict, calc, consts: dict, **settings) -> tuple[list[Atoms],
         frames, status = cont.trace_s_curve(
             problem, surrogate, case["start_k"], settings=trace_settings
         )
+        if _ran_down_from_start(frames, status, case["start_k"]):
+            # The first step follows the surrogate's tangent, and for some models the
+            # corrected point lands below the start load; the secant steps then run
+            # down to the bottom of the window without meeting a fold. Retrace with a
+            # first step in the load alone, which fixes the direction.
+            problem, _, _ = model_problem(case, calc, consts)
+            surrogate = cont.HessianSurrogate(
+                problem, precon_calculator(case["precon"])
+            )
+            with _first_step_in_load(cont):
+                frames, status = cont.trace_s_curve(
+                    problem, surrogate, case["start_k"], settings=trace_settings
+                )
     except RuntimeError as exc:
         return [], f"failed: {exc}"
     for f in frames:

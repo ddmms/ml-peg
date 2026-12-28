@@ -15,7 +15,7 @@ import pytest
 from yaml import safe_load
 
 from ml_peg.analysis import ANALYSIS_ROOT
-from ml_peg.app.utils.build_components import build_test_layout
+from ml_peg.app.utils.build_components import build_footer, build_test_layout
 from ml_peg.app.utils.build_credits import build_benchmark_credit_components
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.conftest import CitationReporter
@@ -926,6 +926,16 @@ def test_citation_links_the_title_and_doi_only() -> None:
     assert all("First Author" not in str(link) for link in links)
     assert "Linked source" in str(links[0])
     assert str(links[1].children) == "10.1234/example"
+
+
+def test_footer_links_to_contributors() -> None:
+    """The copyright notice links to the combined benchmark credits."""
+    links = [
+        component.href
+        for component in _walk_components(build_footer())
+        if getattr(component, "children", None) == "Contributors"
+    ]
+    assert links == ["https://ddmms.github.io/ml-peg/contributors.html"]
 
 
 def test_contributor_links_to_github() -> None:

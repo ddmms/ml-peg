@@ -25,4 +25,4 @@ metrics:
     unit: null
     weight: 0
     tooltip: "Number of bulk relaxations that did not converge. These are still included in the MAEs. Not scored"
-    level_of_theory: null
+    level_of_theory: Reference-free
