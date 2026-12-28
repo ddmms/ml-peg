@@ -249,6 +249,11 @@ curve. Confidence intervals of the metrics, propagated from these by a parametri
 bootstrap, are shown in the table cell tooltips and included in table downloads. These
 do not include uncertainties in the experimental reference data.
 
+For all three metrics, the ``good`` threshold is the measurement error plus the error
+from the density grid resolution. Both are negligible for the two RMSEs, so those
+thresholds are 0. The only non-negligible case is the grid resolution for the
+concentration of the minimum, which gives 0.02. Sampling noise is not included.
+
 Benchmark speed
 ---------------
 
