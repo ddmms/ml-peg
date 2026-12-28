@@ -15,7 +15,7 @@ metrics:
     level_of_theory: Experimental
 
   Peak x error:
-    good: 0.02  # reference evaluated on the coarse, sampled grid
+    good: 0.02  # reference evaluated on the sampled grid
     bad: 0.3
     unit: mole fraction
     tooltip: "Absolute error in the mole-fraction location of minimal excess volume"
