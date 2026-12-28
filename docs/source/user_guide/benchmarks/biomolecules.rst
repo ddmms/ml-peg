@@ -113,8 +113,8 @@ every metric.
 Benchmark speed
 ------------------
 
-About 10,100 single-point energies of molecules with up to 101 atoms (most below 40).
-MACE-POLAR-1-M takes about 13 minutes on one NVIDIA A30 GPU.
+Medium: about 10,100 single-point energies of molecules with up to 101 atoms (most below
+40). MACE-POLAR-1-M takes about 13 minutes on one NVIDIA A30 GPU.
 
 Data availability
 -----------------
