@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from warnings import warn
 
 from ase import units
-from ase.io import read, write
+from ase.io import read
 import numpy as np
 import pytest
 
@@ -36,6 +37,14 @@ INFO = get_struct_info(
     out_path=OUT_PATH,
 )
 
+MOL_IDS_PATH = CALC_PATH / "mol_ids.json"
+if not MOL_IDS_PATH.exists():
+    pytest.skip(
+        f"{MOL_IDS_PATH} does not exist. Please run the benchmark calculation.",
+        allow_module_level=True,
+    )
+MOL_IDS = tuple(json.loads(MOL_IDS_PATH.read_text()))
+
 PRED_KEY = "tae_pred"
 REF_KEY = "tae_ref"
 
@@ -46,6 +55,7 @@ REF_KEY = "tae_ref"
     x_label="Reference TAE (kcal/mol)",
     y_label="Predicted TAE (kcal/mol)",
     filename=OUT_PATH / "OSOS_density_plot.json",
+    point_metadata={"id": "Molecule"},
 )
 def tae() -> dict[str, list[float]]:
     """
@@ -56,36 +66,40 @@ def tae() -> dict[str, list[float]]:
     dict[str, dict]
         Dictionary of reference and predicted tae.
     """
+    # Reference TAE of every molecule, read from the reference calculation
     ref_dir = reference_path(CALC_PATH)
-    ref_files = sorted(ref_dir.glob("*.xyz"))
-    mol_ids = [f.stem for f in ref_files]
+    refs = [
+        float(read(ref_dir / f"{mol_id}.xyz").info[REF_KEY]) * EV_TO_KCAL_PER_MOL
+        for mol_id in MOL_IDS
+    ]
 
     results = {}
     for model_name in completed_models(CALC_PATH, MODELS):
         model_path = CALC_PATH / model_name
 
-        struct_dir = OUT_PATH / model_name
-        struct_dir.mkdir(parents=True, exist_ok=True)
-
         preds = []
-        refs = []
-        for mol_id in mol_ids:
+        for mol_id in MOL_IDS:
             xyz_file = model_path / f"{mol_id}.xyz"
-            if not xyz_file.exists():
-                continue
 
             try:
                 atoms = read(xyz_file)
                 preds.append(float(atoms.info[PRED_KEY]) * EV_TO_KCAL_PER_MOL)
-                refs.append(float(atoms.info[REF_KEY]) * EV_TO_KCAL_PER_MOL)
-                write(struct_dir / f"{mol_id}.xyz", atoms)
             except Exception as exc:
                 warn(
                     f"Skipping unreadable {model_name}/{mol_id}.xyz: {exc}",
                     stacklevel=2,
                 )
+                preds.append(np.nan)
 
-        results[model_name] = {"pred": preds, "ref": refs}
+        # A model missing, or unable to read any prediction is left unscored
+        if not np.all(np.isfinite(preds)):
+            continue
+
+        results[model_name] = {
+            "pred": preds,
+            "ref": refs,
+            "point_meta": {"id": list(MOL_IDS)},
+        }
 
     return results
 
