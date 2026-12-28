@@ -25,15 +25,20 @@ from collections import defaultdict
 from pathlib import Path
 from warnings import warn
 
-from ase import units
-from ase.io import read
+from ase import Atoms, units
+from ase.io import read, write
 import numpy as np
 import pytest
 
-from ml_peg.analysis.utils.decorators import build_table, plot_parity
+from ml_peg.analysis.utils.decorators import (
+    build_table,
+    plot_density_scatter,
+    plot_parity,
+)
 from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import (
     build_dispersion_name_map,
+    count_valid,
     load_metrics_config,
     mae,
     write_struct_info,
@@ -321,6 +326,30 @@ def subset_energies(key: str) -> dict[str, list]:
     return results
 
 
+def plot_kwargs(key: str) -> dict:
+    """
+    Get the arguments shared by the parity and density plots of one metric set.
+
+    Parameters
+    ----------
+    key
+        Metric set, a key of ``METRIC_SETS``.
+
+    Returns
+    -------
+    dict
+        Keyword arguments for ``plot_parity`` and ``plot_density_scatter``.
+    """
+    subset, label, _ = METRIC_SETS[key]
+    kind = "relative" if subset in RELATIVE_SUBSETS else "interaction"
+    return {
+        "filename": OUT_PATH / f"figure_{key}.json",
+        "title": label,
+        "x_label": f"Reference {kind} energy / kcal/mol",
+        "y_label": f"Predicted {kind} energy / kcal/mol",
+    }
+
+
 def parity_kwargs(key: str) -> dict:
     """
     Get the arguments of the parity plot of one metric set.
@@ -335,23 +364,87 @@ def parity_kwargs(key: str) -> dict:
     dict
         Keyword arguments for ``plot_parity``.
     """
-    subset, label, _ = METRIC_SETS[key]
-    kind = "relative" if subset in RELATIVE_SUBSETS else "interaction"
-    return {
-        "filename": OUT_PATH / f"figure_{key}.json",
-        "title": label,
-        "x_label": f"Reference {kind} energy / kcal/mol",
-        "y_label": f"Predicted {kind} energy / kcal/mol",
-        "hoverdata": {"Point": LABELS[key]},
+    # The app finds the structure of a clicked point from its last hover value
+    return plot_kwargs(key) | {"hoverdata": {"Point": LABELS[key]}}
+
+
+def density_kwargs(key: str) -> dict:
+    """
+    Get the arguments of the density plot of one metric set.
+
+    Parameters
+    ----------
+    key
+        Metric set, a key of ``METRIC_SETS``.
+
+    Returns
+    -------
+    dict
+        Keyword arguments for ``plot_density_scatter``.
+    """
+    # The app finds the structure of a clicked point from its last hover value
+    return plot_kwargs(key) | {
+        "annotation_metadata": {"n_points": "Points"},
+        "point_metadata": {"point": "Point"},
     }
 
 
-# One fixture per metric set: each returns the energies and, through the decorator,
-# writes the parity plot shown in the app when the metric's column is clicked
+def density_inputs(key: str, energies: dict[str, list]) -> dict[str, dict]:
+    """
+    Get the density plot data of one metric set.
+
+    Parameters
+    ----------
+    key
+        Metric set, a key of ``METRIC_SETS``.
+    energies
+        Reference and predicted energies, as returned by ``subset_energies``.
+
+    Returns
+    -------
+    dict[str, dict]
+        Energies, number of valid points and point IDs for each model. Models without
+        any valid prediction are left out, so have no plot.
+    """
+    return {
+        model_name: {
+            "ref": energies["ref"],
+            "pred": energies[model_name],
+            "meta": {"n_points": count_valid(energies[model_name])},
+            "point_meta": {"point": LABELS[key]},
+        }
+        for model_name in MODELS
+        if count_valid(energies[model_name])
+    }
+
+
+def write_structures() -> None:
+    """
+    Write the structure of every scored point, shown in the app for a clicked point.
+
+    Geometries are not relaxed, so are the same for every model and are written once,
+    from the mock outputs: the complex for interaction energies, and the conformer for
+    relative energies.
+    """
+    structs_path = OUT_PATH / "structures"
+    structs_path.mkdir(parents=True, exist_ok=True)
+    scored = {label for labels in LABELS.values() for label in labels}
+    for subset in SUBSETS:
+        for atoms in read(REF_PATH / f"{subset}.xyz", index=":"):
+            point_id = atoms.info["point_id"]
+            if point_id in scored and atoms.info["role"] in ("complex", "conformer"):
+                write(
+                    structs_path / f"{point_id}.xyz",
+                    Atoms(atoms.symbols, positions=atoms.positions),
+                )
+
+
+# One fixture per metric set returns its energies. Small sets have a parity plot of all
+# models, written by the decorator. Sets with hundreds of points or more, which would be
+# unreadable with every model at once, have a density plot of each model instead
 
 
 @pytest.fixture
-@plot_parity(**parity_kwargs("base_stacking"))
 def base_stacking_energies() -> dict[str, list]:
     """
     Get base stacking interaction energies.
@@ -379,7 +472,6 @@ def base_pairing_energies() -> dict[str, list]:
 
 
 @pytest.fixture
-@plot_parity(**parity_kwargs("phosphate_pi"))
 def phosphate_pi_energies() -> dict[str, list]:
     """
     Get phosphate-pi interaction energies.
@@ -421,7 +513,6 @@ def base_phosphate_mp2_energies() -> dict[str, list]:
 
 
 @pytest.fixture
-@plot_parity(**parity_kwargs("sugar_pucker"))
 def sugar_pucker_energies() -> dict[str, list]:
     """
     Get sugar-pucker relative energies.
@@ -460,6 +551,69 @@ def backbone_mp2_energies() -> dict[str, list]:
         Reference and predicted energies.
     """
     return subset_energies("backbone_mp2")
+
+
+@pytest.fixture
+@plot_density_scatter(**density_kwargs("base_stacking"))
+def base_stacking_density(
+    base_stacking_energies: dict[str, list],
+) -> dict[str, dict]:
+    """
+    Get the density plot data of the base stacking interaction energies.
+
+    Parameters
+    ----------
+    base_stacking_energies
+        Reference and predicted energies.
+
+    Returns
+    -------
+    dict[str, dict]
+        Density plot data for each model.
+    """
+    return density_inputs("base_stacking", base_stacking_energies)
+
+
+@pytest.fixture
+@plot_density_scatter(**density_kwargs("phosphate_pi"))
+def phosphate_pi_density(
+    phosphate_pi_energies: dict[str, list],
+) -> dict[str, dict]:
+    """
+    Get the density plot data of the phosphate-pi interaction energies.
+
+    Parameters
+    ----------
+    phosphate_pi_energies
+        Reference and predicted energies.
+
+    Returns
+    -------
+    dict[str, dict]
+        Density plot data for each model.
+    """
+    return density_inputs("phosphate_pi", phosphate_pi_energies)
+
+
+@pytest.fixture
+@plot_density_scatter(**density_kwargs("sugar_pucker"))
+def sugar_pucker_density(
+    sugar_pucker_energies: dict[str, list],
+) -> dict[str, dict]:
+    """
+    Get the density plot data of the sugar-pucker relative energies.
+
+    Parameters
+    ----------
+    sugar_pucker_energies
+        Reference and predicted energies.
+
+    Returns
+    -------
+    dict[str, dict]
+        Density plot data for each model.
+    """
+    return density_inputs("sugar_pucker", sugar_pucker_energies)
 
 
 @pytest.fixture
@@ -525,7 +679,12 @@ def metrics(
     }
 
 
-def test_nucleic_acids_qm(metrics: dict[str, dict]) -> None:
+def test_nucleic_acids_qm(
+    metrics: dict[str, dict],
+    base_stacking_density: dict[str, dict],
+    phosphate_pi_density: dict[str, dict],
+    sugar_pucker_density: dict[str, dict],
+) -> None:
     """
     Run the nucleic-acid QM analysis.
 
@@ -533,7 +692,14 @@ def test_nucleic_acids_qm(metrics: dict[str, dict]) -> None:
     ----------
     metrics
         All benchmark metric names and dictionary of values for each model.
+    base_stacking_density
+        Density plot data of the base stacking energies.
+    phosphate_pi_density
+        Density plot data of the phosphate-pi energies.
+    sugar_pucker_density
+        Density plot data of the sugar-pucker energies.
     """
+    write_structures()
     # Record which elements the benchmark contains, used by the app's model filter
     write_struct_info(
         data_path=sorted(REF_PATH.glob("*.xyz")),

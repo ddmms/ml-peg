@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 import importlib
+import json
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -108,6 +109,8 @@ METRIC_POINTS = {
     "backbone": ("backbone", ["BC_1"]),
     "backbone_mp2": ("backbone", ["BC_2"]),
 }
+# Metric sets with a density plot of each model, rather than a parity plot of all
+DENSITY_KEYS = ("base_stacking", "phosphate_pi", "sugar_pucker")
 
 
 class ToyCalculator(Calculator):
@@ -715,39 +718,104 @@ def test_metrics(analysis_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
             assert maes["no_anions"] == pytest.approx(maes["toy"])
 
 
-def app_column_to_figure() -> dict[str, str]:
+def app_constant(name: str) -> dict | tuple:
     """
-    Read the app's metric -> figure map from its source, without importing the app.
+    Read a constant of the app from its source, without importing the app.
+
+    Parameters
+    ----------
+    name
+        Name of the module-level constant.
 
     Returns
     -------
-    dict[str, str]
-        ``COLUMN_TO_FIGURE`` of the app.
+    dict | tuple
+        Value of the constant.
     """
     tree = ast.parse(APP_FILE.read_text(encoding="utf8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "COLUMN_TO_FIGURE"
+            isinstance(target, ast.Name) and target.id == name
             for target in node.targets
         ):
             return ast.literal_eval(node.value)
-    raise AssertionError(f"COLUMN_TO_FIGURE not found in {APP_FILE}")
+    raise AssertionError(f"{name} not found in {APP_FILE}")
 
 
 def test_metric_names_match_config(analysis_module: ModuleType):
     """Test the metric names match metrics.yml and the app's columns."""
     # Read from the source, as importing the app would cache its paths
-    column_to_figure = app_column_to_figure()
+    column_to_figure = app_constant("COLUMN_TO_FIGURE")
 
     with open(METRICS_YML, encoding="utf8") as file:
         config = yaml.safe_load(file)["metrics"]
     names = [f"{label} MAE" for _, label, _ in analysis_module.METRIC_SETS.values()]
     assert names == list(config)
     assert names == list(column_to_figure)
-    # Each column shows the parity plot written for its metric set
+    # Each column shows the plot written for its metric set
     assert list(column_to_figure.values()) == [
         f"figure_{key}.json" for key in analysis_module.METRIC_SETS
     ]
+
+
+def test_plots_match_app(analysis_module: ModuleType):
+    """Test each plot is of the type the app reads, and its points give their IDs."""
+    energies = all_energies(analysis_module)
+    for key in DENSITY_KEYS:
+        getattr(analysis_module, f"{key}_density").__wrapped__(
+            energies[f"{key}_energies"]
+        )
+
+    column_to_figure = app_constant("COLUMN_TO_FIGURE")
+    density_columns = app_constant("DENSITY_COLUMNS")
+    for key, (_, point_ids) in METRIC_POINTS.items():
+        column = f"{analysis_module.METRIC_SETS[key][1]} MAE"
+        assert (column in density_columns) == (key in DENSITY_KEYS)
+        path = analysis_module.OUT_PATH / column_to_figure[column]
+        figure = json.loads(path.read_text(encoding="utf8"))
+        toy = next(trace for trace in figure["data"] if trace["name"] == "toy")
+        # Only density plots list the models that can be shown one at a time
+        assert ("models" in figure["layout"].get("meta", {})) == (key in DENSITY_KEYS)
+        # The app finds the structure of a point from its last custom value
+        assert {values[-1] for values in toy["customdata"]} == set(point_ids)
+
+
+def test_density_inputs(analysis_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
+    """Test models without any valid prediction have no density plot."""
+    monkeypatch.setattr(
+        analysis_module, "MODELS", ["toy", "error", "no_anions", "none"]
+    )
+    for key in DENSITY_KEYS:
+        subset, point_ids = METRIC_POINTS[key]
+        inputs = analysis_module.density_inputs(
+            key, analysis_module.subset_energies(key)
+        )
+        n_neutral = sum(not has_anion(subset, pid) for pid in point_ids)
+        assert set(inputs) == ({"toy", "no_anions"} if n_neutral else {"toy"})
+        assert inputs["toy"]["meta"] == {"n_points": len(point_ids)}
+        assert inputs["toy"]["point_meta"] == {"point": point_ids}
+
+
+def test_write_structures(analysis_module: ModuleType):
+    """Test the complex or conformer of every scored point is written, and no other."""
+    analysis_module.write_structures()
+    written = {
+        path.stem: read(path)
+        for path in (analysis_module.OUT_PATH / "structures").iterdir()
+    }
+    expected = {
+        atoms.info["point_id"]: atoms
+        for atoms in toy_frames()
+        if atoms.info["role"] in ("complex", "conformer")
+    }
+    scored = {pid for _, point_ids in METRIC_POINTS.values() for pid in point_ids}
+    assert set(written) == scored
+    for point_id, atoms in written.items():
+        assert (
+            atoms.symbols.get_chemical_formula()
+            == expected[point_id].symbols.get_chemical_formula()
+        )
+        assert np.allclose(atoms.positions, expected[point_id].positions)
 
 
 def test_incomplete_mock_skips_analysis(
