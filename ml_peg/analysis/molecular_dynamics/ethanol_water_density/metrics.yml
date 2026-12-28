@@ -1,4 +1,6 @@
 # the 'bad' defaults are approximately 3 times the mp0 result
+# the 'good' thresholds are the measurement error plus the error from the density
+# grid resolution; only the latter is non-negligible for the peak position
 metrics:
   RMSE density:
     good: 0.0  # reference evaluated on the sampled grid
