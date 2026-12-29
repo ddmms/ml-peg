@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from warnings import warn
 
 from ase.io import read
 import numpy as np
@@ -13,6 +14,7 @@ from scipy.interpolate import PchipInterpolator
 from scipy.optimize import brentq
 
 from ml_peg.analysis.utils.decorators import build_table, plot_periodic_table
+from ml_peg.analysis.utils.run_log import completed_models, reference_path
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
@@ -22,6 +24,8 @@ from ml_peg.models.get_models import get_model_names
 MODELS = get_model_names(current_models)
 CALC_PATH = CALCS_ROOT / "bulk_crystal" / "equation_of_state_extreme" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "bulk_crystal" / "equation_of_state_extreme"
+
+PRESCRIBED_SCALES = (0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30)
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
@@ -68,9 +72,9 @@ def compute_curve_metrics(
     pm = np.asarray(p_model, dtype=float)[order]
 
     comp_side = vf <= 1.00
-    valid_comp = comp_side & np.isfinite(pm)
-    if np.sum(valid_comp) >= 2:
-        turning_points = int(np.sum(np.diff(pm[valid_comp]) > 0.0))
+    comp_complete = bool(np.any(comp_side) and np.all(np.isfinite(pm[comp_side])))
+    if comp_complete and np.sum(comp_side) >= 2:
+        turning_points = int(np.sum(np.diff(pm[comp_side]) > 0.0))
     else:
         turning_points = 0
 
@@ -78,25 +82,32 @@ def compute_curve_metrics(
     tensile_p_err = float("nan")
     if p_ref is not None:
         pr = np.asarray(p_ref, dtype=float)[order]
-        comp_mask = (vf <= 0.90) & np.isfinite(pm) & np.isfinite(pr)
-        if np.any(comp_mask):
+        comp_mask = vf <= 0.90
+        if (
+            np.any(comp_mask)
+            and np.all(np.isfinite(pm[comp_mask]))
+            and np.all(np.isfinite(pr[comp_mask]))
+        ):
             comp_mae = float(np.mean(np.abs(pm[comp_mask] - pr[comp_mask])))
 
-        exp_mask = (vf >= 1.00) & np.isfinite(pm) & np.isfinite(pr)
-        if np.any(exp_mask):
-            exp_pm = pm[exp_mask]
-            exp_pr = pr[exp_mask]
-            tensile_p_err = float(abs(np.min(exp_pm) - np.min(exp_pr)))
+        exp_mask = vf >= 1.00
+        if (
+            np.any(exp_mask)
+            and np.all(np.isfinite(pm[exp_mask]))
+            and np.all(np.isfinite(pr[exp_mask]))
+        ):
+            tensile_p_err = float(abs(np.min(pm[exp_mask]) - np.min(pr[exp_mask])))
 
     return {
         "compression_p_mae_gpa": comp_mae,
         "compression_turning_points": float(turning_points),
         "tensile_limit_p_err_gpa": tensile_p_err,
+        "comp_failed": float(not comp_complete),
         "failed": float(not np.all(np.isfinite(pm))),
     }
 
 
-def find_equilibrium_v_frac(v_fracs: np.ndarray, pressures: np.ndarray) -> float:
+def find_equilibrium_v_frac(v_fracs: np.ndarray, pressures: np.ndarray) -> float | None:
     """
     Find zero-pressure equilibrium volume ratio ``V0 / V_ref`` from DFT P(V).
 
@@ -109,9 +120,9 @@ def find_equilibrium_v_frac(v_fracs: np.ndarray, pressures: np.ndarray) -> float
 
     Returns
     -------
-    float
-        Interpolated ``V0 / V_ref`` root where ``P = 0``, or ``1.0`` if no
-        zero-pressure crossing occurs in the sampled range.
+    float | None
+        Interpolated ``V0 / V_ref`` root where ``P = 0``, or ``None`` if no
+        descending zero-pressure crossing occurs in the sampled range.
     """
     order = np.argsort(v_fracs)
     vf = np.asarray(v_fracs, dtype=float)[order]
@@ -119,11 +130,11 @@ def find_equilibrium_v_frac(v_fracs: np.ndarray, pressures: np.ndarray) -> float
     valid = np.isfinite(vf) & np.isfinite(pr)
     vf, pr = vf[valid], pr[valid]
     if vf.size < 2:
-        return 1.0
+        return None
 
     crossings = np.where((pr[:-1] >= 0.0) & (pr[1:] <= 0.0))[0]
     if crossings.size == 0:
-        return 1.0
+        return None
 
     idx = int(crossings[0])
     lo, hi = float(vf[idx]), float(vf[idx + 1])
@@ -162,9 +173,7 @@ def _eval_smooth(
     order = np.argsort(x_src)
     xs = np.asarray(x_src, dtype=float)[order]
     ys = np.asarray(y_src, dtype=float)[order]
-    valid = np.isfinite(xs) & np.isfinite(ys)
-    xs, ys = xs[valid], ys[valid]
-    if xs.size == 0:
+    if xs.size == 0 or not np.all(np.isfinite(xs)) or not np.all(np.isfinite(ys)):
         return np.full_like(x_eval, float("nan"), dtype=float)
     if xs.size >= 4:
         return np.asarray(
@@ -178,13 +187,14 @@ def compare_curve_against_reference(
     model_p: np.ndarray,
     ref_vf_norm: np.ndarray,
     ref_p: np.ndarray,
+    normalization_valid: bool = True,
 ) -> dict[str, float]:
     """
     Compare model and DFT P(V/V0) curves on their strict overlapping V/V0 domain.
 
     Evaluating the smooth model curve at converged DFT ``V / V0`` points inside
-    ``[0.70, 0.90]`` avoids flat-clamping when a DFT functional shifts ``V0``
-    away from ``V_ref``.
+    ``[0.70, 0.90]`` preserves NaN failures across required domain samples and
+    avoids flat-clamping when a DFT functional shifts ``V0`` away from ``V_ref``.
 
     Parameters
     ----------
@@ -196,12 +206,21 @@ def compare_curve_against_reference(
         DFT volume ratios ``V / V0_DFT`` normalized to DFT zero pressure.
     ref_p
         DFT hydrostatic pressures in GPa.
+    normalization_valid
+        Whether the model's equilibrium-volume search completed without error.
 
     Returns
     -------
     dict[str, float]
         ``compression_p_mae_gpa`` and ``tensile_limit_p_err_gpa``.
     """
+    nan_res = {
+        "compression_p_mae_gpa": float("nan"),
+        "tensile_limit_p_err_gpa": float("nan"),
+    }
+    if not normalization_valid:
+        return nan_res
+
     m_order = np.argsort(model_vf)
     mv = np.asarray(model_vf, dtype=float)[m_order]
     mp = np.asarray(model_p, dtype=float)[m_order]
@@ -210,37 +229,32 @@ def compare_curve_against_reference(
     rv = np.asarray(ref_vf_norm, dtype=float)[r_order]
     rp = np.asarray(ref_p, dtype=float)[r_order]
 
-    m_valid = np.isfinite(mv) & np.isfinite(mp)
-    r_valid = np.isfinite(rv) & np.isfinite(rp)
-    if np.sum(m_valid) < 2 or np.sum(r_valid) < 2:
-        return {
-            "compression_p_mae_gpa": float("nan"),
-            "tensile_limit_p_err_gpa": float("nan"),
-        }
+    if mv.size < 2 or rv.size < 2 or not np.all(np.isfinite(mv)):
+        return nan_res
 
-    mv_v, mp_v = mv[m_valid], mp[m_valid]
-    rv_v, rp_v = rv[r_valid], rp[r_valid]
-
-    comp_mask = (rv_v >= float(mv_v[0])) & (rv_v <= min(0.90, float(mv_v[-1])))
+    comp_domain_m = mv <= 0.90
     comp_mae = float("nan")
-    if np.any(comp_mask):
-        pm_at_dft = _eval_smooth(mv_v, mp_v, rv_v[comp_mask])
-        finite = np.isfinite(pm_at_dft) & np.isfinite(rp_v[comp_mask])
-        if np.any(finite):
-            comp_mae = float(
-                np.mean(np.abs(pm_at_dft[finite] - rp_v[comp_mask][finite]))
-            )
+    if np.any(comp_domain_m) and np.all(np.isfinite(mp[comp_domain_m])):
+        comp_mask = (rv >= float(mv[0])) & (rv <= min(0.90, float(mv[-1])))
+        if np.any(comp_mask) and np.all(np.isfinite(rp[comp_mask])):
+            # Interpolate using only finite compression+equilibrium neighbors if valid
+            valid_m = mv <= 1.00
+            if np.all(np.isfinite(mp[valid_m])):
+                pm_at_dft = _eval_smooth(mv[valid_m], mp[valid_m], rv[comp_mask])
+                if np.all(np.isfinite(pm_at_dft)):
+                    comp_mae = float(np.mean(np.abs(pm_at_dft - rp[comp_mask])))
 
-    tens_lo = max(1.00, float(mv_v[0]), float(rv_v[0]))
-    tens_hi = min(float(mv_v[-1]), float(rv_v[-1]))
+    tens_domain_m = mv >= 1.00
     tens_err = float("nan")
-    if tens_hi > tens_lo:
-        grid = np.linspace(tens_lo, tens_hi, 31)
-        m_tens = _eval_smooth(mv_v, mp_v, grid)
-        r_tens = _eval_smooth(rv_v, rp_v, grid)
-        both = np.isfinite(m_tens) & np.isfinite(r_tens)
-        if np.any(both):
-            tens_err = float(abs(np.min(m_tens[both]) - np.min(r_tens[both])))
+    if np.any(tens_domain_m) and np.all(np.isfinite(mp[tens_domain_m])):
+        tens_lo = max(1.00, float(mv[0]), float(rv[0]))
+        tens_hi = min(float(mv[-1]), float(rv[-1]))
+        if tens_hi > tens_lo and np.all(np.isfinite(rp)):
+            grid = np.linspace(tens_lo, tens_hi, 31)
+            m_tens = _eval_smooth(mv[tens_domain_m], mp[tens_domain_m], grid)
+            r_tens = _eval_smooth(rv[np.isfinite(rp)], rp[np.isfinite(rp)], grid)
+            if np.all(np.isfinite(m_tens)) and np.all(np.isfinite(r_tens)):
+                tens_err = float(abs(np.min(m_tens) - np.min(r_tens)))
 
     return {
         "compression_p_mae_gpa": comp_mae,
@@ -248,7 +262,10 @@ def compare_curve_against_reference(
     }
 
 
-def load_reference(xc: str = "PBE") -> dict[str, dict[str, np.ndarray]]:
+def load_reference(
+    xc: str = "PBE",
+    ref_path: Path | None = None,
+) -> dict[str, dict[str, np.ndarray]]:
     """
     Load extreme-EOS DFT reference P(V) curves normalized to ``V / V0_DFT``.
 
@@ -256,25 +273,34 @@ def load_reference(xc: str = "PBE") -> dict[str, dict[str, np.ndarray]]:
     ----------
     xc
         Exchange-correlation functional tag (e.g., ``"PBE"`` or ``"R2SCAN"``).
+    ref_path
+        Optional explicit path to the JSON reference file. When ``None``,
+        resolves through ``reference_path(CALC_PATH)`` and skips if missing.
 
     Returns
     -------
     dict[str, dict[str, np.ndarray]]
         Mapping from structure label to normalized ``v_fracs`` (``V / V0_DFT``)
-        and ``pressures`` arrays.
+        and ``pressures`` arrays for entries with an established equilibrium.
     """
-    path = CALC_PATH / "mock" / "reference.json"
-    if not path.exists():
-        path = Path(__file__).parent / "reference_data" / "extreme_eos_reference.json"
-    if not path.exists():
+    if ref_path is None:
+        ref_dir = reference_path(CALC_PATH)
+        ref_path = ref_dir / "reference.json"
+        if not ref_path.exists():
+            pytest.skip(
+                f"Reference file {ref_path} not found. Please rerun calculation."
+            )
+    if not ref_path.exists():
         return {}
-    data = json.loads(path.read_text(encoding="utf8"))
+    data = json.loads(ref_path.read_text(encoding="utf8"))
     xc_data = data.get(xc, {})
     out: dict[str, dict[str, np.ndarray]] = {}
     for label, entry in xc_data.items():
         vf_raw = np.asarray(entry["v_fracs"], dtype=float)
         pressures = np.asarray(entry["pressures_gpa"], dtype=float)
         v0_ratio = find_equilibrium_v_frac(vf_raw, pressures)
+        if v0_ratio is None:
+            continue
         out[label] = {
             "v_fracs": vf_raw / v0_ratio,
             "pressures": pressures,
@@ -282,7 +308,7 @@ def load_reference(xc: str = "PBE") -> dict[str, dict[str, np.ndarray]]:
     return out
 
 
-def load_curves(model_name: str) -> dict[str, dict[str, np.ndarray]] | None:
+def load_curves(model_name: str) -> dict[str, dict[str, object]] | None:
     """
     Load computed P(V) extreme-EOS curves for a single model.
 
@@ -293,39 +319,55 @@ def load_curves(model_name: str) -> dict[str, dict[str, np.ndarray]] | None:
 
     Returns
     -------
-    dict[str, dict[str, np.ndarray]] | None
-        Mapping from structure label to ``v_fracs`` and ``pressures`` arrays, or
-        ``None`` if no output file exists for ``model_name``.
+    dict[str, dict[str, object]] | None
+        Mapping from structure label to ``v_fracs``, ``pressures``, and
+        ``normalization_valid`` state, or ``None`` if unavailable or unreadable.
     """
     path = CALC_PATH / model_name / "unaries_extreme.extxyz"
     if not path.exists():
         return None
-    grouped: dict[str, list[tuple[float, float]]] = {}
-    for atoms in read(path, index=":"):
-        label = str(atoms.info["label"])
-        grouped.setdefault(label, []).append(
-            (
-                float(atoms.info["volume_scale"]),
-                float(atoms.info.get("mlip_pressure_gpa", np.nan)),
-            )
+    try:
+        traj = read(path, index=":")
+    except Exception as exc:
+        warn(
+            f"Failed to read trajectory {path} for model {model_name}: {exc}",
+            stacklevel=2,
         )
-    curves: dict[str, dict[str, np.ndarray]] = {}
-    for label, points in grouped.items():
-        points.sort(key=lambda pair: pair[0])
+        return None
+
+    grouped: dict[str, dict[float, float]] = {}
+    norm_valid_map: dict[str, bool] = {}
+    for atoms in traj:
+        label = str(atoms.info["label"])
+        scale = round(float(atoms.info["volume_scale"]), 6)
+        press = float(atoms.info.get("mlip_pressure_gpa", np.nan))
+        grouped.setdefault(label, {})[scale] = press
+        if not bool(atoms.info.get("normalization_valid", True)):
+            norm_valid_map[label] = False
+        else:
+            norm_valid_map.setdefault(label, True)
+
+    curves: dict[str, dict[str, object]] = {}
+    for label, scale_map in grouped.items():
+        all_scales = sorted(set(scale_map) | set(PRESCRIBED_SCALES))
         curves[label] = {
-            "v_fracs": np.asarray([p[0] for p in points], dtype=float),
-            "pressures": np.asarray([p[1] for p in points], dtype=float),
+            "v_fracs": np.asarray(all_scales, dtype=float),
+            "pressures": np.asarray(
+                [scale_map.get(round(s, 6), np.nan) for s in all_scales],
+                dtype=float,
+            ),
+            "normalization_valid": norm_valid_map.get(label, True),
         }
     return curves
 
 
 def compare_model(
-    model_curves: dict[str, dict[str, np.ndarray]] | None,
+    model_curves: dict[str, dict[str, object]] | None,
     ref_pbe: dict[str, dict[str, np.ndarray]],
     ref_r2scan: dict[str, dict[str, np.ndarray]],
 ) -> dict[str, dict[str, float]] | None:
     """
-    Evaluate extreme-EOS metrics across all structures of a model.
+    Evaluate extreme-EOS metrics across all reference structures of a model.
 
     Parameters
     ----------
@@ -352,38 +394,50 @@ def compare_model(
             comparison[label] = {
                 "Compression P MAE (PBE)": float("nan"),
                 "Compression P MAE (r2SCAN)": float("nan"),
-                "Unphysical Turning Points": 1.0,
+                "Unphysical Turning Points": float("nan"),
                 "Tensile Limit Error (PBE)": float("nan"),
                 "Tensile Limit Error (r2SCAN)": float("nan"),
             }
             continue
 
-        vf = curve["v_fracs"]
-        pm = curve["pressures"]
+        vf = np.asarray(curve["v_fracs"], dtype=float)
+        pm = np.asarray(curve["pressures"], dtype=float)
+        norm_ok = bool(curve.get("normalization_valid", True))
         base_m = compute_curve_metrics(vf, pm, p_ref=None)
 
         pbe_m = (
             compare_curve_against_reference(
-                vf, pm, ref_pbe[label]["v_fracs"], ref_pbe[label]["pressures"]
+                vf,
+                pm,
+                ref_pbe[label]["v_fracs"],
+                ref_pbe[label]["pressures"],
+                normalization_valid=norm_ok,
             )
             if label in ref_pbe
             else {}
         )
         r2_m = (
             compare_curve_against_reference(
-                vf, pm, ref_r2scan[label]["v_fracs"], ref_r2scan[label]["pressures"]
+                vf,
+                pm,
+                ref_r2scan[label]["v_fracs"],
+                ref_r2scan[label]["pressures"],
+                normalization_valid=norm_ok,
             )
             if label in ref_r2scan
             else {}
         )
+        if not norm_ok or base_m["comp_failed"] > 0.0:
+            tp_val = float("nan")
+        else:
+            tp_val = float(base_m["compression_turning_points"] > 0)
+
         comparison[label] = {
             "Compression P MAE (PBE)": pbe_m.get("compression_p_mae_gpa", float("nan")),
             "Compression P MAE (r2SCAN)": r2_m.get(
                 "compression_p_mae_gpa", float("nan")
             ),
-            "Unphysical Turning Points": float(
-                base_m["compression_turning_points"] > 0 or base_m["failed"] > 0
-            ),
+            "Unphysical Turning Points": tp_val,
             "Tensile Limit Error (PBE)": pbe_m.get(
                 "tensile_limit_p_err_gpa", float("nan")
             ),
@@ -395,19 +449,46 @@ def compare_model(
 
 
 @pytest.fixture
-def comparisons() -> dict[str, dict[str, dict[str, float]] | None]:
+def references() -> tuple[
+    dict[str, dict[str, np.ndarray]], dict[str, dict[str, np.ndarray]]
+]:
     """
-    Compare all models against PBE and r2SCAN references.
+    Load validated PBE and r2SCAN reference curves from the mock run.
+
+    Returns
+    -------
+    tuple[dict[str, dict[str, np.ndarray]], dict[str, dict[str, np.ndarray]]]
+        PBE and r2SCAN normalized reference mappings.
+    """
+    return load_reference("PBE"), load_reference("R2SCAN")
+
+
+@pytest.fixture
+def comparisons(
+    references: tuple[
+        dict[str, dict[str, np.ndarray]], dict[str, dict[str, np.ndarray]]
+    ],
+) -> dict[str, dict[str, dict[str, float]] | None]:
+    """
+    Compare completed models against PBE and r2SCAN references.
+
+    Parameters
+    ----------
+    references
+        Validated PBE and r2SCAN reference mappings.
 
     Returns
     -------
     dict[str, dict[str, dict[str, float]] | None]
         Per-model structure comparisons against both DFT functionals.
     """
-    ref_pbe = load_reference("PBE")
-    ref_r2 = load_reference("R2SCAN")
+    ref_pbe, ref_r2 = references
+    done = set(completed_models(CALC_PATH, MODELS))
     return {
-        model: compare_model(load_curves(model), ref_pbe, ref_r2) for model in MODELS
+        model: compare_model(
+            load_curves(model) if model in done else None, ref_pbe, ref_r2
+        )
+        for model in MODELS
     }
 
 
@@ -420,20 +501,34 @@ def comparisons() -> dict[str, dict[str, dict[str, float]] | None]:
 )
 def metrics(
     comparisons: dict[str, dict[str, dict[str, float]] | None],
+    references: tuple[
+        dict[str, dict[str, np.ndarray]], dict[str, dict[str, np.ndarray]]
+    ],
 ) -> dict[str, dict[str, float | None]]:
     """
-    Aggregate extreme-EOS metrics for all models.
+    Aggregate extreme-EOS metrics across fixed reference memberships.
 
     Parameters
     ----------
     comparisons
         Per-model extreme-EOS structure comparison dictionaries.
+    references
+        Validated PBE and r2SCAN reference mappings.
 
     Returns
     -------
     dict[str, dict[str, float | None]]
         Aggregated metric values keyed by metric name and model name.
     """
+    ref_pbe, ref_r2 = references
+    req_labels = {
+        "Compression P MAE (PBE)": set(ref_pbe),
+        "Tensile Limit Error (PBE)": set(ref_pbe),
+        "Compression P MAE (r2SCAN)": set(ref_r2),
+        "Tensile Limit Error (r2SCAN)": set(ref_r2),
+        "Unphysical Turning Points": set(ref_pbe) | set(ref_r2),
+    }
+
     table: dict[str, dict[str, float | None]] = {
         name: {} for name in DEFAULT_THRESHOLDS
     }
@@ -442,18 +537,17 @@ def metrics(
             for name in table:
                 table[name][model_name] = None
             continue
-        for name in (
-            "Compression P MAE (PBE)",
-            "Compression P MAE (r2SCAN)",
-            "Tensile Limit Error (PBE)",
-            "Tensile Limit Error (r2SCAN)",
-        ):
-            vals = [row[name] for row in comp.values() if np.isfinite(row[name])]
-            table[name][model_name] = float(np.median(vals)) if vals else None
-        tp_vals = [row["Unphysical Turning Points"] for row in comp.values()]
-        table["Unphysical Turning Points"][model_name] = (
-            100.0 * float(np.mean(tp_vals)) if tp_vals else None
-        )
+        for name, expected in req_labels.items():
+            if not expected:
+                table[name][model_name] = None
+                continue
+            vals = [comp.get(lbl, {}).get(name, float("nan")) for lbl in expected]
+            if not all(np.isfinite(vals)):
+                table[name][model_name] = None
+            elif name == "Unphysical Turning Points":
+                table[name][model_name] = 100.0 * float(np.mean(vals))
+            else:
+                table[name][model_name] = float(np.median(vals))
     return table
 
 
@@ -473,7 +567,8 @@ def _element_values(
     Returns
     -------
     dict[str, float]
-        Aggregated metric values keyed by chemical symbol.
+        Aggregated metric values keyed by chemical symbol (``nan`` when any
+        constituent phase lacks a valid measurement).
     """
     by_elem: dict[str, list[float]] = {}
     for label, vals in comparison.items():
@@ -481,13 +576,12 @@ def _element_values(
         by_elem.setdefault(elem, []).append(vals[measure])
     out: dict[str, float] = {}
     for elem, scores in by_elem.items():
-        finite = [s for s in scores if np.isfinite(s)]
-        if measure == "Unphysical Turning Points":
+        if not scores or not all(np.isfinite(scores)):
+            out[elem] = float("nan")
+        elif measure == "Unphysical Turning Points":
             out[elem] = 100.0 * float(np.mean(scores))
-        elif finite:
-            out[elem] = float(np.median(finite))
         else:
-            out[elem] = float(DEFAULT_THRESHOLDS[measure]["bad"])
+            out[elem] = float(np.median(scores))
     return out
 
 
@@ -510,7 +604,8 @@ def periodic_tables(
         for label, vals in comp.items():
             elem, cfg = label.split("-")
             if cfg in hoverdata:
-                flag = "yes" if vals["Unphysical Turning Points"] else "no"
+                tp = vals["Unphysical Turning Points"]
+                flag = "missing" if not np.isfinite(tp) else ("yes" if tp else "no")
                 hoverdata[cfg][elem] = f"Turning point: {flag}"
         for measure, stem in PERIODIC_TABLES.items():
             unit = DEFAULT_THRESHOLDS[measure]["unit"]
@@ -528,11 +623,21 @@ def periodic_tables(
 
 
 @pytest.fixture
-def pressure_figures() -> None:
-    """Write per-element P(V) plots for the Dash app."""
-    ref_pbe = load_reference("PBE")
-    ref_r2 = load_reference("R2SCAN")
-    for model_name in MODELS:
+def pressure_figures(
+    references: tuple[
+        dict[str, dict[str, np.ndarray]], dict[str, dict[str, np.ndarray]]
+    ],
+) -> None:
+    """
+    Write per-element P(V) plots for completed models in the Dash app.
+
+    Parameters
+    ----------
+    references
+        Validated PBE and r2SCAN reference mappings.
+    """
+    ref_pbe, ref_r2 = references
+    for model_name in completed_models(CALC_PATH, MODELS):
         curves = load_curves(model_name)
         if curves is None:
             continue

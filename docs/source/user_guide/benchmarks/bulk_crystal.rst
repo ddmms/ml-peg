@@ -727,20 +727,26 @@ negative pressure under strong compression) or severe high-pressure blowups.
 
 Each model is evaluated via single-point hydrostatic stress predictions without
 structural or cell relaxation on its own :math:`0.70\text{--}1.30\,V_0^{\text{MLIP}}`
-grid against converged PBE and r²SCAN DFT references
-(GPAW plane-wave mode, :math:`E_{\text{cut}} = 700\text{ eV}`,
-:math:`12\times 12\times 12` :math:`\Gamma`-centered :math:`k`-points).
+grid against converged non-spin-polarized PBE and r²SCAN DFT references
+(GPAW plane-wave mode, :math:`E_{\text{cut}} = 700\text{ eV}` across the set with
+:math:`800\text{ eV}` used for ``Al-BCC``, ``Al-FCC``, and ``Si-Diamond``,
+:math:`12\times 12\times 12` :math:`\Gamma`-centered :math:`k`-points, and
+``FermiDirac(0.05)`` smearing; each entry in ``extreme_eos_reference.json`` records
+its exact ``ecut_ev`` and ``kpts``).
 Each DFT reference curve is rescaled to its own zero-pressure volume
-(:math:`V / V_0^{\text{DFT}}`) and compared strictly over the overlapping
-compression range (:math:`[0.70, 0.90]\,V_0`) without out-of-range clamping.
+(:math:`V / V_0^{\text{DFT}}`) when an equilibrium crossing is established and compared
+strictly over the overlapping compression range (:math:`[0.70, 0.90]\,V_0`) without
+out-of-range clamping.
 
 Metrics
 -------
 
 1. Compression P MAE (PBE) and Compression P MAE (r2SCAN)
 
-   Median absolute hydrostatic pressure error (GPa) over compressed volumes
-   (:math:`0.70\text{--}0.90\,V_0`) relative to DFT PBE and r²SCAN references.
+   Median per-solid mean absolute hydrostatic pressure error (GPa) across
+   overlapping compressed reference points (:math:`0.70\text{--}0.90\,V_0`)
+   relative to DFT PBE (primary weight ``1.0``) and r²SCAN (diagnostic ``weight: 0``)
+   references.
 
 2. Unphysical Turning Points
 
@@ -755,7 +761,9 @@ Metrics
 Benchmark speed
 ------------------
 
-Fast: single-point evaluations on 1–2 atom unary cells (~9 volumes per crystal).
+Fast: evaluating ``mace-matpes-r2scan-0`` takes ~2.3 s per solid (~11 minutes total
+across all 284 solids on a single CPU thread, including per-solid equilibrium volume
+search plus the 9 saved compression/tension points).
 
 Data availability
 -----------------

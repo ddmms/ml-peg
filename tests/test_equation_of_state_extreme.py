@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from ase.build import bulk
+from ase.calculators.calculator import Calculator, all_changes
+from ase.io import write as ase_write
 import numpy as np
 import pytest
 
@@ -13,10 +16,14 @@ from ml_peg.analysis.bulk_crystal.equation_of_state_extreme import (
 )
 from ml_peg.analysis.bulk_crystal.equation_of_state_extreme.analyse_equation_of_state_extreme import (  # noqa: E501
     DEFAULT_THRESHOLDS,
+    PRESCRIBED_SCALES,
+    _element_values,
     compare_curve_against_reference,
     compare_model,
     compute_curve_metrics,
     find_equilibrium_v_frac,
+    load_curves,
+    load_reference,
 )
 from ml_peg.app.bulk_crystal.equation_of_state_extreme import (
     app_equation_of_state_extreme as app_module,
@@ -24,6 +31,7 @@ from ml_peg.app.bulk_crystal.equation_of_state_extreme import (
 from ml_peg.app.utils.theory import validate_metric_reference
 from ml_peg.calcs.bulk_crystal.equation_of_state_extreme.calc_equation_of_state_extreme import (  # noqa: E501
     VOLUME_SCALE_FACTORS,
+    find_equilibrium_scale,
     scaled_extreme_structures,
 )
 
@@ -86,8 +94,8 @@ def test_find_equilibrium_v_frac_and_no_clamping_overlap():
     assert res["compression_p_mae_gpa"] < 0.05
     assert res["tensile_limit_p_err_gpa"] < 0.05
 
-    # No-root curve safely falls back to 1.0
-    assert find_equilibrium_v_frac(vf_raw, np.linspace(10.0, 1.0, len(vf_raw))) == 1.0
+    # No-root curve returns None instead of silently falling back to 1.0
+    assert find_equilibrium_v_frac(vf_raw, np.linspace(10.0, 1.0, len(vf_raw))) is None
 
 
 def test_compare_model_ignores_non_reference_labels():
@@ -157,3 +165,142 @@ def test_extreme_app_instantiates(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "INFO_PATH", tmp_path / "info.json")
     app = app_module.get_app()
     assert app.name == app_module.BENCHMARK_NAME
+
+
+class _DummyHookeanCalc(Calculator):
+    """Minimal isotropic stress calculator for equilibrium scale search tests."""
+
+    implemented_properties = ["energy", "stress"]
+
+    def __init__(self, target_vol: float) -> None:
+        super().__init__()
+        self.target_vol = target_vol
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        """Return quadratic volume energy and linear isotropic stress."""
+        super().calculate(atoms, properties, system_changes)
+        vol = atoms.get_volume()
+        dv = vol - self.target_vol
+        # E = 0.5 * k * (V - V0)^2 -> P = -dE/dV = -k * (V - V0); stress_xx = -P
+        k = 1.0
+        stress_iso = k * dv
+        self.results = {
+            "energy": 0.5 * k * dv**2,
+            "stress": np.array([stress_iso, stress_iso, stress_iso, 0.0, 0.0, 0.0]),
+        }
+
+
+def test_find_equilibrium_scale_metadata_and_no_crossing():
+    """Equilibrium scale finder reports convergence metadata and no-crossing bounds."""
+    atoms = bulk("Al", "fcc", a=4.05)
+    target_vol = atoms.get_volume() * (1.03**3)
+    s0, meta = find_equilibrium_scale(atoms, _DummyHookeanCalc(target_vol))
+    assert s0 == pytest.approx(1.03, abs=1e-4)
+    assert meta["equilibrium_found"] is True
+    assert meta["equilibrium_at_bound"] is False
+    assert abs(meta["equilibrium_residual_p_gpa"]) < 1e-2
+
+    # Minimum outside bounds=(0.85, 1.15) triggers energy-minimization fallback
+    far_vol = atoms.get_volume() * (2.0**3)
+    s_bound, meta_bound = find_equilibrium_scale(atoms, _DummyHookeanCalc(far_vol))
+    assert meta_bound["equilibrium_found"] is False
+    assert meta_bound["equilibrium_at_bound"] is True
+    assert s_bound == pytest.approx(1.15, abs=1e-2)
+
+
+def test_nan_handling_preserves_domain_checks_and_tensile_isolation():
+    """Missing compression fails check without flagging tensile NaNs as collapse."""
+    vf = np.array([0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30])
+    p_ref = np.array([59.2, 26.4, 7.7, 0.0, -8.8, -12.1, -13.5])
+
+    # Missing compression frame must not interpolate across NaN
+    p_comp_nan = p_ref.copy()
+    p_comp_nan[1] = np.nan
+    m_comp = compute_curve_metrics(vf, p_comp_nan, p_ref)
+    assert m_comp["comp_failed"] == 1.0
+    assert m_comp["failed"] == 1.0
+    assert np.isnan(m_comp["compression_p_mae_gpa"])
+
+    ref = {"Al-FCC": {"v_fracs": vf, "pressures": p_ref}}
+    comp_nan_model = compare_model(
+        {"Al-FCC": {"v_fracs": vf, "pressures": p_comp_nan}}, ref, ref
+    )
+    assert np.isnan(comp_nan_model["Al-FCC"]["Unphysical Turning Points"])
+
+    # Missing tensile frame only should NOT mark compression failed or turning point
+    p_tensile_nan = p_ref.copy()
+    p_tensile_nan[-1] = np.nan
+    m_tensile = compute_curve_metrics(vf, p_tensile_nan, p_ref)
+    assert m_tensile["comp_failed"] == 0.0
+    assert m_tensile["failed"] == 1.0
+    assert m_tensile["compression_p_mae_gpa"] == pytest.approx(0.0)
+    assert m_tensile["compression_turning_points"] == 0.0
+    assert np.isnan(m_tensile["tensile_limit_p_err_gpa"])
+
+
+def test_compare_model_propagates_normalization_invalid_and_element_nan():
+    """Invalid equilibrium normalization voids turning points; missing elements NaN."""
+    vf = np.array([0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30])
+    p_good = np.array([60.0, 28.0, 9.0, 0.0, -7.0, -11.0, -13.0])
+    ref = {
+        "Al-FCC": {"v_fracs": vf, "pressures": p_good},
+        "Al-BCC": {"v_fracs": vf, "pressures": p_good},
+    }
+    curves = {
+        "Al-FCC": {"v_fracs": vf, "pressures": p_good, "normalization_valid": False},
+        "Al-BCC": {"v_fracs": vf, "pressures": p_good, "normalization_valid": True},
+    }
+    comp = compare_model(curves, ref, ref)
+    assert np.isnan(comp["Al-FCC"]["Unphysical Turning Points"])
+    assert comp["Al-BCC"]["Unphysical Turning Points"] == 0.0
+    assert np.isnan(_element_values(comp, "Unphysical Turning Points")["Al"])
+
+
+def test_load_reference_explicit_path_and_load_curves_padding(
+    tmp_path: Path, monkeypatch
+):
+    """Explicit ref_path loads cleanly and load_curves pads missing frames with NaN."""
+    ref_file = tmp_path / "ref.json"
+    ref_file.write_text(
+        json.dumps(
+            {
+                "PBE": {
+                    "Al-FCC": {
+                        "v_fracs": [0.70, 1.00, 1.30],
+                        "pressures_gpa": [60.0, 0.0, -12.0],
+                    }
+                },
+                "R2SCAN": {},
+            }
+        ),
+        encoding="utf8",
+    )
+    loaded_ref = load_reference(xc="PBE", ref_path=ref_file)
+    assert "Al-FCC" in loaded_ref
+    assert loaded_ref["Al-FCC"]["pressures"] == pytest.approx([60.0, 0.0, -12.0])
+
+    model_dir = tmp_path / "dummy-model"
+    model_dir.mkdir()
+    frames = []
+    for scale in PRESCRIBED_SCALES[:3]:
+        at = bulk("Al", "fcc", a=4.05)
+        at.info["label"] = "Al-FCC"
+        at.info["volume_scale"] = float(scale)
+        at.info["mlip_pressure_gpa"] = float(-50.0 * (scale - 1.0))
+        at.info["normalization_valid"] = False
+        frames.append(at)
+    ase_write(model_dir / "unaries_extreme.extxyz", frames)
+
+    corrupt_dir = tmp_path / "corrupt-model"
+    corrupt_dir.mkdir()
+    (corrupt_dir / "unaries_extreme.extxyz").write_text(
+        "not a valid extxyz file\n", encoding="utf8"
+    )
+
+    monkeypatch.setattr(extreme_analysis, "CALC_PATH", tmp_path)
+    assert load_curves("corrupt-model") is None
+    curves = load_curves("dummy-model")
+    assert curves is not None
+    assert len(curves["Al-FCC"]["v_fracs"]) == len(PRESCRIBED_SCALES)
+    assert np.isnan(curves["Al-FCC"]["pressures"][3:]).all()
+    assert curves["Al-FCC"]["normalization_valid"] is False

@@ -4,14 +4,15 @@ metrics:
     good: 2.0
     bad: 20.0
     unit: "GPa"
-    tooltip: "Median absolute hydrostatic pressure error vs PBE DFT across compressed volumes (0.70-0.90 V0)"
+    tooltip: "Median per-solid mean absolute hydrostatic pressure error across overlapping compressed reference points (0.70-0.90 V0) vs PBE DFT"
     level_of_theory: PBE
   Compression P MAE (r2SCAN):
     good: 2.0
     bad: 20.0
     unit: "GPa"
-    tooltip: "Median absolute hydrostatic pressure error vs r2SCAN DFT across compressed volumes (0.70-0.90 V0)"
+    tooltip: "Median per-solid mean absolute hydrostatic pressure error across overlapping compressed reference points (0.70-0.90 V0) vs r2SCAN DFT"
     level_of_theory: r²SCAN
+    weight: 0
   Unphysical Turning Points:
     good: 0.0
     bad: 10.0

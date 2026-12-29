@@ -31,7 +31,7 @@ VOLUME_SCALE_FACTORS = (0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30)
 
 def find_equilibrium_scale(
     atoms: Atoms, calc: Any, bounds: tuple[float, float] = (0.85, 1.15)
-) -> float:
+) -> tuple[float, dict[str, Any]]:
     """
     Find the isotropic linear cell scale factor s where P(s) = 0.
 
@@ -46,8 +46,10 @@ def find_equilibrium_scale(
 
     Returns
     -------
-    float
-        Linear scale factor giving P = 0 (or minimum energy within bounds).
+    tuple[float, dict[str, Any]]
+        Linear scale factor giving P = 0 (or minimum energy within bounds) and
+        metadata recording whether a zero-pressure crossing was found, residual
+        pressure in GPa, and whether the scale sits on a search bound.
     """
 
     def eval_ep(s: float) -> tuple[float, float]:
@@ -78,12 +80,27 @@ def find_equilibrium_scale(
     pressures = [eval_ep(float(s))[1] for s in grid]
     for idx in range(len(grid) - 1):
         if pressures[idx] >= 0.0 >= pressures[idx + 1]:
-            return float(
+            s0 = float(
                 brentq(lambda s: eval_ep(s)[1], float(grid[idx]), float(grid[idx + 1]))
             )
+            _, p_eq = eval_ep(s0)
+            return s0, {
+                "equilibrium_found": True,
+                "equilibrium_residual_p_gpa": p_eq,
+                "equilibrium_at_bound": False,
+                "equilibrium_error": "",
+            }
 
     res = minimize_scalar(lambda s: eval_ep(s)[0], bounds=bounds, method="bounded")
-    return float(res.x)
+    s_opt = float(res.x)
+    _, p_min = eval_ep(s_opt)
+    at_bound = bool(abs(s_opt - bounds[0]) < 1e-3 or abs(s_opt - bounds[1]) < 1e-3)
+    return s_opt, {
+        "equilibrium_found": False,
+        "equilibrium_residual_p_gpa": p_min,
+        "equilibrium_at_bound": at_bound,
+        "equilibrium_error": "",
+    }
 
 
 def scaled_extreme_structures(
@@ -166,31 +183,45 @@ def test_equation_of_state_extreme(mlip: tuple[str, Any]) -> None:
     for filename in tqdm(filenames, desc=f"{model_name} unaries extreme"):
         base = read(filename)
         try:
-            s0 = find_equilibrium_scale(base, calc)
+            s0, eq_meta = find_equilibrium_scale(base, calc)
+            normalization_valid = True
         except Exception as exc:
             warn(
                 f"Equilibrium search failed for {filename.stem} ({model_name}): {exc}",
                 stacklevel=2,
             )
             s0 = 1.0
+            normalization_valid = False
+            eq_meta = {
+                "equilibrium_found": False,
+                "equilibrium_residual_p_gpa": float("nan"),
+                "equilibrium_at_bound": False,
+                "equilibrium_error": str(exc),
+            }
 
         for struct in scaled_extreme_structures(base, filename.stem, s0):
-            struct.calc = calc
-            try:
-                energy = float(struct.get_potential_energy())
-                stress = struct.get_stress(voigt=False)
-                pressure = float(-np.trace(stress) / 3.0 / GPa)
-            except Exception as exc:
-                warn(
-                    f"Error calculating {filename.stem} at "
-                    f"{struct.info['volume_scale']} V0 with {model_name}: {exc}",
-                    stacklevel=2,
-                )
+            if not normalization_valid:
                 energy = np.nan
                 pressure = np.nan
-            struct.calc = None
+            else:
+                struct.calc = calc
+                try:
+                    energy = float(struct.get_potential_energy())
+                    stress = struct.get_stress(voigt=False)
+                    pressure = float(-np.trace(stress) / 3.0 / GPa)
+                except Exception as exc:
+                    warn(
+                        f"Error calculating {filename.stem} at "
+                        f"{struct.info['volume_scale']} V0 with {model_name}: {exc}",
+                        stacklevel=2,
+                    )
+                    energy = np.nan
+                    pressure = np.nan
+                struct.calc = None
             struct.info["mlip_energy"] = energy
             struct.info["mlip_pressure_gpa"] = pressure
+            struct.info["normalization_valid"] = normalization_valid
+            struct.info.update(eq_meta)
             results.append(struct)
 
     write(write_dir / "unaries_extreme.extxyz", results)
