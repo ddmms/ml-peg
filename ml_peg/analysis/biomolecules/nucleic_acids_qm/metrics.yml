@@ -1,0 +1,58 @@
+# One mean absolute error (kcal/mol) per subset. Thresholds, the same for every subset
+# (rationale in docs/source/user_guide/benchmarks/biomolecules.rst):
+# good 0.5 kcal/mol, comparable to the typical uncertainty of the reference data;
+# bad 2.0 kcal/mol, twice chemical accuracy, as for NABP30, and below the MAE of a
+# model predicting zero for every point in every metric (3.5 to 36.4 kcal/mol).
+# level_of_theory is the reference level of the metric (CBS(T) estimates of
+# CCSD(T)/CBS are given as CCSD(T), as in UpU46). Base-phosphate and backbone points
+# with MP2-only references have their own metrics. The level of every point is in the
+# data and in citations.yml.
+metrics:
+  Base stacking MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of interaction energies of stacked nucleobase dimers (155 points; CBS(T) estimates of CCSD(T)/CBS)"
+    level_of_theory: CCSD(T)
+  Base pairing MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of interaction energies of H-bonded base pairs and H-bond scans (43 points; CCSD(T)/CBS and CBS(T) estimates)"
+    level_of_theory: CCSD(T)
+  Phosphate-pi MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of interaction energies along phosphate...pi contact scans (1920 points, anionic; DSD-BLYP-D3(BJ)/ma-def2-QZVPP)"
+    level_of_theory: DSD-BLYP+D3(BJ)/ma-def2-QZVPP
+  Base-phosphate MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of base-phosphate interaction energies from folded RNAs (30 points, anionic; CBS(T))"
+    level_of_theory: CCSD(T)
+  Base-phosphate (MP2) MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of base-phosphate interaction energies from folded RNAs (19 points, 13 anionic; MP2/aug-cc-pVDZ)"
+    level_of_theory: MP2/aug-cc-pVDZ
+  Sugar pucker MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of relative energies over the sugar-pucker surfaces of 8 nucleosides (3520 points; MP2/6-311++G(3df,2p))"
+    level_of_theory: MP2/6-311++G(3df,2p)
+  Backbone MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of relative energies of DNA and RNA sugar-phosphate backbone conformers (62 points, anionic; CBS(T))"
+    level_of_theory: CCSD(T)
+  Backbone (MP2/CBS) MAE:
+    good: 0.5
+    bad: 2.0
+    unit: kcal/mol
+    tooltip: "MAE of relative energies of DNA backbone conformers A1-A6 (6 points, anionic; MP2/CBS)"
+    level_of_theory: MP2/CBS
