@@ -74,7 +74,7 @@ def find_equilibrium_scale(
         pressure = float(-np.trace(stress) / 3.0 / GPa)
         return energy, pressure
 
-    grid = np.linspace(bounds[0], bounds[1], 13)
+    grid = np.linspace(bounds[0], bounds[1], 7)
     pressures = [eval_ep(float(s))[1] for s in grid]
     for idx in range(len(grid) - 1):
         if pressures[idx] >= 0.0 >= pressures[idx + 1]:
@@ -140,8 +140,29 @@ def test_equation_of_state_extreme(mlip: tuple[str, Any]) -> None:
     write_dir = OUT_PATH / model_name
     write_dir.mkdir(parents=True, exist_ok=True)
 
+    ref_path = data_path / "reference" / "extreme_eos_reference.json"
+    if not ref_path.exists():
+        ref_path = (
+            Path(__file__).resolve().parents[3]
+            / "analysis"
+            / "bulk_crystal"
+            / "equation_of_state_extreme"
+            / "reference_data"
+            / "extreme_eos_reference.json"
+        )
+    ref_data = (
+        json.loads(ref_path.read_text(encoding="utf8")) if ref_path.exists() else None
+    )
+    valid_labels = (
+        set(ref_data.get("PBE", {})) | set(ref_data.get("R2SCAN", {}))
+        if ref_data
+        else None
+    )
+
     results: list[Atoms] = []
     filenames = sorted((data_path / "structures" / "unaries").glob("*.xsf"))
+    if valid_labels is not None:
+        filenames = [f for f in filenames if f.stem in valid_labels]
     for filename in tqdm(filenames, desc=f"{model_name} unaries extreme"):
         base = read(filename)
         try:
@@ -173,9 +194,8 @@ def test_equation_of_state_extreme(mlip: tuple[str, Any]) -> None:
             results.append(struct)
 
     write(write_dir / "unaries_extreme.extxyz", results)
-    ref_path = data_path / "reference" / "extreme_eos_reference.json"
-    if ref_path.exists():
+    if ref_data is not None:
         (write_dir / "reference.json").write_text(
-            json.dumps(json.loads(ref_path.read_text(encoding="utf8"))),
+            json.dumps(ref_data),
             encoding="utf8",
         )

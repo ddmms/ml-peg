@@ -726,9 +726,13 @@ foundation MLIPs exhibit pressure rollover (:math:`\mathrm{d}P/\mathrm{d}V > 0`,
 negative pressure under strong compression) or severe high-pressure blowups.
 
 Each model is evaluated via single-point hydrostatic stress predictions without
-structural or cell relaxation against converged PBE and r²SCAN DFT references
+structural or cell relaxation on its own :math:`0.70\text{--}1.30\,V_0^{\text{MLIP}}`
+grid against converged PBE and r²SCAN DFT references
 (GPAW plane-wave mode, :math:`E_{\text{cut}} = 700\text{ eV}`,
 :math:`12\times 12\times 12` :math:`\Gamma`-centered :math:`k`-points).
+Each DFT reference curve is rescaled to its own zero-pressure volume
+(:math:`V / V_0^{\text{DFT}}`) and compared strictly over the overlapping
+compression range (:math:`[0.70, 0.90]\,V_0`) without out-of-range clamping.
 
 Metrics
 -------

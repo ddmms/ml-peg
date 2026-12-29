@@ -13,8 +13,10 @@ from ml_peg.analysis.bulk_crystal.equation_of_state_extreme import (
 )
 from ml_peg.analysis.bulk_crystal.equation_of_state_extreme.analyse_equation_of_state_extreme import (  # noqa: E501
     DEFAULT_THRESHOLDS,
+    compare_curve_against_reference,
     compare_model,
     compute_curve_metrics,
+    find_equilibrium_v_frac,
 )
 from ml_peg.app.bulk_crystal.equation_of_state_extreme import (
     app_equation_of_state_extreme as app_module,
@@ -62,6 +64,44 @@ def test_compare_model_aggregates_pbe_and_r2scan():
 
     comp_bad = compare_model({"Al-FCC": {"v_fracs": vf, "pressures": p_bad}}, ref, ref)
     assert comp_bad["Al-FCC"]["Unphysical Turning Points"] == 1.0
+
+
+def test_find_equilibrium_v_frac_and_no_clamping_overlap():
+    """Shifted DFT V0 normalizes V/V0 cleanly without clamping beyond DFT bounds."""
+    vf_raw = np.array([0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30])
+    # Zero pressure at 0.9683 * V_ref (matching r2SCAN Al-FCC shift)
+    p_dft = -120.0 * (vf_raw - 0.9683) + 60.0 * (vf_raw - 0.9683) ** 2
+    v0_ratio = find_equilibrium_v_frac(vf_raw, p_dft)
+    assert v0_ratio == pytest.approx(0.9683, abs=1e-3)
+
+    # Identical physics evaluated at V/V0_MLIP yields ~0 error even though
+    # vf_norm[0] = 0.70 / 0.9683 > 0.70 (outside clamping range if unnormalized)
+    vf_norm = vf_raw / v0_ratio
+    assert vf_norm[0] > 0.72
+    vf_ml = np.array([0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30])
+    p_ml = (
+        -120.0 * (vf_ml * v0_ratio - 0.9683) + 60.0 * (vf_ml * v0_ratio - 0.9683) ** 2
+    )
+    res = compare_curve_against_reference(vf_ml, p_ml, vf_norm, p_dft)
+    assert res["compression_p_mae_gpa"] < 0.05
+    assert res["tensile_limit_p_err_gpa"] < 0.05
+
+    # No-root curve safely falls back to 1.0
+    assert find_equilibrium_v_frac(vf_raw, np.linspace(10.0, 1.0, len(vf_raw))) == 1.0
+
+
+def test_compare_model_ignores_non_reference_labels():
+    """Non-solid / unsupported Z>88 model curves do not pollute benchmark metrics."""
+    vf = np.array([0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30])
+    p_good = np.array([60.0, 28.0, 9.0, 0.0, -7.0, -11.0, -13.0])
+    ref = {"Al-FCC": {"v_fracs": vf, "pressures": p_good}}
+    curves = {
+        "Al-FCC": {"v_fracs": vf, "pressures": p_good},
+        "Fm-FCC": {"v_fracs": vf, "pressures": np.full_like(vf, np.nan)},
+    }
+    comp = compare_model(curves, ref, ref)
+    assert list(comp) == ["Al-FCC"]
+    assert comp["Al-FCC"]["Unphysical Turning Points"] == 0.0
 
 
 def test_metrics_levels_of_theory_valid():

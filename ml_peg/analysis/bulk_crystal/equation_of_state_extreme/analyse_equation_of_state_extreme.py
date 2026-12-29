@@ -9,6 +9,8 @@ from ase.io import read
 import numpy as np
 import plotly.graph_objects as go
 import pytest
+from scipy.interpolate import PchipInterpolator
+from scipy.optimize import brentq
 
 from ml_peg.analysis.utils.decorators import build_table, plot_periodic_table
 from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config
@@ -94,9 +96,161 @@ def compute_curve_metrics(
     }
 
 
+def find_equilibrium_v_frac(v_fracs: np.ndarray, pressures: np.ndarray) -> float:
+    """
+    Find zero-pressure equilibrium volume ratio ``V0 / V_ref`` from DFT P(V).
+
+    Parameters
+    ----------
+    v_fracs
+        Reference volume ratios ``V / V_ref``.
+    pressures
+        Hydrostatic pressures in GPa evaluated at ``v_fracs``.
+
+    Returns
+    -------
+    float
+        Interpolated ``V0 / V_ref`` root where ``P = 0``, or ``1.0`` if no
+        zero-pressure crossing occurs in the sampled range.
+    """
+    order = np.argsort(v_fracs)
+    vf = np.asarray(v_fracs, dtype=float)[order]
+    pr = np.asarray(pressures, dtype=float)[order]
+    valid = np.isfinite(vf) & np.isfinite(pr)
+    vf, pr = vf[valid], pr[valid]
+    if vf.size < 2:
+        return 1.0
+
+    crossings = np.where((pr[:-1] >= 0.0) & (pr[1:] <= 0.0))[0]
+    if crossings.size == 0:
+        return 1.0
+
+    idx = int(crossings[0])
+    lo, hi = float(vf[idx]), float(vf[idx + 1])
+    if pr.size >= 4:
+        try:
+            pchip = PchipInterpolator(vf, pr)
+            return float(brentq(lambda x: float(pchip(x)), lo, hi))
+        except ValueError:
+            pass
+    denom = float(pr[idx + 1] - pr[idx])
+    if denom == 0.0:
+        return lo
+    return float(lo + (0.0 - float(pr[idx])) * (hi - lo) / denom)
+
+
+def _eval_smooth(
+    x_src: np.ndarray, y_src: np.ndarray, x_eval: np.ndarray
+) -> np.ndarray:
+    """
+    Evaluate smooth shape-preserving interpolation strictly inside ``x_src``.
+
+    Parameters
+    ----------
+    x_src
+        Sorted source grid coordinates.
+    y_src
+        Function values at ``x_src``.
+    x_eval
+        Query coordinates lying within ``[x_src.min(), x_src.max()]``.
+
+    Returns
+    -------
+    np.ndarray
+        Interpolated values at ``x_eval``.
+    """
+    order = np.argsort(x_src)
+    xs = np.asarray(x_src, dtype=float)[order]
+    ys = np.asarray(y_src, dtype=float)[order]
+    valid = np.isfinite(xs) & np.isfinite(ys)
+    xs, ys = xs[valid], ys[valid]
+    if xs.size == 0:
+        return np.full_like(x_eval, float("nan"), dtype=float)
+    if xs.size >= 4:
+        return np.asarray(
+            PchipInterpolator(xs, ys, extrapolate=False)(x_eval), dtype=float
+        )
+    return np.interp(x_eval, xs, ys)
+
+
+def compare_curve_against_reference(
+    model_vf: np.ndarray,
+    model_p: np.ndarray,
+    ref_vf_norm: np.ndarray,
+    ref_p: np.ndarray,
+) -> dict[str, float]:
+    """
+    Compare model and DFT P(V/V0) curves on their strict overlapping V/V0 domain.
+
+    Evaluating the smooth model curve at converged DFT ``V / V0`` points inside
+    ``[0.70, 0.90]`` avoids flat-clamping when a DFT functional shifts ``V0``
+    away from ``V_ref``.
+
+    Parameters
+    ----------
+    model_vf
+        Model volume ratios ``V / V0_MLIP``.
+    model_p
+        Model hydrostatic pressures in GPa.
+    ref_vf_norm
+        DFT volume ratios ``V / V0_DFT`` normalized to DFT zero pressure.
+    ref_p
+        DFT hydrostatic pressures in GPa.
+
+    Returns
+    -------
+    dict[str, float]
+        ``compression_p_mae_gpa`` and ``tensile_limit_p_err_gpa``.
+    """
+    m_order = np.argsort(model_vf)
+    mv = np.asarray(model_vf, dtype=float)[m_order]
+    mp = np.asarray(model_p, dtype=float)[m_order]
+
+    r_order = np.argsort(ref_vf_norm)
+    rv = np.asarray(ref_vf_norm, dtype=float)[r_order]
+    rp = np.asarray(ref_p, dtype=float)[r_order]
+
+    m_valid = np.isfinite(mv) & np.isfinite(mp)
+    r_valid = np.isfinite(rv) & np.isfinite(rp)
+    if np.sum(m_valid) < 2 or np.sum(r_valid) < 2:
+        return {
+            "compression_p_mae_gpa": float("nan"),
+            "tensile_limit_p_err_gpa": float("nan"),
+        }
+
+    mv_v, mp_v = mv[m_valid], mp[m_valid]
+    rv_v, rp_v = rv[r_valid], rp[r_valid]
+
+    comp_mask = (rv_v >= float(mv_v[0])) & (rv_v <= min(0.90, float(mv_v[-1])))
+    comp_mae = float("nan")
+    if np.any(comp_mask):
+        pm_at_dft = _eval_smooth(mv_v, mp_v, rv_v[comp_mask])
+        finite = np.isfinite(pm_at_dft) & np.isfinite(rp_v[comp_mask])
+        if np.any(finite):
+            comp_mae = float(
+                np.mean(np.abs(pm_at_dft[finite] - rp_v[comp_mask][finite]))
+            )
+
+    tens_lo = max(1.00, float(mv_v[0]), float(rv_v[0]))
+    tens_hi = min(float(mv_v[-1]), float(rv_v[-1]))
+    tens_err = float("nan")
+    if tens_hi > tens_lo:
+        grid = np.linspace(tens_lo, tens_hi, 31)
+        m_tens = _eval_smooth(mv_v, mp_v, grid)
+        r_tens = _eval_smooth(rv_v, rp_v, grid)
+        both = np.isfinite(m_tens) & np.isfinite(r_tens)
+        if np.any(both):
+            tens_err = float(abs(np.min(m_tens[both]) - np.min(r_tens[both])))
+
+    return {
+        "compression_p_mae_gpa": comp_mae,
+        "tensile_limit_p_err_gpa": tens_err,
+    }
+
+
 def load_reference(xc: str = "PBE") -> dict[str, dict[str, np.ndarray]]:
     """
-    Load extreme-EOS DFT reference P(V) curves for a given functional.
+    Load extreme-EOS DFT reference P(V) curves normalized to ``V / V0_DFT``.
 
     Parameters
     ----------
@@ -106,7 +260,8 @@ def load_reference(xc: str = "PBE") -> dict[str, dict[str, np.ndarray]]:
     Returns
     -------
     dict[str, dict[str, np.ndarray]]
-        Mapping from structure label to ``v_fracs`` and ``pressures`` arrays.
+        Mapping from structure label to normalized ``v_fracs`` (``V / V0_DFT``)
+        and ``pressures`` arrays.
     """
     path = CALC_PATH / "mock" / "reference.json"
     if not path.exists():
@@ -115,13 +270,16 @@ def load_reference(xc: str = "PBE") -> dict[str, dict[str, np.ndarray]]:
         return {}
     data = json.loads(path.read_text(encoding="utf8"))
     xc_data = data.get(xc, {})
-    return {
-        label: {
-            "v_fracs": np.asarray(entry["v_fracs"], dtype=float),
-            "pressures": np.asarray(entry["pressures_gpa"], dtype=float),
+    out: dict[str, dict[str, np.ndarray]] = {}
+    for label, entry in xc_data.items():
+        vf_raw = np.asarray(entry["v_fracs"], dtype=float)
+        pressures = np.asarray(entry["pressures_gpa"], dtype=float)
+        v0_ratio = find_equilibrium_v_frac(vf_raw, pressures)
+        out[label] = {
+            "v_fracs": vf_raw / v0_ratio,
+            "pressures": pressures,
         }
-        for label, entry in xc_data.items()
-    }
+    return out
 
 
 def load_curves(model_name: str) -> dict[str, dict[str, np.ndarray]] | None:
@@ -187,7 +345,7 @@ def compare_model(
     if model_curves is None:
         return None
     comparison: dict[str, dict[str, float]] = {}
-    labels = sorted(set(model_curves) | set(ref_pbe) | set(ref_r2scan))
+    labels = sorted(set(ref_pbe) | set(ref_r2scan))
     for label in labels:
         curve = model_curves.get(label)
         if curve is None:
@@ -205,21 +363,15 @@ def compare_model(
         base_m = compute_curve_metrics(vf, pm, p_ref=None)
 
         pbe_m = (
-            compute_curve_metrics(
-                vf,
-                pm,
-                np.interp(vf, ref_pbe[label]["v_fracs"], ref_pbe[label]["pressures"]),
+            compare_curve_against_reference(
+                vf, pm, ref_pbe[label]["v_fracs"], ref_pbe[label]["pressures"]
             )
             if label in ref_pbe
             else {}
         )
         r2_m = (
-            compute_curve_metrics(
-                vf,
-                pm,
-                np.interp(
-                    vf, ref_r2scan[label]["v_fracs"], ref_r2scan[label]["pressures"]
-                ),
+            compare_curve_against_reference(
+                vf, pm, ref_r2scan[label]["v_fracs"], ref_r2scan[label]["pressures"]
             )
             if label in ref_r2scan
             else {}
