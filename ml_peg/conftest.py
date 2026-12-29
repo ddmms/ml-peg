@@ -51,6 +51,12 @@ def pytest_addoption(parser: Parser) -> None:
             "comma-separated list of test suite ids. Default is all tests."
         ),
     )
+    parser.addoption(
+        "--precomputed",
+        action="store_true",
+        default=False,
+        help="Use precomputed data where available.",
+    )
 
 
 def _is_calculation(path: Path) -> bool:

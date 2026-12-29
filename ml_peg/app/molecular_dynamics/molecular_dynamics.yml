@@ -1,5 +1,5 @@
 title: Molecular Dynamics
-description: Liquid Densities, Polymer Densities, Water Densities, Stability, Metal Liquid Self-Diffusion
+description: Liquid Densities, Polymer Densities, Water Densities, Stability, Metal Liquid Self-Diffusion, Thermodynamic Properties, Precomputed Thermodynamic Properties
 weight: 0
 benchmark_weights:
   bond_length_distribution: 0
@@ -11,3 +11,4 @@ benchmark_weights:
   ring_planarity: 0
   stability: 0
   water_density: 0
+  thermodynamic_properties: 0

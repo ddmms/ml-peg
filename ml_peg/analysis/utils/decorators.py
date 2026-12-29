@@ -250,7 +250,6 @@ def plot_parity(
                             "x": 0,
                         }
                     )
-
                 fig.update_traces()
 
                 # Write to file
