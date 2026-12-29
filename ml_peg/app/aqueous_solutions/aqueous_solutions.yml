@@ -5,4 +5,5 @@ description: >-
 weight: 1
 benchmark_weights:
   bulk_water: 0
+  ca_water: 0
   ice_ih: 0
