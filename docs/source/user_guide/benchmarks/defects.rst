@@ -315,3 +315,82 @@ Reference data:
   PBEsol functional, 400 eV plane-wave cutoff, Γ-point sampling, 0.01 eV Å⁻¹
   force convergence. Nitrides: PBE functional with MPRelaxSet parameters,
   520 eV plane-wave cutoff. See paper for full details.
+
+YBCO point-defect formation energies
+====================================
+
+Summary
+-------
+
+Formation energies of 23 point defects in the high-temperature superconductor YBa\ :sub:`2`\ Cu\ :sub:`3`\ O\ :sub:`7` (YBCO): oxygen vacancies on the four inequivalent oxygen sites (O1-O4), Cu(1,2), Ba and Y vacancies (8), eight cation
+antisites, and seven oxygen interstitials (Oint1-Oint7). Predictions are compared to CP2K PBE DFT from Di Eugenio et al., arXiv:2511.22592.
+
+A 6x6x2 supercell (936 atoms) is used. Defect formation energies are computed at the fixed relaxed host-cell volume; only atomic positions are relaxed for the defected cells. Elemental chemical potentials are used: :math:`\mu_\text{O}` from the O\ :sub:`2` dimer and :math:`\mu_\text{Ba,Cu,Y}` from the bulk metals.
+
+.. math::
+
+   E_f^\text{vac} &= E_\text{def} - E_\text{perf} + \mu_\text{removed} \\
+   E_f^\text{anti} &= E_\text{def} - E_\text{perf} + \mu_\text{removed} - \mu_\text{added} \\
+   E_f^\text{int} &= E_\text{def} - E_\text{perf} - \mu_\text{added}
+
+Metrics
+-------
+
+1. RMSD vacancy, RMSD antisite
+
+   Root-mean-square deviation of the predicted formation energies from CP2K PBE,
+   computed independently for vacancies and antisites, in eV.
+
+2. RMSD interstitial (relative)
+
+   RMSD of the O interstitial energies relative to Oint2, the lowest-energy interstitial
+   in the CP2K PBE reference, in eV. The host energy and :math:`\mu_\text{O}`, which
+   MLPs find hard to reproduce, cancel, so this is calculated directly as
+   :math:`E(\text{Oint}_i) - E(\text{Oint2})` from the relaxed interstitial cells. It
+   measures the relative stability of the interstitial configurations.
+
+3. RMSD reactions
+
+   RMSD of the five mu-independent antisite exchange-reaction energies (e.g.
+   cation exchanges), E_react = E(A_B) + E(B_A) - 2 E_perf. Because the chemical
+   potentials cancel, this isolates the intrinsic antisite energetics from the
+   chemical-potential uncertainty.
+
+4. Unconverged relaxations
+
+   Number of the 28 relaxations (host, references and defects) that did not converge
+   within the step budget. Their final structures are still used in the other metrics.
+   Not included in the score.
+
+The overall Score is the unweighted average of the normalised scores of metrics 1-3.
+
+Good and bad thresholds
+-----------------------
+
+The good threshold is 0.1 eV: purpose-trained YBCO potentials reproduce these formation
+energies to about this level, and differences of this order between defects may be due
+to DFT finite-size error (arXiv:2511.22592). The bad
+threshold is 0.6 eV for all metrics: because defect concentrations depend exponentially
+on the formation energy, an absolute error beyond a few tenths of an eV makes them
+unreliable.
+
+Computational cost
+------------------
+
+Medium: 28 geometry optimisations per model: the 936-atom perfect supercell, 23 defect
+supercells and 4 small elemental reference cells. For the MACE foundation models this
+takes about 10 min per model on one AMD MI250X GPU, or about an hour on a 48-core AMD
+EPYC 7A53 CPU node. The molecular models (mace-omol, mace-polar-1) are much slower.
+
+Data availability
+-----------------
+
+Input structures:
+
+* Perfect, defected and elemental-reference supercells, distributed as
+  ``inputs/defects/YBCO_defects/YBCO_defects.zip``.
+
+Reference data:
+
+* CP2K PBE (non-spin-polarised) defect formation energies, Di Eugenio et al.,
+  arXiv:2511.22592.
