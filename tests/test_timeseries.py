@@ -286,5 +286,8 @@ def test_bootstrap_metric_non_finite():
 
 
 def test_bootstrap_metric_missing_prediction():
-    """Test None is returned if any prediction is missing."""
-    assert bootstrap_metric(mae, [1.0, 2.0], [estimate(1.5, 0.1), None]) is None
+    """Test a missing prediction gives a NaN metric with a note, as NaN does."""
+    result = bootstrap_metric(mae, [1.0, 2.0], [estimate(1.5, 0.1), None])
+    assert np.isnan(result.value)
+    assert result.ci_low is None
+    assert result.note == "no CI, metric is not finite (missing or invalid data)"
