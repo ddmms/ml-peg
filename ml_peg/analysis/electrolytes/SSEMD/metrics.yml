@@ -3,7 +3,7 @@ metrics:
     good: 1.0
     bad: 0.7
     unit: null
-    tooltip: "Minimum RDF similarity score across all systems and element pairs"
+    tooltip: "Mean RDF similarity score across all systems, using the worst element pair of each"
     level_of_theory: PBE
     weight: 1.0
   Stable trajectories:
