@@ -189,6 +189,7 @@ Benchmark speed
 ------------------
 
 Very slow: tests may take over 10 hours to run on GPU.
+With ``--skip-completed``, OC20NEB checks each reaction separately.
 
 
 Data availability

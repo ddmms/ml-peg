@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ CALC_PATH = CALCS_ROOT / "nebs" / "OC20NEB" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "nebs" / "OC20NEB"
 SCATTER_FILENAME = OUT_PATH / "oc20neb_interactive.json"
 REFERENCE_LABEL = "RPBE"
+N_REACTIONS = 927  # Fixed OC20NEB input archive
 
 METRICS_CONFIG_PATH = Path(__file__).with_name("metrics.yml")
 DEFAULT_THRESHOLDS, DEFAULT_TOOLTIPS, DEFAULT_WEIGHTS = load_metrics_config(
@@ -197,8 +199,8 @@ def _get_ref_data():
         Dictionary of reference barrier and delta_E with DFT.
     """
     ref_data = {}
-    for path in CALC_PATH.glob("*.xyz"):
-        reaction = path.stem.split("-dft")[0]
+    for path in CALC_PATH.glob("*-dft.xyz"):
+        reaction = path.stem.removesuffix("-dft")
         traj = read(path, ":")
         energy = np.array([at.info["DFT_energy"] for at in traj])
 
@@ -294,9 +296,7 @@ def oc20neb_stats() -> dict[str, dict[str, float]]:
                             "reaction": reaction,
                             "ref": ref_val,
                             "pred": pred_val,
-                            "converged": True
-                            if metric_values["fmax"][1] < FMAX
-                            else False,
+                            "converged": isfinite(pred_fmax) and pred_fmax < FMAX,
                             "data_paths": data_paths,
                             "profile_figure": profile_figure,
                         }
@@ -312,34 +312,20 @@ def oc20neb_stats() -> dict[str, dict[str, float]]:
                         }
                     )
 
-        # converged_barrier reuses all_barrier's points, filtered to converged runs
-        metrics_data["converged_barrier"]["points"] = [
-            point
-            for point in metrics_data["all_barrier"]["points"]
-            if point["converged"]
-        ]
-        metrics_data["converged_barrier"]["ref"] = [
-            point["ref"] for point in metrics_data["converged_barrier"]["points"]
-        ]
-        metrics_data["converged_barrier"]["pred"] = [
-            point["pred"] for point in metrics_data["converged_barrier"]["points"]
-        ]
+        points = metrics_data["all_barrier"]["points"]
+        converged = [point for point in points if point["converged"]]
+        metrics_data["converged_barrier"]["points"] = converged
+        metrics_data["converged_barrier"]["ref"] = [p["ref"] for p in converged]
+        metrics_data["converged_barrier"]["pred"] = [p["pred"] for p in converged]
 
-        # Calculate MAEs
-        for metric_key in METRIC_LABELS.keys():
-            if metric_key != "fmax":
-                ref_vals = metrics_data[metric_key]["ref"]
-                pred_vals = metrics_data[metric_key]["pred"]
-
-            if pred_vals:
-                metrics_data[metric_key]["mae"] = mae(ref_vals, pred_vals)
+        # On a first run, references and predictions are written together.
+        complete = len(points) == len(ref_data) == N_REACTIONS
+        for key, metric in metrics_data.items():
+            if complete and key != "fmax" and metric["pred"]:
+                metric["mae"] = mae(metric["ref"], metric["pred"])
 
         unconverged_percentage = (
-            np.sum([fmax > FMAX for fmax in metrics_data["fmax"]["pred"]])
-            / len(metrics_data["fmax"]["pred"])
-            * 100
-            if metrics_data["fmax"]["pred"]
-            else np.nan
+            100 * (len(points) - len(converged)) / N_REACTIONS if complete else np.nan
         )
 
         stats[model_name] = {

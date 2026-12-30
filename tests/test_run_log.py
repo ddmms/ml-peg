@@ -1134,6 +1134,17 @@ def test_skip_completed(benchmark):
     assert "1 failed" in resumed.stdout
 
 
+def test_resume_by_output(benchmark):
+    """Let a benchmark check each output even after a completed model run."""
+    run_benchmark(TEMPORARY_SCRIPT)
+    with TEMPORARY_SCRIPT.open("a", encoding="utf8") as script:
+        script.write("\nRESUME_BY_OUTPUT = True\n")
+    result = benchmark / "passes" / "result.xyz"
+    result.write_text("partial", encoding="utf8")
+    run_benchmark(TEMPORARY_SCRIPT, "--skip-completed")
+    assert result.read_text(encoding="utf8") == "result"
+
+
 def test_skip_completed_reruns_deleted_outputs(benchmark):
     """
     Test that a calculation whose results were all deleted is run again.
