@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,7 +146,10 @@ def test_omc_task_and_dispersion(fake_fairchem, precision, name):
 def test_only_omol_reads_charge_and_spin(fake_fairchem, name):
     """Tasks trained without charge and spin are given 0 for both."""
     calc = load_models((name,))[name].get_calculator(precision="high")
-    data = calc.a2g(Atoms("O2", cell=[9] * 3, info={"charge": -1, "spin": 2}))
-
+    atoms = Atoms("O2", cell=[9] * 3, info={"charge": -1, "spin": 2})
     expected = (-1, 2) if calc.task_name == "omol" else (0, 0)
-    assert (data.charge.item(), data.spin.item()) == expected
+
+    # Many benchmarks give each structure a copy of the calculator.
+    for calculator in (calc, copy(calc)):
+        data = calculator.a2g(atoms)
+        assert (data.charge.item(), data.spin.item()) == expected
