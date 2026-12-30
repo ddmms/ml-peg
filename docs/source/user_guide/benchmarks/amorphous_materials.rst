@@ -80,56 +80,73 @@ AM26
 Summary and scope
 -----------------
 
-AM26 tests the zero-shot numerical transferability of pretrained machine-learned
-interatomic potentials to amorphous materials. The full dataset contains 934
-structures: a-C (100), a-Si (324), a-SiO2 (80), a-GST (290) and a-LiPS (140).
-Required elements are C, Si, O, Ge, Sb, Te, Li, P and S.
+AM26 tests how well pre-trained machine-learned interatomic potentials transfer
+to amorphous materials without further training. The dataset, benchmark design
+and numerical evaluations come from the original
+`AM26 study <https://arxiv.org/abs/2607.11384>`_; ML-PEG implements these
+evaluations within its standardised scoring framework. The paper also explores
+amorphous structure generation, physical properties and transferability to
+downstream simulations.
 
-The calculation evaluates single-point energies and forces on every fixed input
-structure. It does not relax structures, request stress or run molecular dynamics.
-This ML-PEG benchmark covers only AM26's numerical energy/force test; its later
-structure, property and MD benchmarks are not included. The current manuscript is
-an arXiv preprint under peer review. [#am26-paper]_
+The dataset contains 934 configurations across five systems: a-C (100), a-Si
+(324), a-SiO2 (80), a-GST (290) and a-LiPS (140). The required elements are C,
+Si, O, Ge, Sb, Te, Li, P and S.
+
+For every input structure, the benchmark evaluates single-point energies and
+forces. Structures are not relaxed, stress is not requested, and no molecular
+dynamics is run.
 
 Metrics and scoring
 -------------------
 
-For each material system :math:`s`, define :math:`e_i=E_i/N_i` for structure
-:math:`i`. With DFT reference values :math:`e_i^{\mathrm{DFT}}` and raw model
-predictions :math:`e_i^{\mathrm{ML}}`, fit elemental offsets jointly across all
-934 configurations for each model. The design matrix contains the nine elemental
-atomic fractions; least squares uses equal weight per configuration and
-``rcond=None``. The aligned value is :math:`e_i^{\mathrm{ML}}-X_i b`. No
-intercept or per-system fit is used. The energy metric is
+Before comparing model and DFT energies, we fit a post-hoc correction for each
+model using all 934 configurations. The correction depends on each configuration's
+elemental composition, with every configuration weighted equally. We apply the
+fitted correction to these same configurations when calculating energy errors;
+it does not change the predicted forces. The correction may absorb genuine model
+errors as well as systematic differences in energy references. We choose the
+elemental offsets by least squares, minimising the sum of squared differences
+between the corrected model energies and the DFT energies across the full dataset.
+
+For configuration :math:`i`, the aligned energy per atom is the raw model energy
+per atom minus the fitted offsets, weighted by the atomic fractions of the
+elements present:
 
 .. math::
 
-   R_{E,s} = 100\,
-   \frac{\sqrt{\frac{1}{n_s}\sum_i
-   (e_i^{\mathrm{ML}}-X_i b-e_i^{\mathrm{DFT}})^2}}
-   {\operatorname{std}_{\mathrm{pop}}(\{e_i^{\mathrm{DFT}}\})}.
+   e_i^{\mathrm{aligned}} = e_i^{\mathrm{ML}} - \sum_{\alpha} x_{i\alpha}\delta_\alpha,
 
-Energy RMSE gives each structure equal weight within its system. Stored model
-predictions remain raw zero-shot predictions; elemental energy-reference
-alignment is applied during analysis before calculating Energy RelRMSE.
-All 934 finite predictions are required for fitting.
-
-Concatenate and flatten all Cartesian force components within system :math:`s`.
-For the resulting :math:`m_s=3\sum_i N_i` components, the force metric is
+Here, :math:`e_i^{\mathrm{ML}}` and :math:`e_i^{\mathrm{DFT}}` are the model and
+DFT energies per atom for configuration :math:`i`; :math:`x_{i\alpha}` is its
+atomic fraction of element :math:`\alpha`, and :math:`\delta_\alpha` is that
+element's fitted offset. Within each material system, Energy RelRMSE expresses
+the RMSE between aligned model and DFT energies as a percentage of the population
+standard deviation of the DFT energies:
 
 .. math::
 
-   R_{F,s} = 100\,
-   \frac{\sqrt{\frac{1}{m_s}\sum_j
-   (F_j^{\mathrm{ML}}-F_j^{\mathrm{DFT}})^2}}
-   {\operatorname{std}_{\mathrm{pop}}(\{F_j^{\mathrm{DFT}}\})}.
+   R_{E,s} = 100\,\frac{\mathrm{RMSE}(e^{\mathrm{aligned}},e^{\mathrm{DFT}})_s}
+   {\mathrm{std}_{\mathrm{pop}}(e^{\mathrm{DFT}}_s)}.
+
+Structures have equal weight in each system's energy RMSE. All 934 finite predictions are required for the joint alignment fit.
+
+Forces are compared by pooling every Cartesian component within each material
+system before calculating the RMSE. Each component has equal weight, so larger
+structures contribute more components. Force RelRMSE expresses this pooled RMSE
+as a percentage of the population standard deviation of the system's DFT force
+components:
+
+.. math::
+
+   R_{F,s} = 100\,\frac{\mathrm{RMSE}(F^{\mathrm{ML}},F^{\mathrm{DFT}})_s}
+   {\mathrm{std}_{\mathrm{pop}}(F^{\mathrm{DFT}}_s)}.
 
 Both reference standard deviations are population standard deviations
-(``ddof=0``). Each force component has equal weight; larger structures naturally
-contribute more components. This is neither an average of frame-level force
-RMSEs nor a comparison of force-vector magnitudes.
+(``ddof=0``). Force RelRMSE is not an average of frame-level force RMSEs or a
+comparison of force-vector magnitudes.
 
-The only two scored metrics, in percent, are
+Each scored metric is the equal-weight average of its five system-specific
+values:
 
 .. math::
 
@@ -137,21 +154,20 @@ The only two scored metrics, in percent, are
    \qquad
    \text{Mean Force RelRMSE} = \frac{1}{5}\sum_s R_{F,s}.
 
-Each of the five systems has equal weight in each arithmetic mean. Required
-energy or force failures propagate to the affected system and overall metric;
-there is no successful-subset scoring or ``nanmean``. Energy and force failures
-are independent. Missing or misaligned output cannot receive a successful score.
+Every system contributes equally to each mean. A required energy or force
+failure carries through to the affected system and overall metric; failed systems
+are not omitted from the average. Energy and force failures are handled
+independently. Missing or misaligned output cannot receive a successful score.
 
-For both scored metrics, ``good=0%`` and ``bad=100%``. At 100%, RMSE equals the
-standard deviation of the corresponding reference distribution. Zero represents
-exact agreement and avoids an arbitrary non-zero good threshold based on current
-model performance. Standard ML-PEG linear normalisation maps 0% to score 1 and
-100% or greater to score 0. The two metrics have equal default weight.
+For each metric, ``good=0%`` means perfect agreement and ``bad=100%`` means an
+RMSE equal to the population standard deviation of the reference values.
+ML-PEG's standard linear normalisation maps 0% to a score of 1 and 100% or more
+to a score of 0. The two metrics have equal default weight.
 
 The app also shows the five system-specific Energy and Force RelRMSE values in
 two diagnostic heatmaps. These values do not add scored table columns or affect
-scoring. Colours saturate at 100%, but cell labels and hover retain values above
-100%; unavailable results are N/A. The static plots do not follow table filters.
+the score. Colours saturate at 100%, while cell labels and hover text show values
+above 100%; unavailable results are marked N/A.
 
 Reference calculations
 ----------------------
@@ -163,9 +179,9 @@ plane-wave cutoff was 520 eV; total energies were converged to 5e-5 eV/atom.
 No +U correction is active for these systems/elements. Settings follow the default
 Materials Project settings described in the AM26 manuscript. [#am26-paper]_
 Although the reference calculations were spin-polarised, models are evaluated
-with a neutral singlet state (``charge = 0``, ``spin = 1``) as an approximation,
-because per-structure spin states have not yet been derived from the reference
-data.
+with a neutral singlet state (``charge = 0``, ``spin = 1``) as an approximation.
+Per-structure spin states have not yet been derived from the reference
+data; this is left for future revisions.
 
 PBE was chosen for consistency with reference labels used in pre-training, rather
 than as an optimal choice for every amorphous material. Agreement with these DFT
@@ -199,7 +215,7 @@ AM26 references
 
 .. [#am26-paper] Natascia L. Fragapane and Volker L. Deringer (2026),
    *Amorphous materials as a frontier challenge for universal interatomic potentials*.
-   arXiv:2607.11384, under peer review. https://arxiv.org/abs/2607.11384
+   arXiv:2607.11384. https://arxiv.org/abs/2607.11384
 
 .. [#am26-si] Louise A. M. Rosset, David A. Drabold and Volker L. Deringer (2025),
    *Signatures of paracrystallinity in amorphous silicon from machine-learning-driven
