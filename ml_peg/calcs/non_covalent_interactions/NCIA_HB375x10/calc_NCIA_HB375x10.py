@@ -28,7 +28,7 @@ KCAL_TO_EV = units.kcal / units.mol
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 
 def get_ref_energies(data_path: Path) -> dict[str, float]:
@@ -45,18 +45,37 @@ def get_ref_energies(data_path: Path) -> dict[str, float]:
     dict[str, float]
         Loaded reference energies.
     """
-    ref_energies = {}
+    xyz_lookup: dict[tuple[str, str], str] = {}
+    for xyz_path in (data_path / "geometries").glob("*.xyz"):
+        sys_id, rest = xyz_path.stem.split("_", 1)
+        _, mol_scale = rest.split("__", 1)
+        key = (sys_id, mol_scale)
+        if key in xyz_lookup:
+            raise ValueError(
+                f"Duplicate geometry key {key!r}: {xyz_lookup[key]} and {xyz_path.stem}"
+            )
+        xyz_lookup[key] = xyz_path.stem
+
+    ref_energies: dict[str, float] = {}
 
     with open(data_path / "NCIA_HB375x10_benchmark.txt") as lines:
         for i, line in tqdm(enumerate(lines)):
             if i == 0:
                 continue
             items = line.strip().split()
-            # Benchmark labels dont match xyz labels, find the correct xyz label
-            system_label = items[0][6:].replace(".", "")
-            for xyz_path in (data_path / "geometries").glob("*.xyz"):
-                if system_label in xyz_path.stem:
-                    label = xyz_path.stem
+            if not items:
+                continue
+            # Benchmark labels have "<sys_id>_<mol1>--<mol2>_<scale>" while xyz
+            # stems have "<sys_id>_<group>__<mol1>--<mol2>_<scale_without_dot>".
+            sys_id, mol_scale = items[0].split("_", 1)
+            key = (sys_id, mol_scale.replace(".", ""))
+            label = xyz_lookup.get(key)
+            if label is None:
+                raise ValueError(
+                    f"Could not find geometry file for benchmark entry {items[0]!r}"
+                )
+            if label in ref_energies:
+                raise ValueError(f"Duplicate benchmark entry for geometry {label!r}")
 
             ref_energy = float(items[1]) * KCAL_TO_EV
             ref_energies[label] = ref_energy
