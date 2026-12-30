@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from copy import copy
 from pathlib import Path
+from types import SimpleNamespace
 
+from ase import Atoms
 import pytest
 from yaml import safe_load
 
@@ -24,18 +27,10 @@ NITRO_MODELS = (
 )
 
 
-class _FakeFAIRChemCalculator:
-    """Minimal stand-in for the fairchem ASE calculator."""
-
-    def __init__(self, predict_unit, task_name=None):
-        self.predict_unit = predict_unit
-        self.task_name = task_name
-
-
 @pytest.fixture
 def fake_fairchem(monkeypatch):
     """
-    Replace checkpoint loading and the ASE calculator with fakes.
+    Replace checkpoint loading with a fake.
 
     Returns
     -------
@@ -47,12 +42,14 @@ def fake_fairchem(monkeypatch):
 
     def get_predict_unit(model_name, device=None, overrides=None, **kwargs):
         calls.update(model_name=model_name, device=device, **kwargs)
-        return object()
+        return SimpleNamespace(
+            dataset_to_tasks={"omat": [], "omc": [], "omol": []},
+            inference_settings=kwargs["inference_settings"],
+        )
 
     monkeypatch.setattr(
         fairchem_core.pretrained_mlip, "get_predict_unit", get_predict_unit
     )
-    monkeypatch.setattr(fairchem_core, "FAIRChemCalculator", _FakeFAIRChemCalculator)
     return calls
 
 
@@ -143,3 +140,16 @@ def test_omc_task_and_dispersion(fake_fairchem, precision, name):
     if name == "uma-s-1p1-omc":
         dtype = "float64" if precision == "high" else "float32"
         assert fake_fairchem["inference_settings"] == _preset("batch", dtype)
+
+
+@pytest.mark.parametrize("name", FAIRCHEM_MODELS)
+def test_only_omol_reads_charge_and_spin(fake_fairchem, name):
+    """Tasks trained without charge and spin are given 0 for both."""
+    calc = load_models((name,))[name].get_calculator(precision="high")
+    atoms = Atoms("O2", cell=[9] * 3, info={"charge": -1, "spin": 2})
+    expected = (-1, 2) if calc.task_name == "omol" else (0, 0)
+
+    # Many benchmarks give each structure a copy of the calculator.
+    for calculator in (calc, copy(calc)):
+        data = calculator.a2g(atoms)
+        assert (data.charge.item(), data.spin.item()) == expected

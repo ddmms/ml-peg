@@ -41,6 +41,10 @@ families:
       systems or cohesive energies. Neither fine-tune ships isolated-atom reference
       energies, so their single-atom energies may be unreliable. See the
       `fine-tune limitations <https://facebookresearch.github.io/fairchem/uma#uma-s-1p2p1-fine-tunes>`_.
+      Only the ``omol`` task uses the charge and spin multiplicity set by a benchmark.
+      The other tasks were not trained with them and `expect 0 for both
+      <https://facebookresearch.github.io/fairchem/uma>`_, so they treat charged
+      systems as neutral.
 
   MatterSim:
     class_names: [MatterSimCalculator]

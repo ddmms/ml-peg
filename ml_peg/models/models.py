@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-from functools import cache, wraps
+from functools import cache, partial, wraps
 import hashlib
 import importlib
 from importlib.util import find_spec
@@ -1267,7 +1267,12 @@ class FairChemCalc(SumCalc):
             inference_settings=inference_settings,
             **predictor_kwargs,
         )
-        return fairchem_calculator(predictor, task_name=self.task_name, **calc_kwargs)
+        calc = fairchem_calculator(predictor, task_name=self.task_name, **calc_kwargs)
+        if self.task_name != "omol":
+            # Only omol was trained with charge and spin. The other tasks expect 0 for
+            # both, which is what fairchem uses if it is not told to read atoms.info.
+            calc.a2g = partial(calc.a2g, r_data_keys=None)
+        return calc
 
     @property
     def available(self) -> bool:
