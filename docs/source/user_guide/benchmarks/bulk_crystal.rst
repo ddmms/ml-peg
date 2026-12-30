@@ -727,12 +727,15 @@ negative pressure under strong compression) or severe high-pressure blowups.
 
 Each model is evaluated via single-point hydrostatic stress predictions without
 structural or cell relaxation on its own :math:`0.70\text{--}1.30\,V_0^{\text{MLIP}}`
-grid against converged non-spin-polarized PBE and r²SCAN DFT references
-(GPAW plane-wave mode, :math:`E_{\text{cut}} = 700\text{ eV}` across the set with
-:math:`800\text{ eV}` used for ``Al-BCC``, ``Al-FCC``, and ``Si-Diamond``,
-:math:`12\times 12\times 12` :math:`\Gamma`-centered :math:`k`-points, and
-``FermiDirac(0.05)`` smearing; each entry in ``extreme_eos_reference.json`` records
-its exact ``ecut_ev`` and ``kpts``).
+grid against converged PBE and r²SCAN DFT references across 224 non-lanthanide
+elemental solids (excluding lanthanides ``La``--``Lu``, gases, and ``Z > 88``
+actinides; GPAW plane-wave mode, :math:`E_{\text{cut}} = 700\text{ eV}` across
+the set with :math:`800\text{ eV}` used for ``Al-BCC``, ``Al-FCC``, and
+``Si-Diamond``, ``nbands=-10``, :math:`12\times 12\times 12` :math:`\Gamma`-centered
+:math:`k`-points, ``FermiDirac(0.05)`` smearing, collinear spin polarization for
+``Cr``, ``Mn``, ``Fe``, ``Co``, and ``Ni``, and non-spin-polarized elsewhere; each
+entry in ``extreme_eos_reference.json`` records its exact ``ecut_ev``, ``kpts``,
+``nbands``, and ``spin_polarized`` metadata).
 Each DFT reference curve is rescaled to its own zero-pressure volume
 (:math:`V / V_0^{\text{DFT}}`) when an equilibrium crossing is established and compared
 strictly over the overlapping compression range (:math:`[0.70, 0.90]\,V_0`) without
@@ -761,8 +764,8 @@ Metrics
 Benchmark speed
 ------------------
 
-Fast: evaluating ``mace-matpes-r2scan-0`` takes ~2.3 s per solid (~11 minutes total
-across all 284 solids on a single CPU thread, including per-solid equilibrium volume
+Fast: evaluating ``mace-matpes-r2scan-0`` takes ~2.3 s per solid (~9 minutes total
+across all 224 solids on a single CPU thread, including per-solid equilibrium volume
 search plus the 9 saved compression/tension points).
 
 Data availability
