@@ -9,7 +9,6 @@ import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.utils import (
-    build_dispersion_name_map,
     get_struct_info,
     load_metrics_config,
     mae,
@@ -20,7 +19,6 @@ from ml_peg.models import current_models
 from ml_peg.models.get_models import get_model_names
 
 MODELS = get_model_names(current_models)
-DISPERSION_NAME_MAP = build_dispersion_name_map()
 CALC_PATH = CALCS_ROOT / "surfaces" / "CMRAds200" / "outputs"
 OUT_PATH = APP_ROOT / "data" / "surfaces" / "CMRAds200"
 
@@ -112,7 +110,6 @@ def cmrads_mae(adsorption_energies) -> dict[str, float]:
     filename=OUT_PATH / "cmrads_metrics_table.json",
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
-    mlip_name_map=DISPERSION_NAME_MAP,
 )
 def metrics(cmrads_mae: dict[str, float]) -> dict[str, dict]:
     """
