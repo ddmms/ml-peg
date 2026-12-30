@@ -29,7 +29,7 @@ def test_analysis_without_mock(tmp_path, monkeypatch, with_manifest):
 
     monkeypatch.setattr(calc, "N_SYSTEMS", 3)
     inputs = tmp_path / "inputs"
-    for name in ("A", "B", "C"):
+    for name in ("A", "B", "Li10GeS2P12"):
         directory = inputs / name / "stoichiometric" / "500K"
         directory.mkdir(parents=True)
         write(directory / "POSCAR", Atoms("Li2", cell=[4] * 3), format="vasp")
@@ -72,7 +72,11 @@ def test_analysis_without_mock(tmp_path, monkeypatch, with_manifest):
             spec.loader.exec_module(analysis)
         return
     spec.loader.exec_module(analysis)
-    assert analysis.SYSTEM_NAMES == [f"{name}_stoichiometric_500K" for name in "ABC"]
+    names = [f"{name}_stoichiometric_500K" for name in ("A", "B", "Li10GeS2P12")]
+    assert analysis.SYSTEM_NAMES == names
+    # Files keep the reference dataset's misspelt name, but the app shows the right one.
+    info = json.loads((analysis.OUT_PATH / "info.json").read_text())
+    assert info["system"] == names[:2] + ["Li10GeP2S12_stoichiometric_500K"]
     assert analysis.INFO["elements"] == [["Li"]] * 3
 
     monkeypatch.setattr(analysis, "MODELS", ["example"])
@@ -84,7 +88,7 @@ def test_analysis_without_mock(tmp_path, monkeypatch, with_manifest):
         (ref_dir / f"{system}_rdf_aimd.pkl").write_bytes(pickle.dumps(reference))
 
     # Flat files must not contribute references, stability or RDF scores.
-    legacy = "C_stoichiometric_500K"
+    legacy = "Li10GeS2P12_stoichiometric_500K"
     (outputs / f"{legacy}_rdf_aimd.pkl").write_bytes(b"invalid")
     (outputs / "example" / f"{legacy}_example_status.json").write_text(
         '{"stable": true}'

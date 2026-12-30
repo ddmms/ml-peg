@@ -20,7 +20,7 @@ Metrics
 
 1. RDF Score
 
-Minimum RDF similarity score across all systems and element pairs.
+Mean RDF similarity score across all systems, using the worst element pair of each.
 
 For each system, a 1 ns NVT molecular dynamics trajectory is generated using
 a Nosé-Hoover chain thermostat at the target temperature. After discarding an
@@ -35,8 +35,8 @@ described in Schran et al. (2021):
 
 The per-pair score is defined as :math:`1 - \epsilon`, and the per-system score
 is the minimum score across all element pairs. The reported RDF Score is the
-minimum across all systems. A score of 1.0 indicates perfect agreement with the
-reference data.
+mean across all systems, excluding any whose trajectory did not complete. A score
+of 1.0 indicates perfect agreement with the reference data.
 
 * C. Schran, F. L. Thiemann, P. Rowe, E. A. Müller, O. Marsalek, A. Michaelides,
   "Machine learning potentials for complex aqueous systems made simple",
