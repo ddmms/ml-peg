@@ -496,3 +496,46 @@ def test_benchmark_weights_name_real_benchmarks(category_yml):
     )
     unknown = [name for name in weights if not (APP_ROOT / category / name).is_dir()]
     assert not unknown, f"Unknown benchmarks in {category_yml.name}: {unknown}"
+
+
+def test_speed_markers_registered_in_pytest_config(pytestconfig):
+    """All speed tiers and test_suite are registered project-wide."""
+    registered = {
+        line.split(":", 1)[0].split("(", 1)[0].strip()
+        for line in pytestconfig.getini("markers")
+    }
+    for marker in (*SPEED_ORDER, "test_suite"):
+        assert marker in registered, f"Marker {marker!r} is not registered"
+
+
+def test_analysis_collection_has_no_unknown_mark_warning():
+    """Collecting analysis modules importing calc files emits no marker warnings."""
+    import subprocess
+    import sys
+
+    analysis_script = (
+        Path(__file__).resolve().parents[1]
+        / "ml_peg"
+        / "analysis"
+        / "physicality"
+        / "translational_symmetry"
+        / "analyse_translational_symmetry.py"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            str(analysis_script),
+            "--collect-only",
+            "-q",
+            "-W",
+            "error::pytest.PytestUnknownMarkWarning",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = result.stdout + result.stderr
+    assert "PytestUnknownMarkWarning" not in combined, combined
+    assert result.returncode in (0, 5), combined

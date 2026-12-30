@@ -198,6 +198,14 @@ build-backend = "uv_build"
 # Configuration for [pytest](https://docs.pytest.org)
 python_files = "test_*.py"
 pythonpath = ["."]
+markers = [
+    "fast: seconds to minutes on GPU",
+    "medium: tens of minutes on GPU",
+    "slow: mark test as slow calculations",
+    "very_slow: mark test as very slow calculations",
+    "multi_day: mark test as requiring multiple GPU days",
+    "test_suite(*ids): mark test as belonging to MLIP test suite(s)",
+]
 
 [tool.coverage.run]
 # Configuration of [coverage.py](https://coverage.readthedocs.io)

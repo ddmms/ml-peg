@@ -436,15 +436,6 @@ def pytest_configure(config: Config) -> None:
     config
         Pytest configuration object.
     """
-    # Create custom markers for speed tiers
-    config.addinivalue_line("markers", "fast: seconds to minutes on GPU")
-    config.addinivalue_line("markers", "medium: tens of minutes on GPU")
-    config.addinivalue_line("markers", "slow: mark test as slow calculations")
-    config.addinivalue_line("markers", "very_slow: mark test as very slow calculations")
-    config.addinivalue_line(
-        "markers", "multi_day: mark test as requiring multiple GPU days"
-    )
-
     if backend := config.getoption("--d3-backend"):
         # DVC subprocesses inherit the choice. Restore it after in-process pytest.
         patch = MonkeyPatch()
