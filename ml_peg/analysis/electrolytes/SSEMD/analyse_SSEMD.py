@@ -44,9 +44,16 @@ BIN_SIZE: float = 0.05  # Angstrom
 info_path = CALC_PATH / "systems.json"
 check_dataset(info_path)
 INFO = json.loads(info_path.read_text())
-OUT_PATH.mkdir(parents=True, exist_ok=True)
-(OUT_PATH / "info.json").write_text(json.dumps(INFO, indent=1))
 SYSTEM_NAMES: list[str] = INFO["system"]
+# The reference dataset's Li10GeP2S12 folder has P and S swapped in its name. Existing
+# outputs currently use the swapped name too, so correct only the label shown in the app
+SYSTEM_LABELS: list[str] = [
+    name.replace("Li10GeS2P12", "Li10GeP2S12") for name in SYSTEM_NAMES
+]
+OUT_PATH.mkdir(parents=True, exist_ok=True)
+(OUT_PATH / "info.json").write_text(
+    json.dumps(INFO | {"system": SYSTEM_LABELS}, indent=1)
+)
 
 
 def ase2mda(atoms: list[Atoms], time_between_frames: float) -> Universe:
@@ -436,7 +443,7 @@ def compute_model_rdfs(model_name: str) -> dict[str, dict]:
     x_label="Reference RDF score (ideal = 1)",
     y_label="Predicted RDF score",
     hoverdata={
-        "System": SYSTEM_NAMES,
+        "System": SYSTEM_LABELS,
     },
 )
 def rdf_scores() -> dict[str, list]:
