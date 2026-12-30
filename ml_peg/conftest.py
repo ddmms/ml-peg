@@ -175,10 +175,18 @@ def pytest_configure(config: Config) -> None:
     config
         Pytest configuration object.
     """
-    # Create custom markers
+    # Create custom markers (also registered in pyproject.toml for repo-level runs;
+    # kept here so installed-package runs outside the repo register them too).
     config.addinivalue_line(
         "markers",
         "test_suite(*ids): mark test as belonging to MLIP test suite(s)",
+    )
+    config.addinivalue_line("markers", "fast: seconds to minutes on GPU")
+    config.addinivalue_line("markers", "medium: tens of minutes on GPU")
+    config.addinivalue_line("markers", "slow: mark test as slow calculations")
+    config.addinivalue_line("markers", "very_slow: mark test as very slow calculations")
+    config.addinivalue_line(
+        "markers", "multi_day: mark test as requiring multiple GPU days"
     )
 
     # Set current models from CLI input
