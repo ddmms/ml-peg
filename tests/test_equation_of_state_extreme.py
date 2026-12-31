@@ -30,6 +30,9 @@ from ml_peg.app.bulk_crystal.equation_of_state_extreme import (
     app_equation_of_state_extreme as app_module,
 )
 from ml_peg.app.utils.theory import validate_metric_reference
+from ml_peg.calcs.bulk_crystal.equation_of_state_extreme import (
+    calc_equation_of_state_extreme as extreme_calc,
+)
 from ml_peg.calcs.bulk_crystal.equation_of_state_extreme.calc_equation_of_state_extreme import (  # noqa: E501
     VOLUME_SCALE_FACTORS,
     find_equilibrium_scale,
@@ -321,17 +324,59 @@ def test_constant_compression_curve_flagged_as_turning_point() -> None:
     assert res_mono["compression_turning_points"] == 0.0
 
 
-def test_multiline_equilibrium_error_is_single_line_in_extxyz(tmp_path: Path) -> None:
-    """Normalized equilibrium_error strings stay single-line and survive extxyz I/O."""
-    raw_exc = RuntimeError("line one\n  line two\twith\nline three")
-    sanitized = " ".join(str(raw_exc).split())
-    assert "\n" not in sanitized
-    assert sanitized == "line one line two with line three"
+def test_multiline_equilibrium_error_is_single_line_in_extxyz(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Multiline equilibrium errors are sanitized and do not corrupt extxyz output."""
+    unaries_dir = tmp_path / "structures" / "unaries"
+    unaries_dir.mkdir(parents=True)
+    ase_write(unaries_dir / "Al-FCC.xsf", bulk("Al", "fcc", a=4.05))
+    ase_write(unaries_dir / "Cu-FCC.xsf", bulk("Cu", "fcc", a=3.61))
 
-    at = bulk("Al", "fcc", a=4.05)
-    at.info["equilibrium_error"] = sanitized
-    out = tmp_path / "eq_err.extxyz"
-    ase_write(out, [at])
-    reloaded = ase_read(out, index=":")
-    assert len(reloaded) == 1
-    assert reloaded[0].info["equilibrium_error"] == sanitized
+    class _SimpleCalc(Calculator):
+        implemented_properties = ["energy", "stress"]
+
+        def calculate(
+            self,
+            atoms=None,
+            properties=("energy", "stress"),
+            system_changes=all_changes,
+        ) -> None:
+            super().calculate(atoms, properties, system_changes)
+            self.results = {"energy": -1.0, "stress": np.zeros(6)}
+
+    class _DummyModel:
+        def get_calculator(self, precision: str = "high") -> Calculator:
+            return _SimpleCalc()
+
+    def _fake_find_eq(atoms, calc):
+        if atoms.get_chemical_symbols()[0] == "Al":
+            raise RuntimeError("line one\n  line two\twith\nline three")
+        return 1.0, {
+            "equilibrium_found": True,
+            "equilibrium_residual_p_gpa": 0.0,
+            "equilibrium_at_bound": False,
+        }
+
+    out_root = tmp_path / "outputs"
+    monkeypatch.setattr(extreme_calc.acwf_calc, "get_data_path", lambda: tmp_path)
+    monkeypatch.setattr(extreme_calc, "OUT_PATH", out_root)
+    monkeypatch.setattr(extreme_calc, "find_equilibrium_scale", _fake_find_eq)
+
+    with pytest.warns(UserWarning, match="Equilibrium search failed for Al-FCC"):
+        extreme_calc.test_equation_of_state_extreme(("dummy", _DummyModel()))
+
+    reloaded = ase_read(out_root / "dummy" / "unaries_extreme.extxyz", index=":")
+    assert len(reloaded) == 2 * len(PRESCRIBED_SCALES)
+
+    al_frames = [at for at in reloaded if at.info["label"] == "Al-FCC"]
+    cu_frames = [at for at in reloaded if at.info["label"] == "Cu-FCC"]
+    assert len(al_frames) == len(PRESCRIBED_SCALES)
+    assert len(cu_frames) == len(PRESCRIBED_SCALES)
+    assert all(at.info["normalization_valid"] is False for at in al_frames)
+    assert all(
+        at.info["equilibrium_error"] == "line one line two with line three"
+        for at in al_frames
+    )
+    assert all(at.info["normalization_valid"] is True for at in cu_frames)
+    assert all(np.isfinite(at.info["mlip_pressure_gpa"]) for at in cu_frames)
