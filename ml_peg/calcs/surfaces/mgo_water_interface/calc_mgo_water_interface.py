@@ -74,6 +74,7 @@ def test_mgo_water_interface(mlip: tuple[str, Any]) -> None:
         for atoms in (state_0, state_1):
             atoms.info.setdefault("charge", 0)
             atoms.info.setdefault("spin", 1)
+            atoms.info["charge"] = int(round(atoms.info["charge"]))
             atoms.info["spin"] = int(round(atoms.info["spin"]))
             # Enforce 3D periodic flags for all-or-none PBC calculators
             # (z-vacuum > 20 A >> MLIP cutoff, so 3D PBC is equivalent to 2D).
@@ -84,7 +85,8 @@ def test_mgo_water_interface(mlip: tuple[str, Any]) -> None:
             state_0.get_potential_energy()
         except Exception as exc:
             warn(
-                f"Error calculating initial-state energy for {system}: {exc}",
+                f"Error calculating initial-state energy for {model_name} on "
+                f"{system}: {exc}",
                 stacklevel=2,
             )
             state_0.calc = None
@@ -95,7 +97,8 @@ def test_mgo_water_interface(mlip: tuple[str, Any]) -> None:
             state_1.get_potential_energy()
         except Exception as exc:
             warn(
-                f"Error calculating transferred-state energy for {system}: {exc}",
+                f"Error calculating transferred-state energy for {model_name} on "
+                f"{system}: {exc}",
                 stacklevel=2,
             )
             state_1.calc = None

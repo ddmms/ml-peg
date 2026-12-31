@@ -78,6 +78,9 @@ class _FailingAfterEnergyCalculator(Calculator):
         system_changes: list[str] = all_changes,
     ) -> None:
         super().calculate(atoms, properties or ["energy"], system_changes)
+        assert atoms is not None
+        assert type(atoms.info["charge"]) is int
+        assert type(atoms.info["spin"]) is int
         self.results = {"energy": -1.0}
         raise RuntimeError("synthetic calculator failure")
 
@@ -243,20 +246,28 @@ def test_metrics_and_citations_yaml() -> None:
 def test_calc_detaches_calculator_on_exception(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ensure failing calculators detach before writing NaN energies."""
+    """Ensure failing calculators detach, coerce charge to int, and log model name."""
     s3_root = tmp_path / "s3_cache"
     _seed_synthetic_dataset(s3_root, n_l1l2=1, n_dissoc=0)
+    in_xyz = s3_root / "mgo_water_interface" / "l1l2_u000.xyz"
+    in_frames = read(in_xyz, index=":")
+    for frame in in_frames:
+        frame.info["charge"] = 0.0
+    write(in_xyz, in_frames)
+
     calc_out = tmp_path / "calc_out"
     monkeypatch.setattr(calc_mod, "OUT_PATH", calc_out)
     monkeypatch.setattr(calc_mod, "download_s3_data", lambda **_kw: s3_root)
 
-    with pytest.warns(UserWarning, match="Error calculating"):
+    with pytest.warns(UserWarning, match="for fail_model on l1l2_u000"):
         calc_mod.test_mgo_water_interface(("fail_model", _FakeModel(failing=True)))
 
     out_xyz = calc_out / "fail_model" / "l1l2_u000.xyz"
     assert out_xyz.exists()
     frames = read(out_xyz, index=":")
     assert len(frames) == 2
+    assert isinstance(frames[0].info["charge"], (int, np.integer))
+    assert isinstance(frames[1].info["charge"], (int, np.integer))
     assert np.isnan(frames[0].get_potential_energy())
     assert np.isnan(frames[1].get_potential_energy())
 
