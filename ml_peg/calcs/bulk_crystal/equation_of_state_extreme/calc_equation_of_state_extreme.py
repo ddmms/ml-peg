@@ -196,7 +196,7 @@ def test_equation_of_state_extreme(mlip: tuple[str, Any]) -> None:
                 "equilibrium_found": False,
                 "equilibrium_residual_p_gpa": float("nan"),
                 "equilibrium_at_bound": False,
-                "equilibrium_error": str(exc),
+                "equilibrium_error": " ".join(str(exc).split()),
             }
 
         for struct in scaled_extreme_structures(base, filename.stem, s0):

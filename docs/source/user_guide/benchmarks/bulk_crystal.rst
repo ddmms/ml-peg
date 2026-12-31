@@ -735,7 +735,7 @@ the set with :math:`800\text{ eV}` used for ``Al-BCC``, ``Al-FCC``, and
 :math:`k`-points, ``FermiDirac(0.05)`` smearing, collinear spin polarization for
 ``Cr``, ``Mn``, ``Fe``, ``Co``, and ``Ni``, and non-spin-polarized elsewhere; each
 entry in ``extreme_eos_reference.json`` records its exact ``ecut_ev``, ``kpts``,
-``nbands``, and ``spin_polarized`` metadata).
+and ``spin_polarized`` metadata).
 Each DFT reference curve is rescaled to its own zero-pressure volume
 (:math:`V / V_0^{\text{DFT}}`) when an equilibrium crossing is established and compared
 strictly over the overlapping compression range (:math:`[0.70, 0.90]\,V_0`) without
@@ -760,6 +760,23 @@ Metrics
 
    Median absolute error (GPa) in the minimum (most negative) tensile pressure
    across :math:`1.00\text{--}1.30\,V_0` (diagnostic, zero weight).
+
+Score thresholds
+----------------
+
+* **Compression P MAE (PBE and r2SCAN)** (``good = 2.0 GPa``, ``bad = 20.0 GPa``):
+  ``2.0 GPa`` reflects typical cross-code DFT pressure agreement under strong
+  compression (:math:`0.70\text{--}0.90\,V_0`), whereas ``20.0 GPa`` marks large
+  qualitative errors in short-range repulsion.
+* **Unphysical Turning Points** (``good = 0.0%``, ``bad = 10.0%``):
+  ``0.0%`` requires every solid to exhibit monotonically decreasing pressure with
+  increasing volume on the compression branch (and flags flat, zero-variation
+  curves as failed), while ``10.0%`` indicates widespread mechanical instability or
+  pressure rollover across the elemental set.
+* **Tensile Limit Error (PBE and r2SCAN)** (``good = 0.5 GPa``, ``bad = 5.0 GPa``):
+  ``0.5 GPa`` represents tight accuracy on the ideal hydrostatic tensile limit,
+  whereas ``5.0 GPa`` is comparable to or exceeds the full tensile strength of many
+  elemental solids.
 
 Benchmark speed
 ------------------

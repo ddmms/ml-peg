@@ -74,7 +74,12 @@ def compute_curve_metrics(
     comp_side = vf <= 1.00
     comp_complete = bool(np.any(comp_side) and np.all(np.isfinite(pm[comp_side])))
     if comp_complete and np.sum(comp_side) >= 2:
-        turning_points = int(np.sum(np.diff(pm[comp_side]) > 0.0))
+        comp_p = pm[comp_side]
+        turning_points = int(np.sum(np.diff(comp_p) > 0.0))
+        if turning_points == 0 and np.ptp(comp_p) == 0.0:
+            # A completely flat compression curve has no repulsive response and
+            # must not receive full turning-point credit.
+            turning_points = 1
     else:
         turning_points = 0
 

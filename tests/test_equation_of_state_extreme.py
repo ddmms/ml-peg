@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ase.build import bulk
 from ase.calculators.calculator import Calculator, all_changes
+from ase.io import read as ase_read
 from ase.io import write as ase_write
 import numpy as np
 import pytest
@@ -304,3 +305,33 @@ def test_load_reference_explicit_path_and_load_curves_padding(
     assert len(curves["Al-FCC"]["v_fracs"]) == len(PRESCRIBED_SCALES)
     assert np.isnan(curves["Al-FCC"]["pressures"][3:]).all()
     assert curves["Al-FCC"]["normalization_valid"] is False
+
+
+def test_constant_compression_curve_flagged_as_turning_point() -> None:
+    """Flat compression curves with zero pressure variation must not get full credit."""
+    vf = np.array([0.70, 0.75, 0.80, 0.85, 0.90, 1.00, 1.10, 1.20, 1.30])
+    p_flat = np.full_like(vf, 5.0)
+    res = compute_curve_metrics(vf, p_flat)
+    assert res["compression_turning_points"] >= 1.0
+    assert res["comp_failed"] == 0.0
+
+    # A strictly decreasing compression curve still passes cleanly
+    p_mono = np.array([60.0, 45.0, 30.0, 18.0, 8.0, 0.0, -5.0, -7.0, -6.0])
+    res_mono = compute_curve_metrics(vf, p_mono)
+    assert res_mono["compression_turning_points"] == 0.0
+
+
+def test_multiline_equilibrium_error_is_single_line_in_extxyz(tmp_path: Path) -> None:
+    """Normalized equilibrium_error strings stay single-line and survive extxyz I/O."""
+    raw_exc = RuntimeError("line one\n  line two\twith\nline three")
+    sanitized = " ".join(str(raw_exc).split())
+    assert "\n" not in sanitized
+    assert sanitized == "line one line two with line three"
+
+    at = bulk("Al", "fcc", a=4.05)
+    at.info["equilibrium_error"] = sanitized
+    out = tmp_path / "eq_err.extxyz"
+    ase_write(out, [at])
+    reloaded = ase_read(out, index=":")
+    assert len(reloaded) == 1
+    assert reloaded[0].info["equilibrium_error"] == sanitized
