@@ -188,6 +188,7 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``PBE``
 - ``PBE+D3``
 - ``RPBE+D3``
+- ``revPBE0+D3``
 - ``optB88-vdW``
 - ``r2SCAN``
 - ``r2SCAN-3c``
@@ -200,6 +201,7 @@ please add it to this table when making a pull request for your benchmark or mod
 - ``PNO-LCCSD(T)-F12/AVQZ``
 - ``DMC``
 - ``MP2/CBS``
+- ``RPA@PBE0/CBS``
 - ``ph-AFQMC``
 - ``wb97md3 + 1b CCSD(T)``
 - ``GGA-PW91``
