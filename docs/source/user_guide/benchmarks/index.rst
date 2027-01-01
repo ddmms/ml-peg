@@ -18,6 +18,7 @@ Benchmarks
     electrolytes
     f_block
     fracture
+    madbench
     molecular
     molecular_crystal
     molecular_dynamics
