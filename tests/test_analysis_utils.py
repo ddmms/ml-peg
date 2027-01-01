@@ -17,7 +17,9 @@ from ml_peg.analysis.utils.utils import (
     check_frame_count,
     dump_json,
     load_metrics_config,
+    mae,
     mape,
+    rmse,
 )
 from ml_peg.models.get_models import get_model_names
 
@@ -42,6 +44,28 @@ def test_mape_non_finite_is_nan(bad):
     """Test a non-finite reference or prediction gives NaN rather than raising."""
     assert np.isnan(mape([1.0, 2.0], [1.0, bad]))
     assert np.isnan(mape([1.0, bad], [1.0, 2.0]))
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf, None])
+@pytest.mark.parametrize("metric", [mae, rmse])
+def test_mae_rmse_non_finite_prediction_is_nan(metric, bad):
+    """Test non-finite or None predictions give NaN rather than raising."""
+    assert np.isnan(metric([1.0, 2.0], [1.0, bad]))
+
+
+@pytest.mark.parametrize("metric", [mae, rmse])
+def test_mae_rmse_edge_cases(metric):
+    """Test empty, mismatched-length, large finite, and invalid reference inputs."""
+    assert np.isnan(metric([], []))
+    assert np.isnan(metric([1.0, 2.0], [1.0]))
+    assert np.isnan(metric([1.0, 2.0], [np.inf, -np.inf]))
+    assert metric([1e308, 1e308], [1e308, 1e308]) == 0.0
+    expected = 1.5 if metric is mae else np.sqrt(2.5)
+    assert np.isclose(metric([1.0, 3.0], [2.0, 1.0]), expected)
+    with pytest.raises(ValueError, match="Input contains"):
+        metric([1.0, np.nan], [1.0, 2.0])
+    with pytest.raises(ValueError, match="Input contains"):
+        metric([1.0, np.inf], [1.0, 2.0])
 
 
 def test_threshold_dependent_metrics(tmp_path):
