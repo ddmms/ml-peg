@@ -20,7 +20,7 @@ MODELS = load_models(current_models)
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 # Electric field property datasets.
 DATASETS = ["Dip146", "HR46", "OEEF", "Pol130", "T144", "V30"]

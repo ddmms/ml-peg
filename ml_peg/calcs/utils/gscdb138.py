@@ -60,6 +60,24 @@ def process_atoms(atoms: Atoms) -> Atoms:
     return atoms
 
 
+def clear_cache(calc: Any) -> None:
+    """
+    Clear cached ASE state and results on a calculator and wrapped sub-calculators.
+
+    Handles composite calculators such as :class:`ase.calculators.mixing.SumCalculator`,
+    which do not implement ``reset()`` and cache per-sub-calculator state.
+
+    Parameters
+    ----------
+    calc
+        ASE calculator (or composite mixer calculator) to clear.
+    """
+    for sub in getattr(getattr(calc, "mixer", None), "calcs", ()):
+        clear_cache(sub)
+    calc.atoms = None
+    calc.results = {}
+
+
 def run_gscdb138(
     mlip: tuple[str, Any],
     datasets: list[str],
@@ -122,6 +140,7 @@ def run_gscdb138(
                 if any(element in exclude_elements for element in atoms.numbers):
                     print(f"Skipping {specy}")
                     continue
+                clear_cache(calc)
                 atoms.calc = calc
                 try:
                     energy = atoms.get_potential_energy()
