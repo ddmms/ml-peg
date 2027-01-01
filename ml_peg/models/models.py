@@ -1164,12 +1164,29 @@ class OrbCalc(SumCalc):
 
         device = Device.resolve_auto() if self.device == Device.AUTO else self.device
 
+        class _ChargeSpinORBCalculator(orb_calculator):
+            """ORBCalculator subclass including charge and spin in cache checks."""
+
+            def check_state(self, atoms: Atoms, tol: float = 1e-15) -> list[str]:
+                changes = super().check_state(atoms, tol=tol)
+                if self.atoms is not None:
+                    for key in ("charge", "spin"):
+                        old_present = key in self.atoms.info
+                        new_present = key in atoms.info
+                        if old_present != new_present or self.atoms.info.get(
+                            key
+                        ) != atoms.info.get(key):
+                            changes.append(key)
+                return changes
+
         if device is None:
             orbff, atoms_adapter = method(precision=dtype, **model_kwargs)
-            return orb_calculator(orbff, atoms_adapter=atoms_adapter, **calc_kwargs)
+            return _ChargeSpinORBCalculator(
+                orbff, atoms_adapter=atoms_adapter, **calc_kwargs
+            )
 
         orbff, atoms_adapter = method(device=device, precision=dtype, **model_kwargs)
-        return orb_calculator(
+        return _ChargeSpinORBCalculator(
             orbff, atoms_adapter=atoms_adapter, device=device, **calc_kwargs
         )
 
