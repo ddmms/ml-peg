@@ -13,7 +13,12 @@ import pytest
 
 from ml_peg.analysis.utils.decorators import build_table, plot_parity
 from ml_peg.analysis.utils.run_log import completed_models, reference_path
-from ml_peg.analysis.utils.utils import get_struct_info, load_metrics_config, mae
+from ml_peg.analysis.utils.utils import (
+    build_dispersion_name_map,
+    get_struct_info,
+    load_metrics_config,
+    mae,
+)
 from ml_peg.app import APP_ROOT
 from ml_peg.calcs import CALCS_ROOT
 from ml_peg.models import current_models
@@ -157,7 +162,7 @@ def lattice_constants_exp() -> dict[str, list]:
 @plot_parity(
     filename=OUT_PATH / "figure_lattice_consts_dft.json",
     title="Lattice constants",
-    x_label="DFT lattice constant / Å",
+    x_label="PBE-D3 lattice constant / Å",
     y_label="Predicted lattice constant / Å",
     hoverdata={
         "Formula": INFO["name"],
@@ -264,6 +269,7 @@ def lattice_constant_dft_errors(lattice_constants_dft) -> dict[str, float]:
     metric_tooltips=DEFAULT_TOOLTIPS,
     thresholds=DEFAULT_THRESHOLDS,
     weights=DEFAULT_WEIGHTS,
+    mlip_name_map=build_dispersion_name_map(MODELS),
 )
 def metrics(
     lattice_constant_exp_errors: dict[str, float],
@@ -286,7 +292,7 @@ def metrics(
     """
     return {
         "MAE (Experimental)": lattice_constant_exp_errors,
-        "MAE (PBE)": lattice_constant_dft_errors,
+        "MAE (PBE-D3)": lattice_constant_dft_errors,
     }
 
 

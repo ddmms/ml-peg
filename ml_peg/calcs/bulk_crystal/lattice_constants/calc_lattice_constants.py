@@ -23,7 +23,7 @@ DATA_PATH = Path(__file__).parent / "data"
 OUT_PATH = Path(__file__).parent / "outputs"
 
 # Bumped when a change here would change the results produced
-CALC_VERSION = 1
+CALC_VERSION = 2
 
 
 def build_crystal(
@@ -91,6 +91,7 @@ def test_lattice_consts(mlip: tuple[str, Any]) -> None:
     """
     model_name, model = mlip
     calc = model.get_calculator(precision="high")
+    calc = model.add_d3_calculator(calc)
 
     data_dir = (
         download_s3_data(
