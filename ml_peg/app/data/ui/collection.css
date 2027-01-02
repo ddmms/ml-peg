@@ -1,0 +1,216 @@
+.mlpeg-suite-members, #collection-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#collection-picker:empty + #collection-clear {
+  display: none;
+}
+#collection-browse, .mlpeg-suite-chip {
+  background: var(--mlpeg-accent-soft);
+  border: 1px solid var(--mlpeg-accent);
+  color: var(--mlpeg-accent-strong);
+}
+.mlpeg-suite-chip {
+  border-radius: var(--radius-pill);
+  padding: 6px 10px;
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+}
+.mlpeg-suite-chip:hover, #collection-browse:hover {
+  border-color: var(--mlpeg-accent-strong);
+}
+body:has(.mlpeg-suite-dialog[open]) {
+  overflow: hidden;
+}
+.mlpeg-suite-dialog {
+  width: min(1140px, 94vw);
+  max-width: none;
+  max-height: 90dvh;
+  background: var(--mlpeg-surface);
+  color: var(--mlpeg-ink);
+  font: 14px var(--font-sans);
+  border: none;
+  border-radius: 18px;
+  padding: 0;
+  box-shadow: 0 14px 70px #00173438;
+  --gutter: clamp(14px, 2vw, 28px);
+}
+.mlpeg-suite-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.mlpeg-suite-dialog::backdrop {
+  background: rgba(6, 30, 52, 0.48);
+}
+.mlpeg-suite-dialog header, .mlpeg-suite-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px var(--gutter);
+}
+.mlpeg-suite-dialog header {
+  border-bottom: 1px solid var(--mlpeg-border);
+}
+.mlpeg-suite-dialog footer {
+  border-top: 1px solid var(--mlpeg-border);
+}
+.mlpeg-suite-dialog h2 {
+  margin: 0;
+  font: 650 clamp(18px, 2vw, 24px)/1.2 var(--font-sans);
+  color: inherit;
+}
+.mlpeg-suite-dialog .suite-text, .suite-close {
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  font: 600 14px var(--font-sans);
+  color: var(--mlpeg-accent-strong);
+  cursor: pointer;
+}
+.suite-text:hover { text-decoration: underline; }
+.suite-text:disabled { visibility: hidden; }
+.suite-close {
+  margin-left: auto;
+  font: 24px/1 var(--font-sans);
+  color: inherit;
+  padding: 4px 8px;
+  border-radius: 50%;
+  background: var(--mlpeg-surface-2);
+}
+.mlpeg-suite-dialog footer .mlpeg-collection-btn { margin-left: auto; }
+.suite-body {
+  padding: var(--gutter);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--mlpeg-surface-2);
+}
+.suite-grid, .suite-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(156px, 45%), 1fr));
+  gap: 12px;
+}
+.suite-category, .suite-options label {
+  display: flex;
+  align-items: center;
+  background: var(--mlpeg-surface);
+  color: inherit;
+  border: 1px solid var(--mlpeg-border);
+  border-radius: 12px;
+  cursor: pointer;
+  font: 14px/1.25 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.suite-category {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 8px 10px;
+  min-height: 132px;
+}
+.suite-category img {
+  width: 90px;
+  height: 76px;
+  object-fit: contain;
+  background: white;
+  border-radius: 8px;
+}
+.suite-category strong {
+  display: grid;
+  place-items: center;
+  min-height: 2.5em;
+  font-weight: 600;
+}
+.suite-count {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  background: #003e70;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+.suite-category.has-selection, .suite-options label:has(:checked) {
+  background: var(--mlpeg-accent-soft);
+  border-color: var(--mlpeg-accent);
+}
+.suite-category:hover, .suite-options label:hover {
+  border-color: var(--mlpeg-accent);
+  box-shadow: 0 0 0 1px var(--mlpeg-accent);
+}
+.suite-options {
+  margin-top: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+.suite-options label {
+  padding: 16px;
+  gap: 12px;
+  margin: 0;
+}
+.suite-options input {
+  flex: none;
+  accent-color: var(--mlpeg-accent-strong);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+@media (max-width: 540px) {
+  .mlpeg-suite-dialog footer, .mlpeg-suite-dialog header {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .mlpeg-suite-dialog h2 { max-width: 80%; }
+  .mlpeg-suite-dialog header .suite-text { width: 100%; text-align: left; }
+  .suite-grid { gap: 8px; }
+  .suite-category { font-size: 13px; }
+}
+
+/* Headings supply their own spacing. Only adjacent cards need the grid gap. */
+#collection-benchmarks {
+  row-gap: 0;
+}
+#collection-benchmarks .mlpeg-bench-card + .mlpeg-bench-card {
+  margin-top: var(--sp-6);
+}
+@media (max-width: 400px) {
+  #collection-benchmarks .mlpeg-bench-card + .mlpeg-bench-card {
+    margin-top: var(--sp-4);
+  }
+}
+
+.mlpeg-suite-dialog .suite-search {
+  margin-left: auto;
+  width: min(48%, 430px);
+  min-width: 0;
+}
+.suite-search + .suite-close {
+  margin-left: 0;
+}
+.suite-results {
+  flex: 1;
+}
+.suite-results h3 {
+  margin: 0;
+  color: inherit;
+  font: 600 16px var(--font-sans);
+}
+.suite-results .suite-options + h3 {
+  margin-top: 24px;
+}
+@media (max-width: 720px) {
+  .mlpeg-suite-dialog header:has(.suite-search) {
+    flex-wrap: wrap;
+  }
+  .mlpeg-suite-dialog .suite-search {
+    order: 1;
+    width: 100%;
+    font-size: 16px;
+  }
+  .suite-search + .suite-close {
+    margin-left: auto;
+  }
+}

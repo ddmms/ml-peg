@@ -455,3 +455,126 @@ def test_removed_benchmark_cannot_count_after_reset(
         "() => JSON.parse(sessionStorage.getItem('collection-table-computed-store'))"
     )
     assert not any("Gone Score" in row for row in rows)
+
+
+def test_category_picker_stages_changes(ready_page: Page) -> None:
+    """Browse across categories, cancel a draft, then apply and remove a chip."""
+    page = ready_page
+    open_collection(page)
+    browse = page.get_by_role("button", name="Browse by category")
+    browse.click()
+    dialog = page.get_by_role("dialog")
+    physicality = dialog.get_by_role("button", name="Physicality, 2 benchmarks")
+    expect(physicality.locator(".suite-count")).to_have_text("2")
+    physicality.click()
+    dialog.get_by_label(OXIDATION).check()
+    expect(dialog).to_contain_text("1 selected")
+    dialog.get_by_text("← Categories").click()
+    expect(physicality.locator(".suite-count")).to_have_text("2")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(page.locator(".mlpeg-bench-card")).to_have_count(0)
+
+    browse.click()
+    dialog.get_by_role("button", name="Physicality, 2 benchmarks").click()
+    expect(dialog.get_by_label(OXIDATION)).not_to_be_checked()
+    dialog.get_by_text("Select all in category").click()
+    dialog.get_by_text("← Categories").click()
+    expect(physicality.locator(".suite-count")).to_have_text("2")
+    dialog.get_by_role("button", name="Bulk Crystals,").click()
+    dialog.get_by_text("Select all in category").click()
+    expect(dialog).to_contain_text("3 selected")
+    expect(page.locator(".mlpeg-bench-card")).to_have_count(0)
+    dialog.get_by_text("Apply selection").click()
+    expect(page.locator(".mlpeg-bench-card")).to_have_count(3, timeout=TIMEOUT)
+    headings = page.locator("#collection-benchmarks > h2")
+    expect(headings).to_have_text(["Bulk Crystals", "Physicality"])
+    page.locator(".mlpeg-suite-chip", has_text=OXIDATION).click()
+    expect(page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+    expect(headings).to_have_text(["Bulk Crystals", "Physicality"])
+    page.locator(".mlpeg-suite-chip", has_text="Extensivity").click()
+    expect(headings).to_have_text(["Bulk Crystals"])
+    page.locator("#collection-clear").click()
+    expect(headings).to_have_count(0)
+
+
+def test_category_picker_mobile(ready_page: Page, app_url: str) -> None:
+    """The dialog fits on a phone, including the selection footer."""
+    ready_page.goto(f"{app_url}/custom-suite")
+    wait_for_app_ready(ready_page)
+    ready_page.set_viewport_size({"width": 375, "height": 700})
+    ready_page.locator("#collection-browse").click()
+    dialog = ready_page.get_by_role("dialog")
+    expect(dialog.locator(".suite-category")).to_have_count(3)
+    expect(dialog.get_by_text("Apply selection")).to_be_in_viewport()
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    dialog.get_by_role("button", name="Physicality,").click()
+    dialog.get_by_text("Select all in category").click()
+    dialog.get_by_text("Clear all").click()
+    expect(dialog).to_contain_text("0 selected")
+    expect(dialog.get_by_text("Apply selection")).to_be_in_viewport()
+
+
+def test_category_picker_search(ready_page: Page) -> None:
+    """Search across categories and keep draft selections when clearing the query."""
+    open_collection(ready_page)
+    ready_page.locator("#collection-browse").click()
+    dialog = ready_page.get_by_role("dialog")
+    search = dialog.get_by_role("searchbox")
+    search.fill("PHYSICALITY")
+    expect(dialog.get_by_role("checkbox")).to_have_count(2)
+    search.fill("phys oxid")
+    expect(dialog.get_by_role("checkbox")).to_have_count(1)
+    dialog.get_by_label(OXIDATION).check()
+    search.fill("unmatched query")
+    expect(dialog).to_contain_text("No matching categories or benchmarks")
+    search.fill("ionpi")
+    dialog.get_by_label("IONPI19").check()
+    expect(dialog).to_contain_text("2 selected")
+    search.fill("")
+    expect(dialog.locator(".suite-category")).to_have_count(3)
+    dialog.get_by_role("button", name="Physicality,").click()
+    expect(dialog.get_by_label(OXIDATION)).to_be_checked()
+    dialog.get_by_text("Apply selection").click()
+    expect(ready_page.locator(".mlpeg-bench-card")).to_have_count(2, timeout=TIMEOUT)
+
+
+def test_category_picker_back_discards_draft(ready_page: Page) -> None:
+    """Back closes the picker without applying the draft to the saved suite."""
+    page = ready_page
+    open_collection(page)
+    add_oxidation(page)
+    page.locator("#collection-browse").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("searchbox").fill("ionpi")
+    dialog.get_by_label("IONPI19").check()
+    expect(dialog).to_contain_text("2 selected")
+    page.go_back()
+    expect(page.locator(".mlpeg-suite-dialog")).to_have_count(0)
+    open_collection(page)
+    expect(page.locator(".mlpeg-suite-chip")).to_have_count(1)
+    expect(page.locator("#collection-picker")).to_contain_text(OXIDATION)
+
+
+def test_collection_chip_keyboard_focus(ready_page: Page) -> None:
+    """Removing a chip focuses its successor, predecessor or the browse button."""
+    page = ready_page
+    open_collection(page)
+    page.locator("#collection-browse").click()
+    dialog = page.get_by_role("dialog")
+    for category in ("Bulk Crystals", "Physicality"):
+        dialog.get_by_role("button", name=f"{category},").click()
+        dialog.get_by_text("Select all in category").click()
+        dialog.get_by_text("← Categories").click()
+    dialog.get_by_text("Apply selection").click()
+    chips = page.locator(".mlpeg-suite-chip")
+    expect(chips).to_have_count(3, timeout=TIMEOUT)
+    chips.nth(1).press("Enter")
+    expect(chips).to_have_count(2)
+    expect(chips.last).to_be_focused()
+    chips.last.press("Space")
+    expect(chips).to_have_count(1)
+    expect(chips.first).to_be_focused()
+    chips.first.press("Enter")
+    expect(chips).to_have_count(0)
+    expect(page.locator("#collection-browse")).to_be_focused()

@@ -76,6 +76,32 @@ INTERACTIVE_ZONE_MAX_WIDTH = "1900px"
 MODELS = get_model_names(current_models)
 
 
+def build_suite_heading(category: str) -> H2:
+    """
+    Build the divider and heading above a category in a test suite.
+
+    Parameters
+    ----------
+    category
+        Display name of the category.
+
+    Returns
+    -------
+    H2
+        Category heading.
+    """
+    return H2(
+        category,
+        style={
+            "borderTop": "1px solid var(--mlpeg-divider)",
+            "paddingTop": "24px",
+            "color": "var(--mlpeg-heading)",
+            "fontSize": "30px",
+            "margin": "32px 0 12px",
+        },
+    )
+
+
 def build_benchmark_card(
     name: str, layout: object, open_default: bool, action: object | None = None
 ) -> Div:

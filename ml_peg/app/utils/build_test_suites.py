@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TypedDict
 
 from dash.dash_table import DataTable
-from dash.html import H1, H2, A, Br, Div, Img, Span
+from dash.html import H1, A, Br, Div, Img, Span
 
 from ml_peg.app.utils.build_bibtex import build_bibtex_controls
 from ml_peg.app.utils.build_components import (
@@ -14,6 +14,7 @@ from ml_peg.app.utils.build_components import (
     build_download_controls,
     build_loading_summary_table,
     build_speed_panel,
+    build_suite_heading,
     build_summary_table,
     build_weight_components,
     table_wrapper_style,
@@ -279,27 +280,7 @@ def build_test_suite_page_layout(
     sections = []
     card_index = 0
     for category_name, tests in benchmarks_by_category.items():
-        sections.append(
-            Div(
-                style={
-                    "width": "100%",
-                    "height": "1px",
-                    "backgroundColor": "var(--mlpeg-divider)",
-                    "margin": "32px 0 0",
-                }
-            )
-        )
-        sections.append(
-            H2(
-                category_name,
-                style={
-                    "color": "var(--mlpeg-heading)",
-                    "fontSize": "30px",
-                    "marginTop": "24px",
-                    "marginBottom": "12px",
-                },
-            )
-        )
+        sections.append(build_suite_heading(category_name))
         cards = []
         for name, layout in tests:
             cards.append(

@@ -569,6 +569,14 @@ def register_category_table_callbacks(
             if not stored_raw_data or current_columns is None:
                 raise PreventUpdate
 
+            # Browser JSON writes some large floats (e.g. Iron Properties
+            # errors around 1e20) as integer literals. Restore them before
+            # NumPy formatting and Dash serialization hit their 64-bit limits.
+            for row in stored_raw_data:
+                for key, value in row.items():
+                    if isinstance(value, int) and not -(2**63) <= value < 2**63:
+                        row[key] = float(value)
+
             thresholds = clean_thresholds(stored_threshold)
             stored_weights = reference_weights(
                 stored_weights,
