@@ -72,6 +72,9 @@ dpa = [
 grace = [
     "tensorpotential == 0.6.0",
 ]
+ins = [
+    "euphonic[phonopy-reader]<3,>=2.1.0",
+]
 mace = [
     "mace-torch == 0.3.17",
     "graph-longrange == 0.4.4",

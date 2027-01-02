@@ -1,0 +1,30 @@
+implementers:
+  - name: "Prathami Kamath"
+    github: "prathami11"
+
+contributors:
+  - name: "Théo Jaffrelot Inizan"
+  - name: "Alin M. Elena"
+    github: "alinelena"
+    email: "alin-marin.elena@stfc.ac.uk"
+  - name: "Kristin A. Persson"
+
+citations:
+  - bibtex_key: inizan-2026-umof
+    role: benchmark_method
+    detail: uMOF benchmark
+  - bibtex_key: chapman-2008-hkust-1
+    role: reference_data
+    detail: Bulk modulus of HKUST-1
+  - bibtex_key: yot-2016-mil-125
+    role: reference_data
+    detail: Bulk modulus of MIL-125
+  - bibtex_key: redfern-2020-uio-66
+    role: reference_data
+    detail: Bulk moduli of UiO-66, UiO-66-Ce and UiO-66-Hf
+  - bibtex_key: vervoorts-2019-zif-4
+    role: reference_data
+    detail: Bulk modulus of ZIF-4
+  - bibtex_key: zheng-2017-zif
+    role: reference_data
+    detail: Bulk modulus of ZIF-8

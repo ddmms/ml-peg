@@ -1,0 +1,48 @@
+implementers:
+  - name: "Prathami Kamath"
+    github: "prathami11"
+
+contributors:
+  - name: "Théo Jaffrelot Inizan"
+  - name: "Alin M. Elena"
+    github: "alinelena"
+    email: "alin-marin.elena@stfc.ac.uk"
+  - name: "Kristin A. Persson"
+
+citations:
+  - bibtex_key: inizan-2026-umof
+    role: benchmark_method
+    detail: uMOF benchmark
+  - bibtex_key: togo-2015-phonopy
+    role: benchmark_method
+    detail: Phonopy
+  - bibtex_key: fair-2022-euphonic
+    role: benchmark_method
+    detail: Euphonic INS backend
+  - bibtex_key: dymkowski-2018-abins
+    role: benchmark_method
+    detail: Abins INS backend
+  - bibtex_key: kloutse-2015-mof-heat-capacity
+    role: reference_data
+    detail: Heat capacity of HKUST-1, MIL-53, MOF-5 and MOF-177
+  - bibtex_key: moosavi-2022-heat-capacity
+    role: reference_data
+    detail: Heat capacity of MOF-74 and ZIF-8
+  - bibtex_key: lai-2024-uio-66
+    role: reference_data
+    detail: Heat capacity of UiO-66
+  - bibtex_key: ryder-2014-zif-terahertz
+    role: reference_data
+    detail: INS spectra of ZIF-4, ZIF-7 and ZIF-8
+  - bibtex_key: ryder-2017-mil-140a
+    role: reference_data
+    detail: INS spectrum of MIL-140A
+  - bibtex_key: yang-2014-nott-300
+    role: reference_data
+    detail: INS spectrum of NOTT-300
+  - bibtex_key: lock-2013-mof-5
+    role: reference_data
+    detail: INS spectrum of MOF-5
+  - bibtex_key: liu-2008-mil-53
+    role: reference_data
+    detail: INS spectrum of MIL-53
